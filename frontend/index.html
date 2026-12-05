@@ -125,7 +125,7 @@
           <div class="form-grid">
             <div class="form-full">
               <label for="k-name" data-i18n="fullName">पूरा नाम</label>
-              <input id="k-name" type="text" placeholder="जैसे: रामेश्वर पटेल" required />
+              <input id="k-name" type="text" placeholder="जैसे: अपना पूरा नाम लिखें" required />
             </div>
 
             <div class="form-full">
@@ -231,7 +231,7 @@
           <div class="form-grid">
             <div class="form-full">
               <label for="d-name" data-i18n="fullName">पूरा नाम</label>
-              <input id="d-name" type="text" placeholder="जैसे: सोनू वर्मा" required />
+              <input id="d-name" type="text" placeholder="जैसे: अपना पूरा नाम लिखें" required />
             </div>
 
             <div class="form-full">
@@ -262,8 +262,8 @@
             </div>
 
             <div class="form-full">
-              <label for="d-area">डिलीवरी क्षेत्र (तहसील व जिला)</label>
-              <input id="d-area" type="text" placeholder="जैसे: सीहोर, आष्टा तहसील क्षेत्र" required />
+              <label for="d-area">डिलीवरी क्षेत्र (गाँव व जिला)</label>
+              <input id="d-area" type="text" placeholder="जैसे: सीहोर, आष्टा क्षेत्र" required />
             </div>
 
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
@@ -363,13 +363,14 @@
       <button id="chat-close" type="button" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;">✕</button>
     </div>
     <div id="chat-messages" class="chat-messages">
-      <div class="chat-msg bot">🙏 नमस्ते! अपनी खेती, फसल रोग, खाद, दवाई, मंडी भाव या सब्सिडी की समस्या यहाँ लिखें — मैं तुरंत सही समाधान बताऊंगा।</div>
+      <div class="chat-msg bot">🙏 नमस्ते! मैं MeraKhet लाइव AI हूँ — मंडी भाव, असली मौसम, सरकारी योजनाएं, सब्सिडी, असली व्यापारी व आपकी फसल की समस्या तुरंत ताज़ा डेटा के साथ बताऊंगा।</div>
     </div>
     <div class="chat-chips">
-      <button type="button" class="chat-chip" data-q="फसल के पत्ते पीले पड़ रहे हैं">🌿 पत्ते पीले पड़ रहे हैं</button>
-      <button type="button" class="chat-chip" data-q="फसल में कीड़ा और इल्ली लगी है">🐛 कीड़ा / इल्ली लगी है</button>
-      <button type="button" class="chat-chip" data-q="आज का गेहूँ और सरसों का मंडी भाव">📊 मंडी भाव</button>
-      <button type="button" class="chat-chip" data-q="सोलर पंप और ट्रैक्टर सब्सिडी कैसे मिलेगी">💰 सब्सिडी जानकारी</button>
+      <button type="button" class="chat-chip" data-q="पूरी वेबसाइट का लाइव अपडेट और स्थिति बताएं">🔄 पूरी वेबसाइट लाइव अपडेट</button>
+      <button type="button" class="chat-chip" data-q="सभी नई सरकारी योजनाएं और सब्सिडी बताएं">🏛️ सभी नई योजनाएं</button>
+      <button type="button" class="chat-chip" data-q="अभी कौन से वास्तविक व्यापारी ऑनलाइन हैं">🏪 असली व्यापारी सूची</button>
+      <button type="button" class="chat-chip" data-q="आज का गेहूँ, सरसों और सोयाबीन मंडी भाव">📊 लाइव मंडी भाव</button>
+      <button type="button" class="chat-chip" data-q="आज का मौसम और खेती सलाह बताएं">⛅ आज का मौसम</button>
     </div>
     <form id="chat-form" class="chat-input-row">
       <input id="chat-input" type="text" placeholder="अपनी समस्या लिखें..." required />

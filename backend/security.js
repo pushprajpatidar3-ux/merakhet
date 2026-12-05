@@ -155,11 +155,13 @@ function signSessionToken(user) {
     name: user.name,
     phone: user.phone,
     village: user.village,
-    tehsil: user.tehsil,
     district: user.district,
     state: user.state,
-    pincode: user.pincode,
     address: user.address,
+    cropsBuying: user.cropsBuying,
+    rateNote: user.rateNote,
+    timings: user.timings,
+    isActive: user.isActive,
     vehicleType: user.vehicleType,
     vehicleNumber: user.vehicleNumber,
     serviceArea: user.serviceArea,
@@ -219,7 +221,7 @@ function verifyPassword(raw, storedHash) {
 
 function sanitizeUser(user) {
   if (!user || typeof user !== 'object') return null;
-  const { passwordHash, ...safeUser } = user;
+  const { passwordHash, tehsil, pincode, aadhaarMasked, ...safeUser } = user;
   return safeUser;
 }
 

@@ -22,7 +22,6 @@ const {
   getSessionUser
 } = require('../database/db');
 const {
-  VAYAPARI_BUYERS,
   WORLD_PRODUCTS,
   SUBSIDIES,
   buildMandiCatalog
@@ -47,8 +46,9 @@ const {
   STATIC_CATALOG,
   fetchLiveWeather,
   fetchLiveGoogleMandiNews,
+  fetchLiveGovtSchemes,
+  govtSchemesState,
   fetchDistrictVillages,
-  notifyN8nEvent,
   marketState,
   agentGuardState,
   verifyAgentRateStrictly,
@@ -85,13 +85,52 @@ const MIME_TYPES = {
 startBackgroundWatchers();
 
 function formatFarmerAddress(user) {
-  const parts = [
+  return [
     user.village,
-    user.tehsil ? `तहसील ${user.tehsil}` : '',
     user.district ? `जिला ${user.district}` : '',
     user.state
   ].filter(Boolean).join(', ');
-  return user.pincode ? `${parts} - ${user.pincode}` : parts;
+}
+
+function parseCropsBuying(raw) {
+  const arr = Array.isArray(raw) ? raw : String(raw || '').split(',');
+  return [...new Set(arr.map(x => cleanText(x, 40)).filter(Boolean))].slice(0, 20);
+}
+
+function buildTraderDirectoryItem(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    phone: user.phone,
+    village: user.village || 'मुख्य मंडी',
+    district: user.district || '',
+    state: user.state || '',
+    address: user.address || '',
+    cropsBuying: Array.isArray(user.cropsBuying) ? user.cropsBuying : [],
+    rateNote: user.rateNote || 'सत्यापित व्यापारी - घर से फसल खरीद',
+    timings: user.timings || 'सुबह 8 से शाम 7 बजे',
+    isActive: user.isActive !== false
+  };
+}
+
+function isValidUpiId(raw) {
+  return /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$/.test(String(raw || '').trim());
+}
+
+function passesLuhnCardCheck(digits) {
+  if (!/^\d{13,19}$/.test(digits)) return false;
+  let sum = 0;
+  let dbl = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let n = Number(digits[i]);
+    if (dbl) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    dbl = !dbl;
+  }
+  return sum % 10 === 0;
 }
 
 function checkPasswordLock(failKey) {
@@ -217,7 +256,7 @@ const server = http.createServer(async (req, res) => {
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const { name, phone: rawPhone, password: rawPassword, village, tehsil, district, state, pincode } = body;
+      const { name, phone: rawPhone, password: rawPassword, village, district, state } = body;
       const phone = String(rawPhone || '').replace(/[\s-]/g, '').trim();
       const password = String(rawPassword || '').trim();
       if (!isValidIndianPhone(phone)) {
@@ -247,14 +286,10 @@ const server = http.createServer(async (req, res) => {
       user.name = cleanText(name, 80);
       user.phone = String(phone).trim();
       user.village = cleanText(village, 60);
-      user.tehsil = tehsil ? cleanText(tehsil, 60) : (user.tehsil || '');
       user.district = cleanText(district, 60);
       user.state = cleanText(state, 60);
-      if (pincode && /^\d{6}$/.test(String(pincode).trim())) {
-        user.pincode = String(pincode).trim();
-      } else if (!user.pincode) {
-        user.pincode = '';
-      }
+      delete user.tehsil;
+      delete user.pincode;
 
       const token = createSession(db, user);
       await saveDb(db);
@@ -311,7 +346,7 @@ const server = http.createServer(async (req, res) => {
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const { name, phone: rawPhone, password: rawPassword, address, village } = body;
+      const { name, phone: rawPhone, password: rawPassword, address, village, district, state, cropsBuying, rateNote, timings } = body;
       const phone = String(rawPhone || '').replace(/[\s-]/g, '').trim();
       const password = String(rawPassword || '').trim();
       if (!isValidIndianPhone(phone)) {
@@ -332,25 +367,56 @@ const server = http.createServer(async (req, res) => {
       user.name = cleanText(name, 80);
       user.phone = String(phone).trim();
       user.village = cleanText(village || 'मुख्य मंडी', 60);
+      if (district) user.district = cleanText(district, 60);
+      if (state) user.state = cleanText(state, 60);
       user.address = cleanText(address, 200);
+      const parsedCrops = parseCropsBuying(cropsBuying);
+      if (parsedCrops.length) user.cropsBuying = parsedCrops;
+      else if (!Array.isArray(user.cropsBuying) || !user.cropsBuying.length) user.cropsBuying = ['गेहूँ', 'सोयाबीन', 'चना'];
+      if (rateNote) user.rateNote = cleanText(rateNote, 140);
+      else if (!user.rateNote) user.rateNote = 'सत्यापित व्यापारी - घर से फसल खरीद';
+      if (timings) user.timings = cleanText(timings, 80);
+      if (typeof user.isActive !== 'boolean') user.isActive = true;
       delete user.aadhaarMasked;
 
-      const dirIdx = db.vayapariDirectory.findIndex(v => v.phone === user.phone);
-      const dirItem = {
-        id: user.id,
-        name: user.name,
-        phone: user.phone,
-        village: user.village,
-        address: user.address,
-        cropsBuying: ['गेहूँ', 'धान', 'सरसों', 'चना', 'सोयाबीन'],
-        rateNote: 'सत्यापित व्यापारी - घर से फसल खरीद'
-      };
+      const dirIdx = db.vayapariDirectory.findIndex(v => v.id === user.id || v.phone === user.phone);
+      const dirItem = buildTraderDirectoryItem(user);
       if (dirIdx >= 0) db.vayapariDirectory[dirIdx] = dirItem;
       else db.vayapariDirectory.unshift(dirItem);
 
       const token = createSession(db, user);
       await saveDb(db);
       return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) });
+    }
+
+    if (urlPath === '/api/vayapari/profile' && req.method === 'POST') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'vayapari') {
+        return sendJson(res, 403, { error: 'कृपया व्यापारी खाते से लॉगिन करें।' });
+      }
+      const body = await readBody(req);
+      const crops = parseCropsBuying(body.cropsBuying);
+      if (!body.name || !body.address || !body.village || !crops.length) {
+        return sendJson(res, 400, { error: 'कृपया नाम, गाँव/मंडी, पूरा पता और कम से कम 1 फसल दर्ज करें जो आप खरीदते हैं।' });
+      }
+      user.name = cleanText(body.name, 80);
+      user.village = cleanText(body.village, 60);
+      user.district = cleanText(body.district || '', 60);
+      user.state = cleanText(body.state || '', 60);
+      user.address = cleanText(body.address, 200);
+      user.cropsBuying = crops;
+      user.rateNote = cleanText(body.rateNote || 'सत्यापित व्यापारी - घर से फसल खरीद', 140);
+      user.timings = cleanText(body.timings || 'सुबह 8 से शाम 7 बजे', 80);
+      user.isActive = body.isActive !== false;
+
+      const dirIdx = db.vayapariDirectory.findIndex(v => v.id === user.id || v.phone === user.phone);
+      const dirItem = buildTraderDirectoryItem(user);
+      if (dirIdx >= 0) db.vayapariDirectory[dirIdx] = dirItem;
+      else db.vayapariDirectory.unshift(dirItem);
+
+      await saveDb(db);
+      return sendJson(res, 200, { ok: true, user: sanitizeUser(user), traderProfile: dirItem });
     }
 
     if (urlPath === '/api/auth/delivery-login' && req.method === 'POST') {
@@ -411,25 +477,70 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, user: sanitizeUser(user) });
     }
 
+    if (urlPath === '/api/weather/live' && req.method === 'GET') {
+      const db = await loadDb({ maxAgeMs: 10000 });
+      const user = getSessionUser(req, db);
+      const fullUrl = new URL(req.url, `http://localhost:${PORT}`);
+      const qState = cleanText(fullUrl.searchParams.get('state') || '', 80) || (user ? user.state : '');
+      const qDist = cleanText(fullUrl.searchParams.get('district') || '', 80) || (user ? (user.district || user.village) : '');
+      const weather = await fetchLiveWeather(qDist, qState);
+      return sendJson(res, 200, { ok: true, weather });
+    }
+
+    if (urlPath === '/api/schemes/live' && req.method === 'GET') {
+      const fullUrl = new URL(req.url, `http://localhost:${PORT}`);
+      const force = fullUrl.searchParams.get('refresh') === '1';
+      const liveSchemes = await fetchLiveGovtSchemes(force);
+      return sendJson(res, 200, {
+        ok: true,
+        yojanas: STATIC_CATALOG.yojanas,
+        subsidies: SUBSIDIES,
+        schemeUpdates: liveSchemes.updates || [],
+        lastSyncedAt: liveSchemes.lastSyncedAt || ''
+      });
+    }
+
     if (urlPath === '/api/data/overview' && req.method === 'GET') {
       const db = await loadDb();
       const user = getSessionUser(req, db);
       const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
-      const liveWeather = await fetchLiveWeather(user ? (user.district || user.village) : '');
-      const seenPhones = new Set();
-      const allBuyers = [];
-      for (const b of [...db.vayapariDirectory, ...VAYAPARI_BUYERS]) {
-        if (!seenPhones.has(b.phone)) {
-          seenPhones.add(b.phone);
-          const note = String(b.rateNote || '').replace(/\s*\(आधार वेरिफाइड\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
-          allBuyers.push({ ...b, rateNote: note });
+      const [liveWeather, liveSchemes] = await Promise.all([
+        fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
+        fetchLiveGovtSchemes(false)
+      ]);
+      const realBuyers = (db.vayapariDirectory || [])
+        .filter(v => v && v.isActive !== false)
+        .map(v => ({
+          ...v,
+          rateNote: String(v.rateNote || '').replace(/\s*\(आधार वेरिफाइड\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
+        }));
+
+      let scopedReqs = [];
+      let scopedOrders = [];
+      let scopedSubs = [];
+      if (user) {
+        if (user.role === 'admin') {
+          scopedReqs = db.vayapariRequests || [];
+          scopedOrders = db.storeOrders || [];
+          scopedSubs = db.subsidyApplications || [];
+        } else if (user.role === 'vayapari') {
+          scopedReqs = (db.vayapariRequests || []).filter(r => r.vayapariId === user.id || r.vayapariPhone === user.phone);
+        } else if (user.role === 'delivery') {
+          scopedOrders = db.storeOrders || [];
+        } else {
+          scopedReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone);
+          scopedOrders = (db.storeOrders || []).filter(o => o.phone === user.phone);
+          scopedSubs = (db.subsidyApplications || []).filter(a => a.phone === user.phone);
         }
       }
+
       return sendJson(res, 200, {
         ...STATIC_CATALOG,
         weather: liveWeather,
         products: applyCustomProductPrices(WORLD_PRODUCTS, db),
         subsidies: SUBSIDIES,
+        schemeUpdates: liveSchemes.updates || [],
+        schemeSyncedAt: liveSchemes.lastSyncedAt || '',
         mandiBhav: applyCustomMandiPrices(mandiData.items, db),
         pendingAgentPrices: user && user.role === 'admin' ? db.pendingAgentPrices : undefined,
         agentAutoApply: user && user.role === 'admin' ? !!db.agentAutoApply : undefined,
@@ -443,11 +554,11 @@ const server = http.createServer(async (req, res) => {
           categories: mandiData.categories,
           states: mandiData.states
         },
-        vayapariDirectory: allBuyers,
-        cropListings: db.cropListings,
-        vayapariRequests: db.vayapariRequests,
-        storeOrders: db.storeOrders,
-        subsidyApplications: db.subsidyApplications || [],
+        vayapariDirectory: realBuyers,
+        cropListings: db.cropListings || [],
+        vayapariRequests: scopedReqs,
+        storeOrders: scopedOrders,
+        subsidyApplications: scopedSubs,
         feedbacks: db.feedbacks || []
       });
     }
@@ -786,7 +897,6 @@ const server = http.createServer(async (req, res) => {
       };
       db.storeOrders.unshift(order);
       await saveDb(db);
-      notifyN8nEvent(db, 'store_order_created', order);
       return sendJson(res, 200, { ok: true, order });
     }
 
@@ -795,14 +905,13 @@ const server = http.createServer(async (req, res) => {
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
       const body = await readBody(req);
-      if (!body.subsidyId || !body.itemCost) {
-        return sendJson(res, 400, { error: 'कृपया सब्सिडी योजना और अनुमानित लागत चुनें।' });
+      if (!body.subsidyId) {
+        return sendJson(res, 400, { error: 'कृपया सब्सिडी योजना चुनें।' });
       }
       const sub = SUBSIDIES.find(s => s.id === body.subsidyId) || SUBSIDIES[0];
       const isSmall = body.farmerCategory === 'small';
       const pct = isSmall ? sub.percentSmall : sub.percentGeneral;
-      const cost = Math.max(1000, Number(body.itemCost));
-      const subsidyAmount = Math.round((cost * pct) / 100);
+      const note = cleanText(body.note || '', 150);
       const app = {
         id: 'SUB-' + Math.floor(100000 + Math.random() * 900000),
         subsidyId: sub.id,
@@ -811,16 +920,13 @@ const server = http.createServer(async (req, res) => {
         phone: user.phone,
         address: formatFarmerAddress(user),
         farmerCategory: isSmall ? 'छोटे/सीमांत/SC/ST/महिला' : 'सामान्य किसान',
-        itemCost: cost,
         subsidyPercent: pct,
-        subsidyAmount,
-        farmerPayable: cost - subsidyAmount,
+        note,
         status: 'आवेदन दर्ज (जांच के लिए भेजा गया)',
         createdAt: new Date().toISOString()
       };
       db.subsidyApplications.unshift(app);
       await saveDb(db);
-      notifyN8nEvent(db, 'subsidy_applied', app);
       return sendJson(res, 200, { ok: true, application: app });
     }
 
@@ -831,15 +937,12 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       if (body.name) user.name = cleanText(body.name, 80);
       if (body.village) user.village = cleanText(body.village, 60);
-      if (body.tehsil !== undefined) user.tehsil = cleanText(body.tehsil, 60);
       if (body.district) user.district = cleanText(body.district, 60);
       if (body.state) user.state = cleanText(body.state, 60);
-      if (body.pincode === '') user.pincode = '';
-      else if (body.pincode && /^\d{6}$/.test(String(body.pincode).trim())) {
-        user.pincode = String(body.pincode).trim();
-      }
+      delete user.tehsil;
+      delete user.pincode;
       await saveDb(db);
-      return sendJson(res, 200, { ok: true, user });
+      return sendJson(res, 200, { ok: true, user: sanitizeUser(user) });
     }
 
     if (urlPath === '/api/feedback' && req.method === 'POST') {
@@ -864,106 +967,103 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, feedback: fb });
     }
 
-    if (urlPath === '/api/n8n/config' && req.method === 'GET') {
-      const db = await loadDb();
-      const user = getSessionUser(req, db);
-      if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
-      return sendJson(res, 200, {
-        ok: true,
-        webhookUrl: db.n8nWebhookUrl || '',
-        eventsWebhookUrl: db.n8nEventsWebhookUrl || ''
-      });
-    }
-
-    if (urlPath === '/api/n8n/config' && req.method === 'POST') {
-      const db = await loadDb();
-      const user = getSessionUser(req, db);
-      if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
-      const body = await readBody(req);
-      const url = String(body.webhookUrl || '').trim();
-      const evUrl = String(body.eventsWebhookUrl || '').trim();
-      if (url && !/^https?:\/\/.+/.test(url)) return sendJson(res, 400, { error: 'कृपया सही http/https n8n Chat Webhook URL डालें।' });
-      if (evUrl && !/^https?:\/\/.+/.test(evUrl)) return sendJson(res, 400, { error: 'कृपया सही http/https n8n Events Webhook URL डालें।' });
-      db.n8nWebhookUrl = url;
-      db.n8nEventsWebhookUrl = evUrl;
-      await saveDb(db);
-      return sendJson(res, 200, { ok: true, webhookUrl: db.n8nWebhookUrl, eventsWebhookUrl: db.n8nEventsWebhookUrl });
-    }
-
-    if (urlPath === '/api/n8n/test' && req.method === 'POST') {
-      const db = await loadDb();
-      const user = getSessionUser(req, db);
-      if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
-      const body = await readBody(req);
-      const testUrl = String(body.webhookUrl || db.n8nWebhookUrl || '').trim();
-      if (!testUrl || !/^https?:\/\/.+/.test(testUrl)) return sendJson(res, 400, { error: 'कृपया पहले n8n Webhook URL डालें।' });
-      try {
-        const r = await fetch(testUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chatInput: 'गेहूँ मंडी भाव टेस्ट', question: 'गेहूँ मंडी भाव टेस्ट', sessionId: user.id, farmer: { name: user.name, village: user.village } }),
-          signal: AbortSignal.timeout(6000)
-        });
-        const text = await r.text();
-        if (!r.ok) return sendJson(res, 502, { error: `n8n से HTTP ${r.status} मिला: ${text.slice(0, 120)}` });
-        return sendJson(res, 200, { ok: true, reply: text.slice(0, 220) });
-      } catch (e) {
-        return sendJson(res, 502, { error: 'n8n से संपर्क नहीं हो सका: ' + e.message });
-      }
-    }
-
     if (urlPath === '/api/chat/ask' && req.method === 'POST') {
       const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
       const body = await readBody(req);
       const rawQuestion = cleanText(body.question || '', 300);
-      if (!rawQuestion) return sendJson(res, 400, { error: 'कृपया अपनी समस्या लिखें।' });
+      if (!rawQuestion) return sendJson(res, 400, { error: 'कृपया अपना सवाल लिखें।' });
 
-      const n8nUrl = db.n8nWebhookUrl || process.env.N8N_WEBHOOK_URL || '';
-      if (n8nUrl) {
-        try {
-          const n8nRes = await fetch(n8nUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              chatInput: rawQuestion,
-              question: rawQuestion,
-              sessionId: user.id,
-              farmer: { name: user.name, phone: user.phone, village: user.village, district: user.district, state: user.state }
-            }),
-            signal: AbortSignal.timeout(8000)
-          });
-          if (n8nRes.ok) {
-            const n8nData = await n8nRes.json().catch(() => null);
-            const n8nReply =
-              (n8nData && (n8nData.output || n8nData.reply || n8nData.text || n8nData.message)) ||
-              (Array.isArray(n8nData) && n8nData[0] && (n8nData[0].output || n8nData[0].reply || n8nData[0].text));
-            if (n8nReply) return sendJson(res, 200, { ok: true, reply: String(n8nReply), source: 'n8n' });
-          }
-        } catch {}
-      }
-
-      return sendJson(res, 200, { ok: true, reply: buildChatbotReply(rawQuestion, user), source: 'builtin' });
+      const mandiItems = applyCustomMandiPrices(buildMandiCatalog('', '', '', marketState.tickId).items, db);
+      const products = applyCustomProductPrices(WORLD_PRODUCTS, db);
+      const [liveWeather, liveSchemes] = await Promise.all([
+        fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
+        fetchLiveGovtSchemes(false)
+      ]);
+      const reply = buildChatbotReply(rawQuestion, user, {
+        db,
+        mandiItems,
+        products,
+        weather: liveWeather,
+        yojanas: STATIC_CATALOG.yojanas,
+        schemeUpdates: liveSchemes.updates || [],
+        schemeSyncedAt: liveSchemes.lastSyncedAt || ''
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        reply,
+        source: 'merakhet-live-ai',
+        refreshOverview: true
+      });
     }
 
     if (urlPath === '/api/subscription/activate' && req.method === 'POST') {
       const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
+      const body = await readBody(req);
+      const method = body.paymentMethod === 'card' ? 'card' : 'upi';
+      let maskedDetail = '';
+
+      if (method === 'upi') {
+        const upiId = String(body.upiId || '').trim();
+        if (!isValidUpiId(upiId)) {
+          return sendJson(res, 400, { error: 'कृपया सही UPI ID डालें (जैसे: name@okaxis, 98xxxx@ybl)।' });
+        }
+        const [handle, bank] = upiId.split('@');
+        maskedDetail = `${handle.slice(0, 2)}***@${bank}`;
+      } else {
+        const cardNum = String(body.cardNumber || '').replace(/[\s-]/g, '').trim();
+        const cardName = cleanText(body.cardName || '', 60);
+        const expiry = String(body.cardExpiry || '').trim();
+        const cvv = String(body.cardCvv || '').trim();
+        if (!cardName || cardName.length < 2) {
+          return sendJson(res, 400, { error: 'कृपया कार्डधारक का नाम डालें।' });
+        }
+        if (!passesLuhnCardCheck(cardNum)) {
+          return sendJson(res, 400, { error: 'गलत कार्ड नंबर! कृपया सही 16 अंकों का क्रेडिट/डेबिट कार्ड नंबर डालें।' });
+        }
+        const expMatch = expiry.match(/^(0[1-9]|1[0-2])\/(\d{2})$/);
+        if (!expMatch) {
+          return sendJson(res, 400, { error: 'कृपया सही Expiry Date (MM/YY) डालें।' });
+        }
+        const expYear = 2000 + Number(expMatch[2]);
+        const expMonth = Number(expMatch[1]);
+        const now = new Date();
+        if (expYear < now.getFullYear() || (expYear === now.getFullYear() && expMonth < now.getMonth() + 1)) {
+          return sendJson(res, 400, { error: 'यह कार्ड एक्सपायर हो चुका है। कृपया वैध कार्ड डालें।' });
+        }
+        if (!/^\d{3,4}$/.test(cvv)) {
+          return sendJson(res, 400, { error: 'कृपया 3 या 4 अंकों का सही CVV डालें।' });
+        }
+        maskedDetail = `**** **** **** ${cardNum.slice(-4)}`;
+      }
+
+      const txId = 'MKPAY-' + crypto.randomBytes(4).toString('hex').toUpperCase();
       user.aiSubscribed = true;
       user.subscriptionAmount = 200;
-      user.subscribedAt = new Date().toISOString();
+      user.subscriptionPayment = {
+        transactionId: txId,
+        method: method === 'upi' ? 'UPI' : 'Credit / Debit Card',
+        maskedDetail,
+        amount: 200,
+        paidAt: new Date().toISOString()
+      };
+      user.subscribedAt = user.subscriptionPayment.paidAt;
       await saveDb(db);
-      return sendJson(res, 200, { ok: true, user });
+      return sendJson(res, 200, { ok: true, user: sanitizeUser(user), receipt: user.subscriptionPayment });
     }
 
     if (urlPath === '/api/ai/analyze-crop' && req.method === 'POST') {
       const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
-      if (!user.aiSubscribed) return sendJson(res, 402, { error: 'कृपया पहले ₹200 का सब्सक्रिप्शन लें।' });
+      if (!user.aiSubscribed) return sendJson(res, 402, { error: 'कृपया पहले UPI या कार्ड से ₹200 का सब्सक्रिप्शन पूरा करें।' });
       const body = await readBody(req);
+      if (body.photoCaptured !== true || Number(body.photoWidth || 0) <= 0) {
+        return sendJson(res, 400, { error: 'कृपया पहले अपनी फसल की फोटो खींचें या चुनें — फोटो के बिना समाधान नहीं बताया जाएगा।' });
+      }
       const greenRatio = Math.max(0, Math.min(1, Number(body.greenRatio ?? 0.72)));
       const yellowBrownRatio = Math.max(0, Math.min(1, Number(body.yellowBrownRatio ?? 0.22)));
       const cropName = String(body.cropName || 'फसल').trim();

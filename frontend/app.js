@@ -242,6 +242,10 @@
       renderLiveTicker();
       if (state.user.role === 'kissan') {
         openView(state.currentView || 'home');
+      } else if (state.user.role === 'delivery') {
+        renderDeliveryPortal();
+      } else if (state.user.role === 'admin') {
+        renderAdminPortal();
       } else {
         renderVayapariPortal();
       }
@@ -741,13 +745,11 @@
 
   function formatUserAddress(u, boldVillage = false) {
     const T = k => window.t(k, state.lang);
-    const parts = [
+    return [
       u.village ? `${T('villageLbl')}: ${boldVillage ? `<strong>${u.village}</strong>` : u.village}` : '',
-      u.tehsil ? `${T('tehsilLbl')}: ${u.tehsil}` : '',
       u.district ? `${T('districtLbl')}: ${u.district}` : '',
       u.state || ''
     ].filter(Boolean).join(', ');
-    return u.pincode ? `${parts} (${u.pincode})` : parts;
   }
 
   function renderHomeFeed(root) {
@@ -758,7 +760,7 @@
 
     root.innerHTML = `
       <div class="home-split">
-        <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+        <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:center;">
           <div>
             <span class="badge">${u.aiSubscribed ? '✅ ' + T('aiActiveBadge') : '🌾 ' + T('farmerAccount')}</span>
             <h2 style="color:var(--forest);font-size:24px;margin-top:8px;">🙏 ${T('namaste')}, ${u.name} ${T('ji')}</h2>
@@ -766,18 +768,12 @@
               📍 ${formatUserAddress(u, true)}
             </p>
           </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
-            <button class="btn btn-primary btn-sm home-jump" data-view="sell-anytime">🚜 ${T('sellAnytime')}</button>
-            <button class="btn btn-gold btn-sm home-jump" data-view="home-sell">📞 ${T('homeSell')}</button>
-            <button class="btn btn-outline btn-sm home-jump" data-view="yojana">🏛️ ${T('yojana')}</button>
-            <button class="btn btn-outline btn-sm home-jump" data-view="subsidy">💰 ${T('subsidy')}</button>
-          </div>
         </div>
 
         <div class="weather-mini home-jump" data-view="weather" style="cursor:pointer;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <div>
-              <div style="font-size:13px;opacity:0.9;">⛅ ${u.village}, ${u.district}</div>
+              <div style="font-size:13px;opacity:0.9;">⛅ ${w.locationName || [u.village, u.district].filter(Boolean).join(', ')}</div>
               <div style="font-size:34px;font-weight:900;">${w.today.temp}</div>
               <div style="font-size:14px;">${D(w.today.condition)}</div>
             </div>
@@ -926,31 +922,40 @@
   }
 
   function renderWeatherView(root) {
-    const w = state.overview.weather;
     const u = state.user;
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
-    root.innerHTML = `
-      <div class="card">
-        ${backHeader(`⛅ ${T('weatherTitle')} (${u.village}, ${u.district})`)}
-        ${w.source ? `<div class="notice-badge">📡 ${w.source}</div>` : ''}
+    const locData = window.MK_INDIA_LOCATIONS || { states: [], parseDistrictEntry: x => ({ en: x, hi: x }) };
+
+    const drawWeatherBody = w => {
+      const box = $('wx-live-body');
+      if (!box) return;
+      const t = w.today || {};
+      box.innerHTML = `
+        <div class="notice-badge">📡 ${w.source || 'लाइव मौसम'} ${w.observedAt ? `• 🕒 अपडेट: ${w.observedAt}` : ''}</div>
         <div class="card" style="background:linear-gradient(135deg,#ecfdf5,#fefce8);">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
             <div>
-              <div style="font-size:40px;font-weight:900;color:var(--green-dark);">${w.today.temp}</div>
-              <div style="font-size:18px;font-weight:700;">${D(w.today.condition)}</div>
+              <div style="font-size:13px;color:var(--muted);">📍 ${w.locationName || [u.village, u.district].filter(Boolean).join(', ')}</div>
+              <div style="font-size:42px;font-weight:900;color:var(--green-dark);">${t.temp || ''}</div>
+              <div style="font-size:18px;font-weight:700;">${D(t.condition || '')} ${t.feelsLike ? `<span style="font-size:13px;color:var(--muted);">(महसूस: ${t.feelsLike})</span>` : ''}</div>
             </div>
-            <div style="font-size:15px;">
-              <div>💧 ${T('humidity')}: <strong>${w.today.humidity}</strong></div>
-              <div>🌬️ ${T('wind')}: <strong>${w.today.wind}</strong></div>
-              <div>🌧️ ${T('rainChance')}: <strong>${w.today.rainChance}</strong></div>
+            <div style="font-size:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px 14px;min-width:240px;">
+              <div>💧 ${T('humidity')}: <strong>${t.humidity || '-'}</strong></div>
+              <div>🌬️ ${T('wind')}: <strong>${t.wind || '-'}</strong></div>
+              <div>🌧️ ${T('rainChance')}: <strong>${t.rainChance || '-'}</strong></div>
+              ${t.precipitationMm !== undefined ? `<div>☔ वर्षा: <strong>${t.precipitationMm}</strong></div>` : ''}
+              ${t.cloudCover !== undefined ? `<div>☁️ बादल: <strong>${t.cloudCover}</strong></div>` : ''}
+              ${t.pressure !== undefined ? `<div>🧭 दबाव: <strong>${t.pressure}</strong></div>` : ''}
+              ${t.sunrise ? `<div>🌅 सूर्योदय: <strong>${t.sunrise}</strong></div>` : ''}
+              ${t.sunset ? `<div>🌇 सूर्यास्त: <strong>${t.sunset}</strong></div>` : ''}
             </div>
           </div>
-          <div class="notice-badge" style="margin-top:12px;margin-bottom:0;">🌱 ${T('farmAdvisory')}: ${D(w.today.advisory)}</div>
+          <div class="notice-badge" style="margin-top:12px;margin-bottom:0;">🌱 ${T('farmAdvisory')}: ${D(t.advisory || '')}</div>
         </div>
-        <h3 style="margin:12px 0 8px;">${T('fiveDayForecast')}</h3>
+        <h3 style="margin:12px 0 8px;">📅 7 दिन का असली मौसम पूर्वानुमान</h3>
         <div class="cards-grid">
-          ${w.forecast.map(f => `
+          ${(w.forecast || []).map(f => `
             <div class="item-card" style="text-align:center;">
               <div style="font-size:32px;">${f.icon}</div>
               <strong>${D(f.day)}</strong>
@@ -959,61 +964,187 @@
             </div>
           `).join('')}
         </div>
+      `;
+    };
+
+    root.innerHTML = `
+      <div class="card">
+        ${backHeader(`⛅ ${T('weatherTitle')} (${[u.village, u.district].filter(Boolean).join(', ')})`)}
+        <div class="form-grid" style="margin-bottom:14px;background:var(--cream);padding:12px;border-radius:12px;">
+          <div>
+            <label for="wx-state">किस राज्य का मौसम देखें?</label>
+            <select id="wx-state">
+              <option value="">-- राज्य चुनें --</option>
+              ${(locData.states || []).map(s => `<option value="${s.en}" ${s.en === u.state || s.hi === u.state ? 'selected' : ''}>${s.hi} (${s.en})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label for="wx-district">जिला चुनें</label>
+            <div class="otp-row">
+              <select id="wx-district"></select>
+              <button type="button" id="btn-wx-check" class="btn btn-primary btn-sm">🔍 मौसम देखें</button>
+            </div>
+          </div>
+        </div>
+        <div id="wx-live-body"></div>
       </div>
     `;
     bindBack();
+
+    const populateWxDistricts = (stateVal, preselectDist) => {
+      const sObj = (locData.states || []).find(s => s.en === stateVal || s.hi === stateVal) || locData.states[0];
+      const distSel = $('wx-district');
+      if (!sObj || !distSel) return;
+      const list = (sObj.districts || []).map(locData.parseDistrictEntry);
+      distSel.innerHTML = list.map(d =>
+        `<option value="${d.en}" ${d.en === preselectDist || d.hi === preselectDist ? 'selected' : ''}>${d.hi} (${d.en})</option>`
+      ).join('');
+    };
+    populateWxDistricts($('wx-state').value, u.district || '');
+
+    $('wx-state').addEventListener('change', () => populateWxDistricts($('wx-state').value, ''));
+    $('btn-wx-check').addEventListener('click', async () => {
+      const btn = $('btn-wx-check');
+      btn.disabled = true;
+      try {
+        const out = await api(`/api/weather/live?state=${encodeURIComponent($('wx-state').value)}&district=${encodeURIComponent($('wx-district').value)}`);
+        if (out && out.weather) {
+          state.overview.weather = out.weather;
+          drawWeatherBody(out.weather);
+          showToast('✅ ताज़ा असली मौसम लोड हो गया!');
+        }
+      } catch (err) {
+        showToast('❌ ' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    drawWeatherBody(state.overview.weather);
+  }
+
+  function renderSchemeUpdatesBox(updates, syncedAt, refreshBtnId) {
+    return `
+      <div class="card" style="background:#f0fdf4;border:1.5px solid var(--leaf);margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div>
+            <strong style="color:var(--forest);">🆕 समय-समय पर ताज़ा सरकारी योजना व सब्सिडी अपडेट्स</strong>
+            <div style="font-size:12px;color:var(--muted);">अंतिम सिंक: ${syncedAt || 'लाइव'}</div>
+          </div>
+          <button type="button" id="${refreshBtnId}" class="btn btn-gold btn-sm">🔄 नई योजनाएं अभी ताज़ा करें</button>
+        </div>
+        ${(updates && updates.length) ? `
+          <ul style="padding-left:18px;margin-top:8px;font-size:13px;display:flex;flex-direction:column;gap:5px;">
+            ${updates.slice(0, 5).map(u => `<li><a href="${u.url}" target="_blank" rel="noopener" style="color:var(--green-dark);font-weight:700;">${u.title}</a> <span style="color:var(--muted);">(${u.publishedAt})</span></li>`).join('')}
+          </ul>
+        ` : '<div style="font-size:13px;color:var(--muted);margin-top:6px;">सरकारी पोर्टल अपडेट्स सिंक करने के लिए ऊपर "ताज़ा करें" बटन दबाएं।</div>'}
+      </div>
+    `;
   }
 
   function renderYojanaView(root) {
-    const yojanas = state.overview.yojanas;
+    const yojanas = state.overview.yojanas || [];
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
+    const categories = [...new Set(yojanas.map(y => y.category).filter(Boolean))];
+
     root.innerHTML = `
       <div class="card">
-        ${backHeader('🏛️ ' + T('yojanaTitle'))}
-        <div class="cards-grid">
-          ${yojanas.map(y => `
-            <div class="item-card">
-              <strong style="font-size:18px;color:var(--green-dark);">${D(y.name)}</strong>
-              <p style="font-size:14px;">${D(y.benefit)}</p>
-              <div style="font-size:14px;background:#f9fafb;padding:8px;border-radius:8px;">
-                <div>📅 <strong>${T('startDate')}:</strong> ${D(y.startDate)}</div>
-                <div>⏳ <strong>${T('endDate')}:</strong> ${D(y.endDate)}</div>
-              </div>
-              <div style="font-size:14px;">
-                <strong>📄 ${T('reqDocs')}:</strong>
-                <ul style="padding-left:18px;margin-top:4px;">
-                  ${y.documents.map(d => `<li>${D(d)}</li>`).join('')}
-                </ul>
-              </div>
-              ${(y.steps && y.steps.length) ? `
-                <div style="font-size:13px;background:#f0fdf4;padding:10px;border-radius:10px;border-left:3px solid var(--leaf);">
-                  <strong style="color:var(--forest);">📋 ${T('howToApplyLbl')}</strong>
-                  <div style="margin-top:5px;display:flex;flex-direction:column;gap:4px;">
-                    ${y.steps.map(st => `<div>${st}</div>`).join('')}
-                  </div>
-                </div>
-              ` : ''}
-              <a href="${y.officialUrl}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 ${T('openOfficialSite')}</a>
-            </div>
-          `).join('')}
+        ${backHeader(`🏛️ ${T('yojanaTitle')} (${yojanas.length} योजनाएं)`)}
+        <div id="yojana-live-updates">
+          ${renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-yojanas')}
         </div>
+        <div class="form-grid" style="margin-bottom:14px;">
+          <input id="yojana-search" type="text" placeholder="🔍 योजना, लाभ या दस्तावेज़ खोजें (जैसे: किसान, बीमा, लोन, सोलर)" />
+          <select id="yojana-cat">
+            <option value="">सभी श्रेणियाँ (${yojanas.length})</option>
+            ${categories.map(c => `<option value="${c}">${c}</option>`).join('')}
+          </select>
+        </div>
+        <div id="yojana-cards" class="cards-grid"></div>
       </div>
     `;
     bindBack();
+
+    const drawYojanas = () => {
+      const q = ($('yojana-search').value || '').trim().toLowerCase();
+      const cat = $('yojana-cat').value;
+      const list = (state.overview.yojanas || []).filter(y =>
+        (!cat || y.category === cat) &&
+        (!q || `${y.name} ${y.category || ''} ${y.benefit} ${y.eligibility || ''} ${(y.documents || []).join(' ')}`.toLowerCase().includes(q))
+      );
+      $('yojana-cards').innerHTML = list.map(y => `
+        <div class="item-card">
+          ${y.category ? `<span class="badge">${y.category}</span>` : ''}
+          <strong style="font-size:18px;color:var(--green-dark);">${D(y.name)}</strong>
+          <p style="font-size:14px;">${D(y.benefit)}</p>
+          ${y.eligibility ? `<div style="font-size:13px;color:var(--forest);"><strong>✅ पात्रता:</strong> ${y.eligibility}</div>` : ''}
+          <div style="font-size:14px;background:#f9fafb;padding:8px;border-radius:8px;">
+            <div>📅 <strong>${T('startDate')}:</strong> ${D(y.startDate)}</div>
+            <div>⏳ <strong>${T('endDate')}:</strong> ${D(y.endDate)}</div>
+          </div>
+          <div style="font-size:14px;">
+            <strong>📄 ${T('reqDocs')}:</strong>
+            <ul style="padding-left:18px;margin-top:4px;">
+              ${(y.documents || []).map(d => `<li>${D(d)}</li>`).join('')}
+            </ul>
+          </div>
+          ${(y.steps && y.steps.length) ? `
+            <div style="font-size:13px;background:#f0fdf4;padding:10px;border-radius:10px;border-left:3px solid var(--leaf);">
+              <strong style="color:var(--forest);">📋 ${T('howToApplyLbl')}</strong>
+              <div style="margin-top:5px;display:flex;flex-direction:column;gap:4px;">
+                ${y.steps.map(st => `<div>${st}</div>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+          <a href="${y.officialUrl}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 ${T('openOfficialSite')}</a>
+        </div>
+      `).join('') || '<p style="color:var(--muted);">कोई योजना नहीं मिली।</p>';
+    };
+
+    const bindRefreshBtn = () => {
+      const btn = $('btn-refresh-yojanas');
+      if (!btn) return;
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const res = await api('/api/schemes/live?refresh=1');
+          state.overview.yojanas = res.yojanas || state.overview.yojanas;
+          state.overview.subsidies = res.subsidies || state.overview.subsidies;
+          state.overview.schemeUpdates = res.schemeUpdates || [];
+          state.overview.schemeSyncedAt = res.lastSyncedAt || '';
+          $('yojana-live-updates').innerHTML = renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-yojanas');
+          bindRefreshBtn();
+          drawYojanas();
+          showToast('✅ सरकारी योजनाएं व ताज़ा अपडेट्स रिफ्रेश हो गए!');
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        } finally {
+          if ($('btn-refresh-yojanas')) $('btn-refresh-yojanas').disabled = false;
+        }
+      });
+    };
+
+    $('yojana-search').addEventListener('input', drawYojanas);
+    $('yojana-cat').addEventListener('change', drawYojanas);
+    bindRefreshBtn();
+    drawYojanas();
   }
 
   function renderSubsidyView(root) {
     const subs = state.overview.subsidies || [];
-    const apps = state.overview.subsidyApplications || [];
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
 
     root.innerHTML = `
       <div class="card">
-        ${backHeader('💰 ' + T('subsidyTitle'))}
+        ${backHeader(`💰 ${T('subsidyTitle')} (${subs.length} योजनाएं)`)}
+        <div id="sub-live-updates">
+          ${renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-subsidies')}
+        </div>
+
         <div class="card" style="background:linear-gradient(135deg,#f0fdf4,#fefce8);border:1.5px solid var(--leaf);">
-          <h3 style="margin-bottom:10px;color:var(--forest);">🧮 ${T('subsidyCalcTitle')}</h3>
+          <h3 style="margin-bottom:10px;color:var(--forest);">📋 सरकारी सब्सिडी आवेदन दर्ज करें</h3>
           <form id="subsidy-form" class="form-grid">
             <div class="form-full">
               <label>${T('selectSubsidy')}</label>
@@ -1029,10 +1160,9 @@
               </select>
             </div>
             <div>
-              <label>${T('itemCostLbl')}</label>
-              <input id="sub-cost" type="number" min="1000" value="100000" required />
+              <label for="sub-note">अतिरिक्त जानकारी / यंत्र का नाम (वैकल्पिक)</label>
+              <input id="sub-note" type="text" placeholder="जैसे: 5HP सोलर पंप / रोटावेटर" />
             </div>
-            <div class="form-full" id="sub-calc-result" style="background:#fff;padding:12px;border-radius:12px;border:1px solid var(--line);display:flex;justify-content:space-around;flex-wrap:wrap;gap:10px;text-align:center;"></div>
             <div class="form-full">
               <button type="submit" class="btn btn-primary btn-block">✅ ${T('applySubsidyBtn')}</button>
             </div>
@@ -1074,20 +1204,6 @@
     `;
     bindBack();
 
-    const updateCalc = () => {
-      const s = subs.find(x => x.id === $('sub-select').value) || subs[0];
-      if (!s) return;
-      const isSmall = $('sub-cat').value === 'small';
-      const pct = isSmall ? s.percentSmall : s.percentGeneral;
-      const cost = Math.max(0, Number($('sub-cost').value || 0));
-      const amt = Math.round((cost * pct) / 100);
-      const pay = Math.max(0, cost - amt);
-      $('sub-calc-result').innerHTML = `
-        <div><div style="font-size:12px;color:var(--muted);">${T('govtSubsidyLbl')} (${pct}%)</div><div class="price-big" style="color:#15803d;">₹${amt.toLocaleString('en-IN')}</div></div>
-        <div><div style="font-size:12px;color:var(--muted);">${T('youPayLbl')}</div><div class="price-big" style="color:#b45309;">₹${pay.toLocaleString('en-IN')}</div></div>
-      `;
-    };
-
     const drawApps = () => {
       const list = state.overview.subsidyApplications || [];
       $('sub-apps-list').innerHTML = list.map(a => `
@@ -1097,17 +1213,35 @@
             <span class="badge">${a.subsidyPercent}% (${a.status})</span>
           </div>
           <div><strong>${D(a.subsidyName)}</strong></div>
-          <div>${T('govtSubsidyLbl')}: <strong style="color:#15803d;">₹${a.subsidyAmount}</strong> | ${T('youPayLbl')}: <strong>₹${a.farmerPayable}</strong></div>
+          <div style="font-size:13px;color:var(--forest);">श्रेणी: ${a.farmerCategory || ''}${a.note ? ` • विवरण: ${a.note}` : ''}</div>
           <div style="font-size:12px;color:var(--muted);">👨‍🌾 ${a.farmerName} • 📍 ${a.address}</div>
         </div>
       `).join('') || `<p style="color:var(--muted);">${T('noRequests')}</p>`;
     };
-
-    $('sub-select').addEventListener('change', updateCalc);
-    $('sub-cat').addEventListener('change', updateCalc);
-    $('sub-cost').addEventListener('input', updateCalc);
-    updateCalc();
     drawApps();
+
+    const bindSubRefresh = () => {
+      const btn = $('btn-refresh-subsidies');
+      if (!btn) return;
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const res = await api('/api/schemes/live?refresh=1');
+          state.overview.yojanas = res.yojanas || state.overview.yojanas;
+          state.overview.subsidies = res.subsidies || state.overview.subsidies;
+          state.overview.schemeUpdates = res.schemeUpdates || [];
+          state.overview.schemeSyncedAt = res.lastSyncedAt || '';
+          $('sub-live-updates').innerHTML = renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-subsidies');
+          bindSubRefresh();
+          showToast('✅ सब्सिडी व नई योजना अपडेट्स ताज़ा हो गए!');
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        } finally {
+          if ($('btn-refresh-subsidies')) $('btn-refresh-subsidies').disabled = false;
+        }
+      });
+    };
+    bindSubRefresh();
 
     $('subsidy-form').addEventListener('submit', async e => {
       e.preventDefault();
@@ -1117,13 +1251,14 @@
           body: JSON.stringify({
             subsidyId: $('sub-select').value,
             farmerCategory: $('sub-cat').value,
-            itemCost: $('sub-cost').value
+            note: $('sub-note') ? $('sub-note').value.trim() : ''
           })
         });
         if (!state.overview.subsidyApplications) state.overview.subsidyApplications = [];
         state.overview.subsidyApplications.unshift(res.application);
         drawApps();
-        showToast(`✅ सब्सिडी आवेदन ${res.application.id} दर्ज हो गया! (सब्सिडी: ₹${res.application.subsidyAmount})`, 6000);
+        if ($('sub-note')) $('sub-note').value = '';
+        showToast(`✅ सब्सिडी आवेदन ${res.application.id} दर्ज हो गया!`, 6000);
       } catch (err) {
         showToast('❌ ' + err.message);
       }
@@ -1159,14 +1294,6 @@
             <select id="acc-village-select" required></select>
             <input id="acc-village" class="hidden" type="text" placeholder="अपने गाँव का नाम लिखें" style="margin-top:8px;" />
           </div>
-          <div>
-            <label>${T('tehsilLbl')}</label>
-            <input id="acc-tehsil" type="text" value="${u.tehsil || ''}" />
-          </div>
-          <div>
-            <label>${T('pincode')}</label>
-            <input id="acc-pincode" type="tel" maxlength="6" value="${u.pincode || ''}" />
-          </div>
           <div class="form-full" style="display:flex;gap:10px;flex-wrap:wrap;">
             <button type="submit" class="btn btn-primary" style="flex:1;">💾 ${T('saveProfileBtn')}</button>
             <button type="button" id="acc-logout-btn" class="btn btn-danger" style="flex:1;">🚪 ${T('switchLogoutBtn')}</button>
@@ -1183,7 +1310,7 @@
           <div class="item-card">
             <strong>💰 सब्सिडी आवेदन (${subs.length})</strong>
             <div style="font-size:13px;color:var(--muted);">
-              ${subs.length ? subs.slice(0, 3).map(s => `<div>• ${s.id} — ₹${s.subsidyAmount}</div>`).join('') : 'अभी कोई आवेदन नहीं।'}
+              ${subs.length ? subs.slice(0, 3).map(s => `<div>• ${s.id} — ${s.subsidyName} (${s.status})</div>`).join('') : 'अभी कोई आवेदन नहीं।'}
             </div>
           </div>
         </div>
@@ -1211,14 +1338,13 @@
           body: JSON.stringify({
             name: $('acc-name').value.trim(),
             village: loc.village,
-            tehsil: $('acc-tehsil').value.trim(),
             district: loc.district,
-            state: loc.state,
-            pincode: $('acc-pincode').value.trim()
+            state: loc.state
           })
         });
         state.user = res.user;
         showToast('✅ प्रोफ़ाइल अपडेट हो गई!');
+        refreshOverviewSilently();
       } catch (err) {
         showToast('❌ ' + err.message);
       }
@@ -1274,54 +1400,46 @@
             </div>
             <input id="set-contrast" type="checkbox" style="width:26px;height:26px;" ${curHc ? 'checked' : ''} />
           </div>
-          <div class="form-full card" style="margin-bottom:0;background:var(--leaf-soft);border-color:var(--leaf);">
-            <label for="set-n8n-url">🤖 n8n चैटबॉट Webhook URL (Chat AI)</label>
-            <div class="otp-row" style="margin-bottom:10px;">
-              <input id="set-n8n-url" type="url" placeholder="https://merakhet.app.n8n.cloud/webhook/merakhet-chat" />
-              <button type="button" id="btn-save-n8n" class="btn btn-primary btn-sm">सेव करें</button>
-              <button type="button" id="btn-test-n8n" class="btn btn-gold btn-sm">🧪 टेस्ट</button>
+          <div class="form-full card" style="margin-bottom:0;background:var(--leaf-soft);border:1.5px solid var(--leaf);">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div>
+                <h3 style="color:var(--forest);margin-bottom:2px;">🤖 किसान मित्र AI चैटबॉट (सीधे यहीं पूछें)</h3>
+                <div style="font-size:12px;color:var(--muted);">🟢 लाइव वेबसाइट डेटा से जुड़ा है — मंडी भाव, असली मौसम, योजनाएं व व्यापारी स्थिति</div>
+              </div>
+              <button type="button" id="btn-set-refresh-all" class="btn btn-gold btn-sm">🔄 पूरी वेबसाइट ताज़ा करें</button>
             </div>
-            <label for="set-n8n-events">⚡ n8n ऑर्डर व सब्सिडी अलर्ट Webhook URL (वैकल्पिक)</label>
-            <input id="set-n8n-events" type="url" placeholder="https://merakhet.app.n8n.cloud/webhook/merakhet-events" />
-            <div style="font-size:12px;color:var(--muted);margin-top:6px;">
-              प्रोजेक्ट में तैयार वर्कफ़्लो फ़ाइल: <code>n8n/merakhet-kissan-chatbot.json</code> — इसे n8n में Import करके Active करें और Webhook URL यहाँ सेव करें।
+            <div id="set-chat-messages" class="chat-messages" style="background:#fff;border-radius:12px;border:1px solid #d1e7d5;min-height:170px;max-height:280px;margin-bottom:10px;">
+              <div class="chat-msg bot">🙏 नमस्ते! मुझसे मंडी भाव, असली मौसम, नई सरकारी योजनाएं, असली व्यापारी या फसल रोग के बारे में सीधे पूछें — मैं हर जवाब पर वेबसाइट भी अपडेट रखता हूँ।</div>
             </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+              <button type="button" class="btn btn-outline btn-sm set-chat-chip" data-q="पूरी वेबसाइट का लाइव अपडेट और स्थिति बताएं">🔄 लाइव वेबसाइट अपडेट</button>
+              <button type="button" class="btn btn-outline btn-sm set-chat-chip" data-q="सभी नई सरकारी योजनाएं और सब्सिडी बताएं">🏛️ सरकारी योजनाएं</button>
+              <button type="button" class="btn btn-outline btn-sm set-chat-chip" data-q="अभी कौन से वास्तविक व्यापारी ऑनलाइन हैं">🏪 असली व्यापारी</button>
+              <button type="button" class="btn btn-outline btn-sm set-chat-chip" data-q="आज का मौसम और खेती सलाह बताएं">⛅ आज का मौसम</button>
+            </div>
+            <form id="set-chat-form" class="otp-row">
+              <input id="set-chat-input" type="text" placeholder="यहाँ अपना सवाल लिखें..." required />
+              <button type="submit" class="btn btn-primary btn-sm">भेजें</button>
+            </form>
           </div>
         </div>
       </div>
     `;
     bindBack();
 
-    api('/api/n8n/config').then(cfg => {
-      if ($('set-n8n-url') && cfg.webhookUrl) $('set-n8n-url').value = cfg.webhookUrl;
-      if ($('set-n8n-events') && cfg.eventsWebhookUrl) $('set-n8n-events').value = cfg.eventsWebhookUrl;
-    }).catch(() => {});
-
-    $('btn-save-n8n').addEventListener('click', async () => {
-      try {
-        await api('/api/n8n/config', {
-          method: 'POST',
-          body: JSON.stringify({
-            webhookUrl: $('set-n8n-url').value.trim(),
-            eventsWebhookUrl: $('set-n8n-events').value.trim()
-          })
-        });
-        showToast('✅ n8n सेटिंग्स सेव हो गईं!');
-      } catch (err) {
-        showToast('❌ ' + err.message);
-      }
+    $('btn-set-refresh-all').addEventListener('click', async () => {
+      await refreshOverviewSilently();
+      showToast('✅ पूरी वेबसाइट का लाइव डेटा ताज़ा हो गया!');
     });
-
-    $('btn-test-n8n').addEventListener('click', async () => {
-      try {
-        const res = await api('/api/n8n/test', {
-          method: 'POST',
-          body: JSON.stringify({ webhookUrl: $('set-n8n-url').value.trim() })
-        });
-        showToast('✅ n8n जवाब: ' + res.reply, 6000);
-      } catch (err) {
-        showToast('❌ ' + err.message, 6000);
-      }
+    $('set-chat-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const q = $('set-chat-input').value.trim();
+      if (!q) return;
+      $('set-chat-input').value = '';
+      await askChatbot(q, $('set-chat-messages'));
+    });
+    root.querySelectorAll('.set-chat-chip').forEach(btn => {
+      btn.addEventListener('click', () => askChatbot(btn.dataset.q, $('set-chat-messages')));
     });
 
     $('set-lang').addEventListener('change', e => {
@@ -1425,26 +1543,52 @@
   }
 
   function renderGuideView(root) {
-    const guides = state.overview.guides;
+    const guides = state.overview.guides || [];
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
+    const crops = [...new Set(guides.map(g => g.crop).filter(Boolean))];
     root.innerHTML = `
       <div class="card">
-        ${backHeader('🌿 ' + T('guideTitle'))}
-        <div class="cards-grid">
-          ${guides.map(g => `
-            <div class="item-card">
-              <div style="font-size:38px;">${g.emoji}</div>
-              <span class="badge">${D(g.crop)}</span>
-              <strong style="font-size:18px;color:var(--danger);">${D(g.disease)}</strong>
-              <p style="font-size:14px;"><strong>${T('symptoms')}:</strong> ${D(g.symptoms)}</p>
-              <p style="font-size:14px;color:var(--green-dark);"><strong>${T('treatment')}:</strong> ${D(g.solution)}</p>
-            </div>
-          `).join('')}
+        ${backHeader(`🌿 ${T('guideTitle')} (${guides.length} फसलों के रोग व समाधान)`)}
+        <div class="form-grid" style="margin-bottom:14px;">
+          <input id="guide-search" type="text" placeholder="🔍 फसल, रोग या कब होती है खोजें (जैसे: गेहूँ, धान, पीला, माहू, झुलसा)" />
+          <select id="guide-crop">
+            <option value="">सभी फसलें (${crops.length})</option>
+            ${crops.map(c => `<option value="${c}">${c}</option>`).join('')}
+          </select>
         </div>
+        <div id="guide-cards" class="cards-grid"></div>
       </div>
     `;
     bindBack();
+
+    const drawGuides = () => {
+      const q = ($('guide-search').value || '').trim().toLowerCase();
+      const crop = $('guide-crop').value;
+      const list = guides.filter(g =>
+        (!crop || g.crop === crop) &&
+        (!q || `${g.crop} ${g.season || ''} ${g.whenOccurs || ''} ${g.disease} ${g.symptoms} ${g.solution}`.toLowerCase().includes(q))
+      );
+      $('guide-cards').innerHTML = list.map(g => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span style="font-size:32px;">${g.emoji}</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="badge">${D(g.crop)}</span>
+              ${g.season ? `<span class="badge" style="background:var(--gold-soft);color:#92400e;">${g.season}</span>` : ''}
+            </div>
+          </div>
+          <strong style="font-size:18px;color:var(--danger);">${D(g.disease)}</strong>
+          ${g.whenOccurs ? `<div style="font-size:13px;background:#fff8e1;padding:7px 9px;border-radius:8px;border-left:3px solid #f59e0b;">⏰ <strong>कब होती है:</strong> ${g.whenOccurs}</div>` : ''}
+          <p style="font-size:14px;"><strong>🔍 ${T('symptoms')}:</strong> ${D(g.symptoms)}</p>
+          <p style="font-size:14px;color:var(--green-dark);background:#f0fdf4;padding:8px 10px;border-radius:8px;"><strong>💊 ${T('treatment')}:</strong> ${D(g.solution)}</p>
+        </div>
+      `).join('') || '<p style="color:var(--muted);">कोई रोग जानकारी नहीं मिली।</p>';
+    };
+
+    $('guide-search').addEventListener('input', drawGuides);
+    $('guide-crop').addEventListener('change', drawGuides);
+    drawGuides();
   }
 
   function renderSellAnytimeView(root) {
@@ -1491,7 +1635,7 @@
           <div>${T('qtyShort')}: <strong>${l.quantityQuintal} ${T('quintalsWord')}</strong></div>
           <div style="font-size:13px;color:var(--muted);">👨‍🌾 ${l.farmerName} • 📍 ${l.village}, ${l.district}</div>
         </div>
-      `).join('');
+      `).join('') || '<p style="color:var(--muted);">अभी कोई सक्रिय फसल लिस्टिंग नहीं है — ऊपर फॉर्म से अपनी फसल दर्ज करें।</p>';
     };
     drawListings();
 
@@ -1617,24 +1761,40 @@
   }
 
   function renderHomeSellView(root) {
-    const traders = state.overview.vayapariDirectory;
+    const traders = state.overview.vayapariDirectory || [];
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`📞 ${T('homeSellTitle')} (${traders.length}+)`)}
-        <p style="margin-bottom:12px;color:var(--muted);">${T('homeSellDesc')}</p>
-        <div class="form-grid" style="margin-bottom:14px;">
-          <input id="trader-search" type="text" placeholder="🔍 ${T('traderSearchPh')}" />
-          <select id="trader-state">
-            <option value="">${T('allStates')}</option>
-            ${[...new Set(traders.map(x => x.state).filter(Boolean))].map(s => `<option value="${s}">${D(s)}</option>`).join('')}
-          </select>
-        </div>
-        <div id="trader-cards" class="cards-grid"></div>
+        ${backHeader(`📞 ${T('homeSellTitle')} (${traders.length})`)}
+        <p style="margin-bottom:12px;color:var(--muted);">${T('homeSellDesc')} (यहाँ केवल वास्तविक लॉगिन किए हुए व्यापारी ही दिखते हैं)</p>
+        ${traders.length ? `
+          <div class="form-grid" style="margin-bottom:14px;">
+            <input id="trader-search" type="text" placeholder="🔍 ${T('traderSearchPh')}" />
+            <select id="trader-state">
+              <option value="">${T('allStates')}</option>
+              ${[...new Set(traders.map(x => x.state).filter(Boolean))].map(s => `<option value="${s}">${D(s)}</option>`).join('')}
+            </select>
+          </div>
+          <div id="trader-cards" class="cards-grid"></div>
+        ` : `
+          <div class="card" style="text-align:center;background:#fff8e1;border:1.5px solid #f0b429;">
+            <div style="font-size:38px;">🏪</div>
+            <h3 style="margin:8px 0;">अभी कोई वास्तविक व्यापारी लॉगिन नहीं हुआ है</h3>
+            <p style="color:var(--muted);font-size:14px;margin-bottom:12px;">
+              हमने सभी नकली व्यापारी हटा दिए हैं। जैसे ही कोई वास्तविक व्यापारी लॉगिन करके अपना विवरण जोड़ेंगे, उनका नाम, मोबाइल नंबर और खरीद भाव यहाँ दिखेगा।
+            </p>
+            <button type="button" id="btn-jump-sell-anytime" class="btn btn-primary btn-sm">🚜 तब तक "फसल बेचें" में अपनी फसल दर्ज करें</button>
+          </div>
+        `}
       </div>
     `;
     bindBack();
+
+    if (!traders.length) {
+      if ($('btn-jump-sell-anytime')) $('btn-jump-sell-anytime').addEventListener('click', () => openView('sell-anytime'));
+      return;
+    }
 
     const drawTraders = () => {
       const q = $('trader-search').value.trim().toLowerCase();
@@ -1642,19 +1802,20 @@
       const list = traders.filter(v =>
         (!st || v.state === st) &&
         (!q ||
-          v.name.toLowerCase().includes(q) ||
-          v.village.toLowerCase().includes(q) ||
-          v.address.toLowerCase().includes(q) ||
+          (v.name || '').toLowerCase().includes(q) ||
+          (v.village || '').toLowerCase().includes(q) ||
+          (v.district || '').toLowerCase().includes(q) ||
+          (v.address || '').toLowerCase().includes(q) ||
           (v.cropsBuying || []).join(' ').toLowerCase().includes(q))
       );
       $('trader-cards').innerHTML = list.map(v => `
         <div class="item-card">
           <strong style="font-size:18px;color:var(--green-dark);">🏪 ${v.name}</strong>
           <div>📱 ${T('mobileLbl')}: <strong>${v.phone}</strong></div>
-          <div>🏘️ ${T('villageLbl')}: <strong>${v.village}</strong> ${v.state ? `(${D(v.state)})` : ''}</div>
+          <div>🏘️ ${T('villageLbl')}: <strong>${v.village}</strong> ${v.district ? `(${v.district}${v.state ? ', ' + D(v.state) : ''})` : (v.state ? `(${D(v.state)})` : '')}</div>
           <div style="font-size:14px;">📍 ${v.address}</div>
           <div style="font-size:13px;"><span class="badge">${T('buyingLbl')}: ${(v.cropsBuying || []).map(D).join(', ')}</span></div>
-          <div style="font-size:13px;color:var(--muted);">${D(v.rateNote || '')}</div>
+          <div style="font-size:13px;color:var(--muted);">${D(v.rateNote || '')}${v.timings ? ` • 🕒 ${v.timings}` : ''}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
             <a href="tel:${v.phone}" class="btn btn-gold btn-sm" style="flex:1;">📞 ${T('callNow')}</a>
             <button class="btn btn-primary btn-sm req-vayapari-btn" data-id="${v.id}" style="flex:1;">🚜 ${T('sellFromHomeBtn')}</button>
@@ -1698,29 +1859,67 @@
       <div class="card">
         ${backHeader('📸 ' + T('aiTitle'))}
         ${!subscribed ? `
-          <div class="card" style="background:#fffbeb;border:2px solid var(--gold);text-align:center;">
-            <div style="font-size:48px;">🤖🌾</div>
-            <h3 style="margin:8px 0;font-size:22px;">${T('aiLockedTitle')}</h3>
-            <p style="color:var(--muted);margin-bottom:14px;">${T('aiLockedDesc')}</p>
-            <button id="btn-subscribe-200" class="btn btn-gold" style="font-size:18px;padding:14px 28px;">
-              💳 ${T('unlockAi')}
-            </button>
+          <div class="card" style="background:#fffbeb;border:2px solid var(--gold);max-width:560px;margin:0 auto;">
+            <div style="text-align:center;">
+              <div style="font-size:48px;">🤖🌾</div>
+              <h3 style="margin:8px 0;font-size:22px;">${T('aiLockedTitle')}</h3>
+              <p style="color:var(--muted);margin-bottom:10px;">${T('aiLockedDesc')}</p>
+            </div>
+            <div class="notice-badge" style="font-size:13px;">
+              💳 <strong>₹200 सब्सक्रिप्शन भुगतान चुनें (UPI या क्रेडिट/डेबिट कार्ड):</strong> जब तक भुगतान पूरा नहीं होगा, AI डॉक्टर नहीं खुलेगा। (नोट: अभी परीक्षण चेकआउट मोड सक्रिय है — बिना लाइव पेमेंट गेटवे के असली बैंक खाते से पैसे नहीं कटते।)
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:12px;">
+              <button type="button" id="pay-tab-upi" class="btn btn-primary btn-sm" style="flex:1;">📱 UPI से भुगतान</button>
+              <button type="button" id="pay-tab-card" class="btn btn-outline btn-sm" style="flex:1;">💳 क्रेडिट / डेबिट कार्ड</button>
+            </div>
+            <form id="ai-pay-form" class="form-grid">
+              <div id="pay-upi-fields" class="form-full">
+                <label for="pay-upi-id">अपनी UPI ID डालें (PhonePe / GPay / Paytm / BHIM)</label>
+                <input id="pay-upi-id" type="text" placeholder="जैसे: yourname@okicici या 98xxxx@ybl" />
+              </div>
+              <div id="pay-card-fields" class="form-full form-grid hidden" style="margin:0;padding:0;gap:10px;">
+                <div class="form-full">
+                  <label for="pay-card-name">कार्डधारक का नाम</label>
+                  <input id="pay-card-name" type="text" placeholder="कार्ड पर लिखा नाम" />
+                </div>
+                <div class="form-full">
+                  <label for="pay-card-num">16 अंकों का कार्ड नंबर</label>
+                  <input id="pay-card-num" type="tel" maxlength="19" placeholder="XXXX XXXX XXXX XXXX" />
+                </div>
+                <div>
+                  <label for="pay-card-exp">Expiry (MM/YY)</label>
+                  <input id="pay-card-exp" type="text" maxlength="5" placeholder="08/29" />
+                </div>
+                <div>
+                  <label for="pay-card-cvv">CVV</label>
+                  <input id="pay-card-cvv" type="password" maxlength="4" placeholder="***" />
+                </div>
+              </div>
+              <div class="form-full">
+                <button type="submit" id="btn-subscribe-200" class="btn btn-gold btn-block" style="font-size:17px;padding:12px;">
+                  🔒 ₹200 भुगतान करके AI डॉक्टर खोलें
+                </button>
+              </div>
+            </form>
           </div>
         ` : `
-          <div class="notice-badge">✅ ${T('aiUnlockedNote')}</div>
+          <div class="notice-badge">✅ ${T('aiUnlockedNote')} ${state.user.subscriptionPayment ? `• रसीद: ${state.user.subscriptionPayment.transactionId} (${state.user.subscriptionPayment.method})` : ''}</div>
           <div class="form-grid">
             <div>
               <label>${T('cropNameLbl')}</label>
               <input id="ai-crop-name" type="text" value="गेहूँ" />
             </div>
             <div>
-              <label>${T('uploadPhoto')}</label>
-              <input id="ai-photo-input" type="file" accept="image/*" capture="environment" />
+              <label>${T('uploadPhoto')} <span style="color:var(--danger);">*</span></label>
+              <input id="ai-photo-input" type="file" accept="image/*" capture="environment" required />
             </div>
           </div>
           <img id="ai-preview" class="photo-preview hidden" alt="Crop" />
           <canvas id="ai-canvas" class="hidden"></canvas>
-          <button id="btn-run-ai" class="btn btn-primary btn-block" style="margin-top:12px;">🔍 ${T('analyzeBtn')}</button>
+          <div id="ai-photo-hint" style="margin-top:10px;padding:10px;border-radius:10px;background:#fff8e1;border:1px solid #f0b429;color:#5d4037;font-size:13px;">
+            📸 कृपया पहले अपनी फसल की साफ फोटो खींचें या गैलरी से चुनें — फोटो अपलोड होने के बाद ही जांच व समाधान खुलेगा।
+          </div>
+          <button id="btn-run-ai" class="btn btn-primary btn-block" style="margin-top:12px;" disabled>🔍 ${T('analyzeBtn')}</button>
           <div id="ai-result" style="margin-top:16px;"></div>
         `}
       </div>
@@ -1728,23 +1927,54 @@
     bindBack();
 
     if (!subscribed) {
-      $('btn-subscribe-200').addEventListener('click', async () => {
+      let paymentMethod = 'upi';
+      const switchPayTab = method => {
+        paymentMethod = method;
+        $('pay-tab-upi').className = `btn ${method === 'upi' ? 'btn-primary' : 'btn-outline'} btn-sm`;
+        $('pay-tab-card').className = `btn ${method === 'card' ? 'btn-primary' : 'btn-outline'} btn-sm`;
+        $('pay-upi-fields').classList.toggle('hidden', method !== 'upi');
+        $('pay-card-fields').classList.toggle('hidden', method !== 'card');
+      };
+      $('pay-tab-upi').addEventListener('click', () => switchPayTab('upi'));
+      $('pay-tab-card').addEventListener('click', () => switchPayTab('card'));
+
+      $('ai-pay-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn = $('btn-subscribe-200');
+        btn.disabled = true;
         try {
-          const res = await api('/api/subscription/activate', { method: 'POST', body: '{}' });
+          const payload = paymentMethod === 'upi'
+            ? { paymentMethod: 'upi', upiId: $('pay-upi-id').value.trim() }
+            : {
+                paymentMethod: 'card',
+                cardName: $('pay-card-name').value.trim(),
+                cardNumber: $('pay-card-num').value.trim(),
+                cardExpiry: $('pay-card-exp').value.trim(),
+                cardCvv: $('pay-card-cvv').value.trim()
+              };
+          const res = await api('/api/subscription/activate', { method: 'POST', body: JSON.stringify(payload) });
           state.user = res.user;
-          renderKissanWelcome();
           renderAiDoctorView(root);
-          showToast('🎉 ₹200 सब्सक्रिप्शन सफल! अब फोटो डालकर जांच करें।');
+          showToast(`🎉 ₹200 सब्सक्रिप्शन सफल (${res.receipt.transactionId})! अब फसल की फोटो खींचकर जांच करें।`, 6000);
         } catch (err) {
           showToast('❌ ' + err.message);
+        } finally {
+          if ($('btn-subscribe-200')) $('btn-subscribe-200').disabled = false;
         }
       });
       return;
     }
 
-    let pixelStats = { greenRatio: 0.7, yellowBrownRatio: 0.25 };
+    let photoCaptured = false;
+    let photoWidth = 0;
+    let pixelStats = { greenRatio: 0, yellowBrownRatio: 0 };
+
     $('ai-photo-input').addEventListener('change', e => {
       const file = e.target.files[0];
+      photoCaptured = false;
+      photoWidth = 0;
+      $('btn-run-ai').disabled = true;
+      $('ai-result').innerHTML = '';
       if (!file) return;
       const reader = new FileReader();
       reader.onload = ev => {
@@ -1768,17 +1998,32 @@
             greenRatio: Number((green / total).toFixed(2)),
             yellowBrownRatio: Number((yb / total).toFixed(2))
           };
+          photoCaptured = true;
+          photoWidth = img.naturalWidth || 64;
+          $('btn-run-ai').disabled = false;
+          if ($('ai-photo-hint')) {
+            $('ai-photo-hint').style.background = '#e8f5e9';
+            $('ai-photo-hint').style.borderColor = '#81c784';
+            $('ai-photo-hint').style.color = '#1b5e20';
+            $('ai-photo-hint').textContent = '✅ फोटो तैयार है! अब नीचे "फसल जांचें" बटन दबाएं।';
+          }
         };
       };
       reader.readAsDataURL(file);
     });
 
     $('btn-run-ai').addEventListener('click', async () => {
+      if (!photoCaptured || photoWidth <= 0) {
+        showToast('❌ कृपया पहले अपनी फसल की असली फोटो खींचें या चुनें!');
+        return;
+      }
       try {
         const res = await api('/api/ai/analyze-crop', {
           method: 'POST',
           body: JSON.stringify({
             cropName: $('ai-crop-name').value.trim(),
+            photoCaptured,
+            photoWidth,
             ...pixelStats
           })
         });
@@ -2248,15 +2493,72 @@
 
   function renderVayapariPortal() {
     const u = state.user;
-    const reqs = state.overview.vayapariRequests || [];
+    const reqs = (state.overview.vayapariRequests || []).filter(r => r.vayapariId === u.id || r.vayapariPhone === u.phone);
     const listings = state.overview.cropListings || [];
+    const locData = window.MK_INDIA_LOCATIONS || { states: [] };
+    const cropsStr = Array.isArray(u.cropsBuying) ? u.cropsBuying.join(', ') : (u.cropsBuying || 'गेहूँ, सोयाबीन, चना');
+
     $('vayapari-dashboard').innerHTML = `
       <div class="card">
-        <h2 style="color:var(--green-dark);">🏪 व्यापारी पोर्टल — ${u.name}</h2>
-        <p style="color:var(--muted);">📱 ${u.phone} • ✅ सत्यापित व्यापारी • 📍 ${u.address}</p>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div>
+            <h2 style="color:var(--green-dark);">🏪 व्यापारी पोर्टल — ${u.name}</h2>
+            <p style="color:var(--muted);">📱 ${u.phone} • ✅ सत्यापित व्यापारी • 📍 ${u.village || ''}${u.district ? ', ' + u.district : ''}</p>
+          </div>
+          <span class="badge">${u.isActive !== false ? '🟢 किसानों को दिख रहे हैं' : '🔴 प्रोफ़ाइल अभी छुपी है'}</span>
+        </div>
       </div>
+
+      <div class="card" style="background:linear-gradient(135deg,#f0fdf4,#fefce8);border:1.5px solid var(--leaf);">
+        <h3 style="margin-bottom:10px;color:var(--forest);">✏️ मेरी व्यापारी प्रोफ़ाइल व फसल खरीद विवरण (किसानों को यही दिखेगा)</h3>
+        <form id="vap-profile-form" class="form-grid">
+          <div class="form-full">
+            <label for="vp-name">व्यापारी / दुकान का नाम</label>
+            <input id="vp-name" type="text" value="${u.name || ''}" required />
+          </div>
+          <div>
+            <label for="vp-state">राज्य</label>
+            <select id="vp-state">
+              <option value="">-- चुनें --</option>
+              ${(locData.states || []).map(s => `<option value="${s.hi}" ${s.hi === u.state || s.en === u.state ? 'selected' : ''}>${s.hi} (${s.en})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label for="vp-district">जिला</label>
+            <input id="vp-district" type="text" value="${u.district || ''}" placeholder="जैसे: सीहोर / इंदौर" />
+          </div>
+          <div>
+            <label for="vp-village">गाँव / मंडी का नाम</label>
+            <input id="vp-village" type="text" value="${u.village || ''}" required />
+          </div>
+          <div>
+            <label for="vp-timings">खरीद समय</label>
+            <input id="vp-timings" type="text" value="${u.timings || 'सुबह 8 से शाम 7 बजे'}" placeholder="जैसे: सुबह 8 से शाम 7 बजे" />
+          </div>
+          <div class="form-full">
+            <label for="vp-address">पूरा पता</label>
+            <input id="vp-address" type="text" value="${u.address || ''}" required />
+          </div>
+          <div class="form-full">
+            <label for="vp-crops">कौन-कौन सी फसलें खरीदते हैं? (कॉमा से लिखें)</label>
+            <input id="vp-crops" type="text" value="${cropsStr}" placeholder="जैसे: गेहूँ, सोयाबीन, चना, सरसों, धान" required />
+          </div>
+          <div class="form-full">
+            <label for="vp-rate-note">भाव व सुविधा नोट (किसानों के लिए)</label>
+            <input id="vp-rate-note" type="text" value="${u.rateNote || 'सत्यापित व्यापारी - घर से फसल खरीद'}" placeholder="जैसे: मंडी से ऊपर रेट, तुरंत UPI भुगतान, घर से गाड़ी सुविधा" />
+          </div>
+          <div class="form-full" style="display:flex;align-items:center;gap:8px;">
+            <input id="vp-active" type="checkbox" style="width:22px;height:22px;" ${u.isActive !== false ? 'checked' : ''} />
+            <label for="vp-active" style="margin:0;cursor:pointer;">🟢 किसानों के "घर से व्यापारी को बेचें" पेज पर मेरी जानकारी दिखाएं</label>
+          </div>
+          <div class="form-full">
+            <button type="submit" id="btn-save-vap" class="btn btn-primary btn-block">💾 मेरा व्यापारी विवरण सेव / अपडेट करें</button>
+          </div>
+        </form>
+      </div>
+
       <div class="card">
-        <h3 style="margin-bottom:10px;">🚜 किसानों के "घर से बेचें" अनुरोध</h3>
+        <h3 style="margin-bottom:10px;">🚜 आपके पास आए किसानों के "घर से बेचें" अनुरोध (${reqs.length})</h3>
         <div class="cards-grid">
           ${reqs.length ? reqs.map(r => `
             <div class="item-card">
@@ -2265,23 +2567,94 @@
               <div style="font-size:13px;">📍 ${r.farmerAddress}</div>
               <a href="tel:${r.farmerPhone}" class="btn btn-gold btn-sm">📞 किसान को कॉल करें</a>
             </div>
-          `).join('') : '<p style="color:var(--muted);">अभी कोई नया अनुरोध नहीं है।</p>'}
+          `).join('') : '<p style="color:var(--muted);">अभी आपके लिए कोई किसान अनुरोध नहीं आया है।</p>'}
         </div>
       </div>
+
       <div class="card">
-        <h3 style="margin-bottom:10px;">🌾 मंडी में उपलब्ध किसानों की फसलें</h3>
+        <h3 style="margin-bottom:10px;">🌾 किसानों की ताज़ा बिक्री फसलें (${listings.length})</h3>
         <div class="cards-grid">
-          ${listings.map(l => `
+          ${listings.length ? listings.map(l => `
             <div class="item-card">
               <strong>${l.crop} — ${l.quantityQuintal} क्विंटल</strong>
               <div class="price-big">₹${l.expectedPrice}/क्विंटल</div>
               <div>👨‍🌾 ${l.farmerName} • 📍 ${l.village}, ${l.district}</div>
               <a href="tel:${l.phone}" class="btn btn-primary btn-sm">📞 संपर्क करें (${l.phone})</a>
             </div>
-          `).join('')}
+          `).join('') : '<p style="color:var(--muted);">अभी किसी किसान ने फसल लिस्ट नहीं की है।</p>'}
         </div>
       </div>
     `;
+
+    $('vap-profile-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = $('btn-save-vap');
+      btn.disabled = true;
+      try {
+        const res = await api('/api/vayapari/profile', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: $('vp-name').value.trim(),
+            state: $('vp-state').value.trim(),
+            district: $('vp-district').value.trim(),
+            village: $('vp-village').value.trim(),
+            timings: $('vp-timings').value.trim(),
+            address: $('vp-address').value.trim(),
+            cropsBuying: $('vp-crops').value.trim(),
+            rateNote: $('vp-rate-note').value.trim(),
+            isActive: $('vp-active').checked
+          })
+        });
+        state.user = res.user;
+        await refreshOverviewSilently();
+        renderVayapariPortal();
+        showToast('✅ आपका व्यापारी विवरण सेव हो गया — अब किसानों को लाइव दिखेगा!');
+      } catch (err) {
+        showToast('❌ ' + err.message);
+      } finally {
+        if ($('btn-save-vap')) $('btn-save-vap').disabled = false;
+      }
+    });
+  }
+
+  async function refreshOverviewSilently() {
+    if (!state.token || !state.user) return;
+    try {
+      const ov = await api('/api/data/overview');
+      state.overview = ov;
+      renderLiveTicker();
+      if (state.user.role === 'kissan') {
+        const v = state.currentView || 'home';
+        if (v !== 'settings' && v !== 'ai-doctor') {
+          openView(v, true);
+        }
+      } else if (state.user.role === 'delivery') {
+        renderDeliveryPortal();
+      } else if (state.user.role === 'admin') {
+        renderAdminPortal();
+      }
+    } catch {}
+  }
+
+  function appendFormattedBotMessage(container, text) {
+    const bDiv = document.createElement('div');
+    bDiv.className = 'chat-msg bot';
+    const lines = String(text || '').split('\n');
+    lines.forEach((line, idx) => {
+      if (idx > 0) bDiv.appendChild(document.createElement('br'));
+      const parts = line.split(/(\*\*[^*]+\*\*)/g);
+      parts.forEach(part => {
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+          const st = document.createElement('strong');
+          st.textContent = part.slice(2, -2);
+          bDiv.appendChild(st);
+        } else if (part) {
+          bDiv.appendChild(document.createTextNode(part));
+        }
+      });
+    });
+    container.appendChild(bDiv);
+    container.scrollTop = container.scrollHeight;
   }
 
   // Chatbot interactions
@@ -2296,8 +2669,9 @@
     });
   }
 
-  async function askChatbot(question) {
-    const box = $('chat-messages');
+  async function askChatbot(question, targetBox) {
+    const box = targetBox || $('chat-messages');
+    if (!box) return;
     const uDiv = document.createElement('div');
     uDiv.className = 'chat-msg user';
     uDiv.textContent = question;
@@ -2309,11 +2683,10 @@
         method: 'POST',
         body: JSON.stringify({ question })
       });
-      const bDiv = document.createElement('div');
-      bDiv.className = 'chat-msg bot';
-      bDiv.textContent = res.reply;
-      box.appendChild(bDiv);
-      box.scrollTop = box.scrollHeight;
+      appendFormattedBotMessage(box, res.reply);
+      if (res.refreshOverview) {
+        refreshOverviewSilently();
+      }
     } catch (err) {
       showToast('❌ ' + err.message);
     }

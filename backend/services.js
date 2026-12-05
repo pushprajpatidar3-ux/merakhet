@@ -1,5 +1,5 @@
 const { loadDb, saveDb } = require('../database/db');
-const { WORLD_PRODUCTS, buildMandiCatalog } = require('../database/catalog');
+const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../database/catalog');
 const { cleanText } = require('./security');
 const INDIA_LOCATIONS = require('../database/india-locations');
 
@@ -18,107 +18,430 @@ const STATIC_CATALOG = {
   yojanas: [
     {
       id: 'pm-kisan',
+      category: 'आय व पेंशन',
       name: 'पीएम किसान सम्मान निधि (PM-KISAN)',
       benefit: 'हर साल ₹6,000 सीधे बैंक खाते में (3 किश्तों में ₹2,000)',
+      eligibility: 'सभी पात्र भूमिधारक किसान परिवार (e-KYC व DBT बैंक खाता अनिवार्य)',
       officialUrl: 'https://pmkisan.gov.in/',
-      startDate: '01 जनवरी 2026 (निरंतर पंजीकरण)',
-      endDate: '31 मार्च 2027 (ई-केवाईसी अंतिम तिथि)',
-      documents: ['आधार कार्ड', 'जमीन की खतौनी / भू-अभिलेख', 'बैंक पासबुक (DBT लिंक)', 'मोबाइल नंबर'],
+      startDate: '01 जनवरी (निरंतर पंजीकरण)',
+      endDate: 'पूरे वर्ष खुला (किश्त से पहले e-KYC आवश्यक)',
+      documents: ['आधार कार्ड', 'जमीन की खतौनी / भू-अभिलेख', 'बैंक पासबुक (DBT / NPCI लिंक)', 'मोबाइल नंबर'],
       steps: [
         '1. आधिकारिक पोर्टल pmkisan.gov.in खोलें या नजदीकी CSC केंद्र जाएं।',
-        '2. "New Farmer Registration" पर क्लिक करें और आधार नंबर व राज्य चुनें।',
-        '3. आधार से जुड़े मोबाइल नंबर पर आया OTP भरें।',
-        '4. जमीन की खतौनी (खसरा/खाता नंबर) व बैंक पासबुक अपलोड करके सबमिट करें।',
-        '5. "e-KYC" और बैंक खाते में DBT (NPCI) लिंक जरूर पूरा कराएं।'
+        '2. "New Farmer Registration" पर क्लिक करें और राज्य व आधार नंबर भरें।',
+        '3. जमीन की खतौनी (खसरा/खाता नंबर) व बैंक पासबुक विवरण दर्ज करके सबमिट करें।',
+        '4. पोर्टल पर "e-KYC" और बैंक में DBT (NPCI) लिंक जरूर पूरा कराएं।'
       ]
     },
     {
       id: 'pmfby',
+      category: 'फसल बीमा व लोन',
       name: 'प्रधानमंत्री फसल बीमा योजना (PMFBY)',
-      benefit: 'प्राकृतिक आपदा, ओलावृष्टि या रोग से फसल नुकसान पर पूरा बीमा मुआवजा',
+      benefit: 'प्राकृतिक आपदा, सूखा, ओलावृष्टि या रोग से फसल नुकसान पर पूरा बीमा मुआवजा (खरीफ 2%, रबी 1.5%, बागवानी 5% प्रीमियम)',
+      eligibility: 'सभी ऋणी एवं गैर-ऋणी किसान (बटाईदार व काश्तकार सहित)',
       officialUrl: 'https://pmfby.gov.in/',
-      startDate: '01 नवंबर 2026 (रबी सीजन)',
-      endDate: '31 दिसंबर 2026',
-      documents: ['आधार कार्ड', 'बुवाई प्रमाण पत्र / गिरदावरी', 'बैंक खाता पासबुक', 'जमीन का पट्टा या खसरा'],
+      startDate: 'रबी: अक्टूबर-दिसंबर | खरीफ: जून-जुलाई (राज्य अधिसूचना अनुसार)',
+      endDate: 'सीजन कट-ऑफ तिथि (pmfby.gov.in पर देखें)',
+      documents: ['आधार कार्ड', 'बुवाई प्रमाण पत्र / गिरदावरी', 'बैंक खाता पासबुक', 'जमीन की खतौनी या किरायानामा'],
       steps: [
         '1. pmfby.gov.in पर जाएं या अपनी बैंक शाखा / CSC केंद्र से संपर्क करें।',
         '2. "Farmer Corner" → "Guest Farmer" पर नया पंजीकरण करें।',
         '3. अपनी फसल, रकबा (हेक्टेयर), खसरा नंबर व बुवाई की तारीख दर्ज करें।',
-        '4. रबी फसल के लिए 1.5% (या खरीफ 2%) प्रीमियम राशि ऑनलाइन जमा करें।',
-        '5. बीमा रसीद डाउनलोड करके सुरक्षित रखें (नुकसान होने पर 72 घंटे में 14447 पर सूचना दें)।'
+        '4. प्रीमियम राशि जमा करके बीमा रसीद सुरक्षित रखें (नुकसान होने पर 72 घंटे में 14447 पर सूचना दें)।'
       ]
     },
     {
       id: 'kcc',
-      name: 'किसान क्रेडिट कार्ड (KCC)',
-      benefit: 'सिर्फ 4% सालाना ब्याज पर ₹3 लाख तक खेती का लोन',
-      officialUrl: 'https://www.myscheme.gov.in/schemes/kcc',
+      category: 'फसल बीमा व लोन',
+      name: 'किसान क्रेडिट कार्ड (KCC) व ब्याज छूट (MISS)',
+      benefit: 'समय पर चुकाने पर सिर्फ 4% सालाना ब्याज पर ₹3 लाख तक खेती व पशुपालन/मछली पालन लोन',
+      eligibility: 'सभी किसान, पशुपालक और मछली पालक',
+      officialUrl: 'https://www.jansamarth.in/',
       startDate: 'वर्ष भर खुला (All Year)',
-      endDate: 'कोई अंतिम तिथि नहीं',
+      endDate: 'कोई अंतिम तिथि नहीं (पूरे वर्ष आवेदन)',
       documents: ['आधार कार्ड व पैन कार्ड', 'जमीन के कागजात (खतौनी)', '2 पासपोर्ट साइज फोटो', 'बैंक आवेदन फॉर्म'],
       steps: [
-        '1. अपने नजदीकी सहकारी बैंक, ग्रामीण बैंक या SBI/राष्ट्रीय बैंक शाखा में जाएं (या JanSamarth पोर्टल खोलें)।',
-        '2. KCC आवेदन फॉर्म लेकर नाम, फसल व जमीन का विवरण भरें।',
-        '3. आधार, पैन, खतौनी और 2 पासपोर्ट फोटो संलग्न करें।',
-        '4. बैंक द्वारा जमीन व रिकॉर्ड जांच के बाद 14 दिन के भीतर KCC कार्ड व पासबुक जारी हो जाती है।'
+        '1. JanSamarth पोर्टल (jansamarth.in) खोलें या नजदीकी सहकारी/ग्रामीण/SBI बैंक शाखा जाएं।',
+        '2. KCC आवेदन फॉर्म में नाम, फसल व जमीन का विवरण भरें।',
+        '3. आधार, पैन, खतौनी और फोटो जमा करें — जांच के बाद लगभग 14 दिन में कार्ड जारी होता है।'
+      ]
+    },
+    {
+      id: 'pm-kusum',
+      category: 'सिंचाई व सोलर',
+      name: 'पीएम कुसुम सोलर पंप योजना (PM-KUSUM)',
+      benefit: '2HP से 10HP सोलर पानी पंप पर 60% सरकारी सब्सिडी + 30% बैंक ऋण सुविधा',
+      eligibility: 'सिंचाई स्रोत रखने वाले किसान, सहकारी समितियाँ व FPO',
+      officialUrl: 'https://pmkusum.mnre.gov.in/',
+      startDate: 'राज्य नोडल पोर्टल विंडो खुलने पर',
+      endDate: 'राज्य कोटा भरने तक (आधिकारिक पोर्टल पर जांचें)',
+      documents: ['आधार कार्ड', 'जमीन की खसरा/खतौनी', 'बैंक पासबुक', 'बोरवेल / सिंचाई स्रोत प्रमाण', 'पासपोर्ट फोटो'],
+      steps: [
+        '1. pmkusum.mnre.gov.in पर अपने राज्य का अधिकृत सोलर पंप पोर्टल चुनें।',
+        '2. पंप क्षमता (3HP/5HP/7.5HP) चुनें और जमीन व आधार विवरण भरें।',
+        '3. चयन होने पर किसान अंश जमा करें — अधिकृत कंपनी खेत में सोलर पंप लगाएगी।'
       ]
     },
     {
       id: 'pmksy',
-      name: 'पीएम कृषि सिंचाई योजना (ड्रिप / स्प्रिंकलर सब्सिडी)',
-      benefit: 'टपक सिंचाई व फव्वारा सिस्टम पर 55% से 80% तक सरकारी अनुदान',
+      category: 'सिंचाई व सोलर',
+      name: 'पीएम कृषि सिंचाई योजना — ड्रिप / स्प्रिंकलर (PMKSY)',
+      benefit: 'टपक (ड्रिप) व फव्वारा (स्प्रिंकलर) सिंचाई पर छोटे/सीमांत किसानों को 55% से 80% तक सब्सिडी',
+      eligibility: 'स्वयं की कृषि भूमि व सिंचाई साधन वाले सभी किसान',
       officialUrl: 'https://pmksy.gov.in/',
-      startDate: '15 अक्टूबर 2026',
-      endDate: '28 फरवरी 2027',
-      documents: ['आधार कार्ड', 'जमीन की नकल', 'बिजली बिल / बोरवेल प्रमाण', 'बैंक पासबुक व फोटो'],
+      startDate: 'वित्तीय वर्ष अप्रैल से शुरू',
+      endDate: 'राज्य कृषि बजट/लक्ष्य पूर्ण होने तक',
+      documents: ['आधार कार्ड', 'जमीन की नकल / खतौनी', 'बिजली बिल / बोरवेल प्रमाण', 'बैंक पासबुक व फोटो'],
       steps: [
-        '1. अपने राज्य के कृषि/उद्यानिकी पोर्टल (या pmksy.gov.in) पर पंजीकरण करें।',
-        '2. ड्रिप या स्प्रिंकलर विकल्प चुनें और अधिकृत कंपनी का कोटेशन अपलोड करें।',
-        '3. कृषि अधिकारी के सत्यापन (Work Order) के बाद खेत में सिस्टम लगवाएं।',
-        '4. भौतिक जांच व बिल अपलोड होने पर सब्सिडी सीधे आपके बैंक खाते (DBT) में आती है।'
+        '1. अपने राज्य के कृषि/उद्यानिकी पोर्टल या pmksy.gov.in पर पंजीकरण करें।',
+        '2. ड्रिप या स्प्रिंकलर चुनकर पंजीकृत कंपनी का कोटेशन अपलोड करें।',
+        '3. कार्य आदेश (Work Order) व भौतिक सत्यापन के बाद सब्सिडी सीधे बैंक खाते में आती है।'
+      ]
+    },
+    {
+      id: 'smam',
+      category: 'मशीनरी व गोदाम',
+      name: 'कृषि यंत्र अनुदान / ट्रैक्टर सब्सिडी (SMAM)',
+      benefit: 'ट्रैक्टर, रोटावेटर, थ्रेशर, सीड ड्रिल, लेजर लेवलर, स्प्रेयर व कस्टम हायरिंग सेंटर पर 40% से 80% अनुदान',
+      eligibility: 'सभी श्रेणी के किसान, महिला किसान, SC/ST व किसान समूह (FPO)',
+      officialUrl: 'https://agrimachinery.nic.in/',
+      startDate: 'राज्य पोर्टल लॉटरी/लक्ष्य अनुसार',
+      endDate: 'सीजन लक्ष्य पूर्ण होने तक',
+      documents: ['आधार कार्ड', 'जमीन की खतौनी', 'बैंक पासबुक', 'जाति प्रमाण पत्र (SC/ST हेतु)', 'ट्रैक्टर RC (यंत्र के लिए)'],
+      steps: [
+        '1. agrimachinery.nic.in या अपने राज्य के कृषि यंत्र अनुदान पोर्टल पर पंजीकरण करें।',
+        '2. वांछित कृषि यंत्र चुनकर लॉटरी/टोकन आवेदन करें।',
+        '3. अधिकृत डीलर से GST बिल पर यंत्र खरीदकर बिल पोर्टल पर अपलोड करें।'
+      ]
+    },
+    {
+      id: 'enam',
+      category: 'मंडी व व्यापार',
+      name: 'राष्ट्रीय कृषि बाजार (e-NAM डिजिटल मंडी)',
+      benefit: 'देश की 1,389+ मंडियों में ऑनलाइन पारदर्शी बोली से फसल बेचें और सीधे बैंक खाते में भुगतान पाएं',
+      eligibility: 'सभी किसान, FPO व मंडी लाइसेंसी व्यापारी',
+      officialUrl: 'https://www.enam.gov.in/',
+      startDate: 'पूरे वर्ष खुला',
+      endDate: 'कोई अंतिम तिथि नहीं',
+      documents: ['आधार कार्ड', 'बैंक पासबुक (IFSC सहित)', 'मोबाइल नंबर'],
+      steps: [
+        '1. enam.gov.in या e-NAM मोबाइल ऐप पर "Farmer Registration" करें।',
+        '2. नजदीकी APMC मंडी चुनें व लॉट गेट पर क्वालिटी जांच कराएं।',
+        '3. देश भर के व्यापारियों की सबसे ऊँची ऑनलाइन बोली पर फसल बेचकर सीधा DBT भुगतान पाएं।'
+      ]
+    },
+    {
+      id: 'soil-health',
+      category: 'जैविक व पशुपालन',
+      name: 'मृदा स्वास्थ्य कार्ड योजना (Soil Health Card)',
+      benefit: 'खेत की मिट्टी की 12 पोषक तत्वों (N, P, K, जिंक, pH आदि) की मुफ्त जांच व सटीक खाद सलाह',
+      eligibility: 'देश के सभी किसान',
+      officialUrl: 'https://soilhealth.dac.gov.in/',
+      startDate: 'पूरे वर्ष खुला',
+      endDate: 'कोई अंतिम तिथि नहीं',
+      documents: ['आधार कार्ड', 'जमीन का खसरा नंबर', 'मोबाइल नंबर'],
+      steps: [
+        '1. soilhealth.dac.gov.in खोलें या नजदीकी कृषि विज्ञान केंद्र (KVK)/कृषि अधिकारी से मिलें।',
+        '2. खेत से मिट्टी का नमूना (Soil Sample) जांच प्रयोगशाला में जमा करें।',
+        '3. जांच रिपोर्ट व मृदा स्वास्थ्य कार्ड ऑनलाइन डाउनलोड करें और खाद की बचत करें।'
+      ]
+    },
+    {
+      id: 'pkvy',
+      category: 'जैविक व पशुपालन',
+      name: 'परंपरागत कृषि विकास योजना (PKVY जैविक खेती)',
+      benefit: 'जैविक (Organic) खेती अपनाने पर 3 वर्षों में ₹31,500 से ₹50,000 प्रति हेक्टेयर सहायता + प्रमाणन',
+      eligibility: 'जैविक खेती क्लस्टर से जुड़ने वाले किसान (न्यूनतम 20 हेक्टेयर समूह)',
+      officialUrl: 'https://pgsindia-ncof.gov.in/',
+      startDate: 'वार्षिक क्लस्टर चयन अनुसार',
+      endDate: 'जिला कृषि कार्यालय समयावधि अनुसार',
+      documents: ['आधार कार्ड', 'जमीन की खतौनी', 'बैंक पासबुक', 'क्लस्टर सदस्यता विवरण'],
+      steps: [
+        '1. अपने विकासखंड के कृषि अधिकारी / KVK से जैविक खेती क्लस्टर की जानकारी लें।',
+        '2. क्लस्टर में जुड़कर pgsindia-ncof.gov.in पर PGS-India प्रमाणन हेतु पंजीकरण कराएं।',
+        '3. जैविक खाद, बीज व पैकेजिंग अनुदान सीधे DBT से प्राप्त करें।'
+      ]
+    },
+    {
+      id: 'aif',
+      category: 'मशीनरी व गोदाम',
+      name: 'कृषि अवसंरचना कोष (Agri Infra Fund - AIF)',
+      benefit: 'गोदाम, कोल्ड स्टोरेज, ग्रेडिंग यूनिट व प्रोसेसिंग प्लांट बनाने पर ₹2 करोड़ तक के लोन में 3% ब्याज छूट + क्रेडिट गारंटी',
+      eligibility: 'किसान, FPO, PACS, कृषि उद्यमी व स्वयं सहायता समूह',
+      officialUrl: 'https://agriinfra.dac.gov.in/',
+      startDate: 'निरंतर खुला (2032-33 तक मान्य)',
+      endDate: 'कोई मासिक अंतिम तिथि नहीं',
+      documents: ['आधार व पैन कार्ड', 'जमीन के कागजात', 'विस्तृत प्रोजेक्ट रिपोर्ट (DPR)', 'बैंक खाता विवरण'],
+      steps: [
+        '1. agriinfra.dac.gov.in पोर्टल पर किसान/उद्यमी के रूप में रजिस्ट्रेशन करें।',
+        '2. गोदाम/कोल्ड स्टोरेज/प्रोसेसिंग प्रोजेक्ट और DPR अपलोड करें।',
+        '3. चयनित बैंक से लोन स्वीकृति के बाद 7 वर्षों तक 3% ब्याज अनुदान मिलेगा।'
+      ]
+    },
+    {
+      id: 'midh',
+      category: 'सिंचाई व सोलर',
+      name: 'एकीकृत बागवानी विकास मिशन (MIDH पॉलीहाउस व बाग)',
+      benefit: 'नए फलों के बाग, पॉलीहाउस, शेडनेट, मल्चिंग, मधुमक्खी पालन व पैक हाउस पर 40% से 50% सब्सिडी',
+      eligibility: 'फल, फूल, सब्जी व मसाला उत्पादक किसान',
+      officialUrl: 'https://midh.gov.in/',
+      startDate: 'वार्षिक उद्यानिकी योजना अनुसार',
+      endDate: 'राज्य उद्यानिकी लक्ष्य पूर्ण होने तक',
+      documents: ['आधार कार्ड', 'जमीन की खतौनी', 'प्रोजेक्ट रिपोर्ट / कोटेशन', 'बैंक पासबुक'],
+      steps: [
+        '1. जिला उद्यानिकी विभाग या राज्य बागवानी पोर्टल (midh.gov.in संदर्भ) पर आवेदन करें।',
+        '2. फसल/पॉलीहाउस मॉडल व रकबा चुनें।',
+        '3. सत्यापन के बाद निर्माण/रोपण पूर्ण कर बिल जमा करने पर DBT सब्सिडी प्राप्त करें।'
+      ]
+    },
+    {
+      id: 'nlm',
+      category: 'जैविक व पशुपालन',
+      name: 'राष्ट्रीय पशुधन मिशन व डेयरी उद्यमिता (NLM)',
+      benefit: 'बकरी, भेड़, मुर्गी पालन, चारा प्रसंस्करण व पशुपालन यूनिट लगाने पर 50% पूंजीगत सब्सिडी (₹50 लाख तक)',
+      eligibility: 'व्यक्तिगत पशुपालक, किसान, FPO व उद्यमी',
+      officialUrl: 'https://nlm.udyamimitra.in/',
+      startDate: 'ऑनलाइन निरंतर आवेदन',
+      endDate: 'बजट उपलब्धता अनुसार',
+      documents: ['आधार व पैन कार्ड', 'परियोजना रिपोर्ट (DPR)', 'जमीन/लीज अनुबंध', 'प्रशिक्षण प्रमाण (यदि हो)', 'बैंक सहमति'],
+      steps: [
+        '1. nlm.udyamimitra.in पोर्टल खोलें और "Apply Here" चुनें।',
+        '2. पशुपालन श्रेणी (बकरी/कुक्कुट/चारा) और प्रोजेक्ट रिपोर्ट अपलोड करें।',
+        '3. बैंक लोन और राज्य पशुपालन एजेंसी की मंजूरी के बाद 2 किश्तों में 50% सब्सिडी मिलती है।'
+      ]
+    },
+    {
+      id: 'pmkmy',
+      category: 'आय व पेंशन',
+      name: 'पीएम किसान मानधन पेंशन योजना (PM-KMY)',
+      benefit: '60 वर्ष की आयु के बाद हर महीने ₹3,000 (₹36,000 सालाना) पक्की सरकारी पेंशन (सरकार बराबर अंशदान देती है)',
+      eligibility: '18 से 40 वर्ष की आयु वाले छोटे और सीमांत किसान (2 हेक्टेयर तक भूमि)',
+      officialUrl: 'https://maandhan.in/',
+      startDate: 'वर्ष भर खुला',
+      endDate: 'कोई अंतिम तिथि नहीं',
+      documents: ['आधार कार्ड', 'बचत बैंक पासबुक / PM-KISAN खाता', 'जमीन के कागजात'],
+      steps: [
+        '1. नजदीकी CSC केंद्र जाएं या maandhan.in पर स्व-पंजीकरण करें।',
+        '2. आयु के अनुसार ₹55 से ₹200 मासिक अंशदान तय होता है (PM-KISAN से भी कटौती संभव)।',
+        '3. 60 वर्ष की उम्र होते ही ₹3,000/माह पेंशन सीधे खाते में शुरू हो जाती है।'
+      ]
+    },
+    {
+      id: 'fpo-drone',
+      category: 'मशीनरी व गोदाम',
+      name: '10,000 FPO व कृषि ड्रोन / नमो ड्रोन दीदी सहायता',
+      benefit: 'किसान उत्पादक संगठन (FPO) गठन पर ₹18 लाख तक प्रबंधन सहायता व ड्रोन खरीद पर 40%–80% अनुदान',
+      eligibility: 'किसान समूह (FPO), महिला स्वयं सहायता समूह व कृषि स्नातक',
+      officialUrl: 'https://www.myscheme.gov.in/',
+      startDate: 'निरंतर स्वीकृति',
+      endDate: 'योजना अवधि अनुसार',
+      documents: ['सभी सदस्य किसानों के आधार कार्ड', 'FPO पंजीकरण प्रमाण पत्र', 'बैंक खाता व प्रोजेक्ट प्लान'],
+      steps: [
+        '1. कम से कम 100-300 किसानों का FPO समूह बनाएं या जिला कृषि/NABARD कार्यालय से जुड़ें।',
+        '2. myscheme.gov.in या SFAC/NABARD पोर्टल पर FPO/ड्रोन सहायता आवेदन करें।'
       ]
     }
   ],
   guides: [
     {
-      id: 'rust',
+      id: 'wheat-rust',
       crop: 'गेहूँ',
+      season: 'रबी (नवंबर - मार्च)',
+      whenOccurs: 'बुवाई के 45–80 दिन बाद (जनवरी–फरवरी में ठंडी व नम हवा चलने पर)',
       disease: 'पीला रतुआ रोग (Yellow Rust)',
       emoji: '🌾',
       symptoms: 'पत्तियों पर पीले रंग की धारियाँ और हाथ लगाने पर पीला पाउडर लगना।',
-      solution: 'प्रोपीकोनाजोल 25% EC (1 मिली प्रति लीटर पानी) का छिड़काव करें। प्रतिरोधी बीज बोएं।'
+      solution: 'प्रोपीकोनाजोल 25% EC (1 मिली/लीटर पानी) या टेबुकोनाजोल का तुरंत छिड़काव करें। नाइट्रोजन कम दें।'
     },
     {
-      id: 'blast',
+      id: 'wheat-aphid-bunt',
+      crop: 'गेहूँ',
+      season: 'रबी (नवंबर - मार्च)',
+      whenOccurs: 'बाली निकलने व दूधिया अवस्था पर (फरवरी–मार्च में तापमान बढ़ने पर)',
+      disease: 'माहू (चेपा) व करनाल बंट',
+      emoji: '🌾',
+      symptoms: 'बालियों पर छोटे हरे कीड़े रस चूसते हैं; करनाल बंट में दाने काले पाउडर में बदल जाते हैं।',
+      solution: 'माहू के लिए इमिडाक्लोप्रिड 17.8% SL (0.5 मिली/लीटर) छिड़कें; बचाव हेतु बुवाई से पहले कार्बेन्डाजिम से बीजोपचार करें।'
+    },
+    {
+      id: 'paddy-blast',
       crop: 'धान',
-      disease: 'झुलसा रोग (Blast Disease)',
+      season: 'खरीफ (जून - अक्टूबर)',
+      whenOccurs: 'रोपाई के 30–65 दिन बाद (लगातार बारिश, बदली और रात की ओस/नमी में)',
+      disease: 'झुलसा / गर्दन तोड़ रोग (Blast Disease)',
       emoji: '🌱',
-      symptoms: 'पत्तियों पर आंख के आकार के भूरे धब्बे और बालियों का सूखना।',
-      solution: 'ट्राईसाइक्लाजोल 75% WP (0.6 ग्राम प्रति लीटर पानी) का छिड़काव करें और यूरिया कम डालें।'
+      symptoms: 'पत्तियों पर आंख के आकार के भूरे धब्बे और बाली के नीचे गर्दन टूटकर सूखना।',
+      solution: 'ट्राईसाइक्लाजोल 75% WP (0.6 ग्राम/लीटर पानी) का छिड़काव करें और यूरिया खाद रोक दें।'
     },
     {
-      id: 'aphids',
+      id: 'paddy-khaira-borer',
+      crop: 'धान',
+      season: 'खरीफ (जून - अक्टूबर)',
+      whenOccurs: 'रोपाई के 15–40 दिन बाद कल्ले फूटते समय (जिंक कमी व गर्म नमी में)',
+      disease: 'खैरा रोग व तना छेदक (Khaira / Stem Borer)',
+      emoji: '🌱',
+      symptoms: 'पत्तियों पर कत्थई धब्बे व पीलापन; तना छेदक से बीच की गोभ (Dead Heart) सूख जाती है।',
+      solution: 'खैरा के लिए 5 किलो जिंक सल्फेट + 2.5 किलो बुझा चूना/यूरिया प्रति हेक्टेयर; तना छेदक के लिए फिप्रोनिल 5% SC (2 मिली/लीटर) या कारटैप डालें।'
+    },
+    {
+      id: 'soybean-ymv',
+      crop: 'सोयाबीन',
+      season: 'खरीफ (जुलाई - अक्टूबर)',
+      whenOccurs: 'बुवाई के 20–50 दिन बाद (जुलाई–अगस्त में सफेद मक्खी फैलने पर)',
+      disease: 'पीला मोज़ेक वायरस व गर्डल बीटल',
+      emoji: '🫘',
+      symptoms: 'पत्तियों पर पीले-हरे चकत्ते व पौधे का मुड़ना; तने में दो रिंग काटकर डाली सूखना।',
+      solution: 'सफेद मक्खी रोकने हेतु थायोमेथोक्साम 25% WG (0.5 ग्राम/लीटर) + पीला चिपचिपा जाल (Yellow Sticky Trap) लगाएं; गर्डल बीटल के लिए प्रोफेनोफॉस 50% EC डालें।'
+    },
+    {
+      id: 'chana-wilt-pod',
+      crop: 'चना',
+      season: 'रबी (अक्टूबर - मार्च)',
+      whenOccurs: 'उकठा: बुवाई के 20–40 दिन में | फली छेदक इल्ली: फूल व घेंटी बनते समय (फरवरी)',
+      disease: 'उकठा रोग (Wilt) व फली छेदक इल्ली',
+      emoji: '🟤',
+      symptoms: 'पूरा पौधा अचानक मुरझाकर सूखना; हरी इल्ली फलियों में गोल छेद करके दाने खा जाती है।',
+      solution: 'इल्ली के लिए इमामेक्टिन बेंजोएट 5% SG (0.5 ग्राम/लीटर) या क्लोरेंट्रानिलिप्रोल (0.3 मिली/लीटर) छिड़कें; उकठा बचाव हेतु ट्राइकोडर्मा से बीजोपचार करें।'
+    },
+    {
+      id: 'mustard-aphid',
       crop: 'सरसों',
-      disease: 'माहू / चेपा कीट (Aphids)',
+      season: 'रबी (अक्टूबर - मार्च)',
+      whenOccurs: 'फूल आने व फली बनते समय (जनवरी–फरवरी के बादलों वाले ठंडे मौसम में)',
+      disease: 'माहू / चेपा कीट व सफेद रतुआ (Aphids & White Rust)',
       emoji: '🌼',
-      symptoms: 'पौधे की कोंपलों व फलियों पर छोटे हरे-काले कीड़े चिपके रहना।',
-      solution: 'नीम का तेल 1500 PPM (3 मिली/लीटर) या इमिडाक्लोप्रिड 17.8% SL (0.5 मिली/लीटर) छिड़कें।'
+      symptoms: 'कोंपलों व फलियों पर लाखों छोटे चिपचिपे कीड़े व पत्तियों के नीचे सफेद फफोले।',
+      solution: 'नीम तेल 1500 PPM (3 मिली/लीटर) या इमिडाक्लोप्रिड 17.8% SL (0.5 मिली/लीटर) शाम को छिड़कें; सफेद रतुआ में रिडोमिल गोल्ड (2 ग्राम/लीटर) डालें।'
     },
     {
-      id: 'blight',
-      crop: 'टमाटर / आलू',
-      disease: 'पछेती झुलसा (Late Blight)',
-      emoji: '🍅',
-      symptoms: 'पत्तियों के किनारों पर काले-भूरे धब्बे और तने का गलना।',
-      solution: 'मैंकोजेब 75% WP (2.5 ग्राम/लीटर) या मेटालैक्सिल का तुरंत छिड़काव करें।'
+      id: 'maize-faw',
+      crop: 'मक्का',
+      season: 'खरीफ व रबी',
+      whenOccurs: 'बुवाई के 15–45 दिन बाद (घुटने तक ऊँचाई पर गर्म व सूखे-नम अंतराल में)',
+      disease: 'फॉल आर्मीवर्म (Fall Armyworm पोंगा इल्ली)',
+      emoji: '🌽',
+      symptoms: 'मक्के की नई गोभ/पोंगे में बड़े छेद व इल्ली का बुरादा दिखना।',
+      solution: 'इमामेक्टिन बेंजोएट 5% SG (0.5 ग्राम/लीटर) या स्पिनोसैड सीधे गोभ के अंदर डालें; फेरोमोन ट्रैप लगाएं।'
     },
     {
-      id: 'bollworm',
+      id: 'cotton-bollworm',
       crop: 'कपास',
-      disease: 'गुलाबी सुंडी (Pink Bollworm)',
+      season: 'खरीफ (मई - दिसंबर)',
+      whenOccurs: 'फूल और टिंडे (Bolls) बनने के 60–110 दिन बाद (अगस्त–अक्टूबर)',
+      disease: 'गुलाबी सुंडी व सफेद मक्खी (Pink Bollworm)',
       emoji: '☁️',
-      symptoms: 'टिंडों के अंदर सुंडी का छेद करना और रुई खराब होना।',
-      solution: 'फेरोमोन ट्रैप (5 प्रति एकड़) लगाएं और प्रोफेनोफॉस 50% EC का छिड़काव करें।'
+      symptoms: 'फूल गुलाब जैसा बंद (Rosette Flower) दिखना, टिंडों के अंदर लाल सुंडी व रुई खराब होना।',
+      solution: '5 फेरोमोन ट्रैप/एकड़ लगाएं; प्रोफेनोफॉस 50% EC (2 मिली/लीटर) या क्लोरेंट्रानिलिप्रोल का छिड़काव करें।'
+    },
+    {
+      id: 'moong-urad',
+      crop: 'मूंग / उड़द',
+      season: 'जायद व खरीफ',
+      whenOccurs: 'बुवाई के 20–45 दिन बाद (गर्म मौसम में रस चूसक कीट आने पर)',
+      disease: 'पीला मोज़ेक वायरस व थ्रिप्स',
+      emoji: '🫛',
+      symptoms: 'नई पत्तियाँ पीली पड़ना, सिकुड़ना व फूल झड़ जाना।',
+      solution: 'बीमार पौधे उखाड़कर नष्ट करें और इमिडाक्लोप्रिड 17.8% SL (0.5 मिली/लीटर) या एसिटामिप्रिड का स्प्रे करें।'
+    },
+    {
+      id: 'tur-arhar',
+      crop: 'अरहर (तूर)',
+      season: 'खरीफ (जून - जनवरी)',
+      whenOccurs: 'फूल आने व फली बनते समय (अक्टूबर–दिसंबर)',
+      disease: 'फली छेदक व बांझपन मोज़ेक (Sterility Mosaic)',
+      emoji: '🌿',
+      symptoms: 'पौधे में फूल/फली न लगना या फलियों के अंदर कीड़े द्वारा दाने खाना।',
+      solution: 'फली छेदक हेतु इमामेक्टिन बेंजोएट (0.5 ग्राम/लीटर) व माइट्स रोकने हेतु घुलनशील सल्फर (2 ग्राम/लीटर) छिड़कें।'
+    },
+    {
+      id: 'groundnut-tikka',
+      crop: 'मूंगफली',
+      season: 'खरीफ व जायद',
+      whenOccurs: 'बुवाई के 35–60 दिन बाद (अधिक बारिश व नमी के समय)',
+      disease: 'टिक्का पत्ता धब्बा रोग (Tikka Leaf Spot)',
+      emoji: '🥜',
+      symptoms: 'पत्तियों पर गोल काले-भूरे धब्बे और समय से पहले पत्तियाँ झड़ना।',
+      solution: 'कार्बेन्डाजिम + मैंकोजेब (2 ग्राम/लीटर) या टेबुकोनाजोल 25.9% EC (1 मिली/लीटर) का छिड़काव करें।'
+    },
+    {
+      id: 'sugarcane-redrot',
+      crop: 'गन्ना',
+      season: 'वार्षिक (वसंत / शरद)',
+      whenOccurs: 'बारिश व जलभराव वाले महीनों में (जुलाई–सितंबर, कल्ले व पोरियाँ बनते समय)',
+      disease: 'लाल सड़न रोग (Red Rot) व पायरिला',
+      emoji: '🎋',
+      symptoms: 'गन्ने की तीसरी पत्ती सूखना व तना चीरने पर अंदर लाल रंग तथा सिरके जैसी गंध आना।',
+      solution: 'रोगग्रस्त थान तुरंत निकालें, जड़ों के पास कार्बेन्डाजिम (2 ग्राम/लीटर) की ड्रेचिंग करें और पायरिला हेतु क्लोरपायरीफॉस डालें।'
+    },
+    {
+      id: 'potato-blight',
+      crop: 'आलू',
+      season: 'रबी (अक्टूबर - फरवरी)',
+      whenOccurs: 'बुवाई के 40–70 दिन बाद (दिसंबर–जनवरी में कोहरे, बदली व 10–18°C ठंड में)',
+      disease: 'पछेती झुलसा (Late Blight)',
+      emoji: '🥔',
+      symptoms: 'पत्तियों पर पानी से भीगे काले धब्बे और 3–4 दिन में पूरी फसल जलकर सूख जाना।',
+      solution: 'लक्षण दिखते ही मेटालैक्सिल 8% + मैंकोजेब 64% WP (2.5 ग्राम/लीटर) या एज़ोक्सीस्ट्रोबिन छिड़कें।'
+    },
+    {
+      id: 'tomato-blight',
+      crop: 'टमाटर',
+      season: 'तीनों मौसम',
+      whenOccurs: 'रोपाई के 30–75 दिन बाद (नमी में झुलसा; गर्म मौसम में सफेद मक्खी से पत्ता मोड़क)',
+      disease: 'अगेती/पछेती झुलसा व पत्ता मोड़क वायरस',
+      emoji: '🍅',
+      symptoms: 'पत्तियों पर गोल छल्लेदार काले धब्बे, फलों का सड़ना या पत्तियों का ऊपर मुड़ना।',
+      solution: 'झुलसा के लिए मैंकोजेब (2.5 ग्राम/लीटर) या कॉपर ऑक्सीक्लोराइड; पत्ता मोड़क मक्खी हेतु थायोमेथोक्साम 25% WG डालें।'
+    },
+    {
+      id: 'onion-garlic',
+      crop: 'प्याज व लहसुन',
+      season: 'रबी व खरीफ',
+      whenOccurs: 'रोपाई के 35–80 दिन बाद (ठंडी धुंध में बैंगनी धब्बा; फरवरी–मार्च गर्मी में थ्रिप्स)',
+      disease: 'बैंगनी धब्बा (Purple Blotch) व थ्रिप्स कीट',
+      emoji: '🧅',
+      symptoms: 'पत्तियों पर सफेद चांदी जैसी धारियाँ या बैंगनी धब्बे पड़कर पत्तियों की नोक सूखना।',
+      solution: 'थ्रिप्स के लिए फिप्रोनिल 5% SC (2 मिली/लीटर) + स्टिकर; धब्बे के लिए टेबुकोनाजोल (1.5 मिली/लीटर) या मैंकोजेब छिड़कें।'
+    },
+    {
+      id: 'chilli-curl',
+      crop: 'मिर्च',
+      season: 'तीनों मौसम',
+      whenOccurs: 'रोपाई के 25–60 दिन बाद (सूखी गर्मी में थ्रिप्स व नमी में माइट्स/फल सड़न)',
+      disease: 'चुर्रा / मुरड़ा रोग (Leaf Curl) व एन्थ्रेक्नोज',
+      emoji: '🌶️',
+      symptoms: 'पत्तियां नाव के आकार में ऊपर या नीचे मुड़ जाना, पौधा बौना रह जाना व फल सड़ना।',
+      solution: 'माइट्स व थ्रिप्स के लिए स्पिनोसैड या इमिडाक्लोप्रिड + डाइकोफोल/एबामेक्टिन छिड़कें; फल सड़न हेतु कॉपर ऑक्सीक्लोराइड (3 ग्राम/लीटर)।'
+    },
+    {
+      id: 'jeera-blight',
+      crop: 'जीरा (मसाला)',
+      season: 'रबी (नवंबर - मार्च)',
+      whenOccurs: 'फूल व दाने बनते समय (जनवरी–फरवरी में बादल व नमी होने पर)',
+      disease: 'जीरा झुलसा (Alternaria Blight) व छाछ्या',
+      emoji: '🌿',
+      symptoms: 'पौधे की पत्तियों व शाखाओं का अचानक काला पड़कर झुलस जाना या सफेद पाउडर जमना।',
+      solution: 'झुलसा में एज़ोक्सीस्ट्रोबिन (1 मिली/लीटर) या मैंकोजेब; छाछ्या (Powdery Mildew) हेतु घुलनशील सल्फर 80% WP (2.5 ग्राम/लीटर) छिड़कें।'
+    },
+    {
+      id: 'banana-wilt',
+      crop: 'केला व पपीता',
+      season: 'बागवानी (वार्षिक)',
+      whenOccurs: 'मानसून व जलभराव के समय (जून–सितंबर)',
+      disease: 'सिगाटोका पत्ता धब्बा व पनामा विल्ट / रिंग स्पॉट',
+      emoji: '🍌',
+      symptoms: 'केले की पत्तियों पर पीले-भूरे धब्बे व पौधा सड़ना; पपीते के फल पर गोल छल्ले।',
+      solution: 'जल निकासी ठीक रखें; प्रोपीकोनाजोल (1 मिली/लीटर) स्प्रे करें और जड़ों के पास ट्राइकोडर्मा व ह्यूमिक एसिड दें।'
+    },
+    {
+      id: 'mango-citrus',
+      crop: 'आम व नींबू वर्गीय फल',
+      season: 'बागवानी (फरवरी - अगस्त)',
+      whenOccurs: 'आम भुनगा/छाछ्या: बौर आते समय (फरवरी–मार्च) | नींबू कैंकर: बारिश में (जुलाई–अगस्त)',
+      disease: 'आम का भुनगा, पाउडरी मिल्ड्यू व नींबू कैंकर',
+      emoji: '🥭',
+      symptoms: 'बौर से चिपचिपा रस टपकना व बौर काला होना; नींबू की पत्तियों-फलों पर खुरदरे उभरे धब्बे।',
+      solution: 'बौर समय इमिडाक्लोप्रिड (0.5 मिली/लीटर) + हेक्साकोनाजोल/सल्फर छिड़कें; नींबू कैंकर में कॉपर ऑक्सीक्लोराइड (3 ग्राम/लीटर) डालें।'
     }
   ]
 };
@@ -138,24 +461,35 @@ const DISTRICT_EN_MAP = {
   'लखनऊ': 'Lucknow'
 };
 
-async function fetchLiveWeather(place) {
-  const fallback = { ...STATIC_CATALOG.weather, source: 'स्थानीय मौसम संदर्भ' };
-  if (!place) return fallback;
-  const cleanPlace = String(place).trim();
-  const mapped = INDIA_LOCATIONS.findEnglishNames('', cleanPlace);
+async function geocodeIndianPlace(placeName, stateHintLower) {
+  if (!placeName) return null;
+  const r = await fetch(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(placeName)}&count=5&countryCode=IN&language=en&format=json`,
+    { signal: AbortSignal.timeout(4000) }
+  );
+  const geo = await r.json().catch(() => null);
+  const results = (geo && Array.isArray(geo.results)) ? geo.results : [];
+  if (!results.length) return null;
+  return results.find(it => stateHintLower && String(it.admin1 || '').toLowerCase().includes(stateHintLower)) || results[0];
+}
+
+async function fetchLiveWeather(place, stateHint = '') {
+  const fallback = { ...STATIC_CATALOG.weather, source: 'स्थानीय मौसम संदर्भ (लाइव संपर्क उपलब्ध नहीं)' };
+  const cleanPlace = String(place || '').trim();
+  const cleanState = String(stateHint || '').trim();
+  const mapped = INDIA_LOCATIONS.findEnglishNames(cleanState, cleanPlace);
   const queryPlace = DISTRICT_EN_MAP[cleanPlace] || mapped.districtEn || cleanPlace;
+  const stateQuery = mapped.stateEn || cleanState;
+  const stateHintLower = String(stateQuery || '').toLowerCase();
+  if (!queryPlace && !stateQuery) return fallback;
   try {
-    const geoRes = await fetch(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(queryPlace)}&count=1&language=en&format=json`,
-      { signal: AbortSignal.timeout(3500) }
-    );
-    const geo = await geoRes.json();
-    const loc = geo && geo.results && geo.results[0];
+    let loc = await geocodeIndianPlace(queryPlace, stateHintLower);
+    if (!loc && stateQuery) loc = await geocodeIndianPlace(stateQuery, stateHintLower);
     if (!loc) return fallback;
 
     const wxRes = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=Asia%2FKolkata&forecast_days=5`,
-      { signal: AbortSignal.timeout(3500) }
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,cloud_cover,surface_pressure,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,weather_code&timezone=Asia%2FKolkata&forecast_days=7`,
+      { signal: AbortSignal.timeout(4500) }
     );
     const wx = await wxRes.json();
     if (!wx || !wx.current || !wx.daily) return fallback;
@@ -164,34 +498,61 @@ async function fetchLiveWeather(place) {
       if (code === 0) return { icon: '☀️', text: 'साफ आसमान व धूप' };
       if (code <= 3) return { icon: '⛅', text: 'हल्के बादल और धूप' };
       if (code <= 48) return { icon: '🌫️', text: 'हल्का कोहरा / धुंध' };
-      if (code <= 67 || code >= 80) return { icon: '🌧️', text: 'बारिश की संभावना' };
+      if (code <= 67 || code >= 80) return { icon: '🌧️', text: 'बारिश / बूंदाबांदी' };
+      if (code >= 95) return { icon: '⛈️', text: 'गरज-चमक व तेज बारिश' };
       return { icon: '⛅', text: 'सामान्य मौसम' };
     };
 
     const curInfo = codeToText(wx.current.weather_code);
-    const rain0 = wx.daily.precipitation_probability_max[0] ?? 10;
+    const rain0 = wx.daily.precipitation_probability_max[0] ?? 0;
+    const rainMm = Number(wx.current.precipitation ?? 0);
+    const windSpeed = Math.round(wx.current.wind_speed_10m ?? 0);
     const advisory =
-      rain0 >= 50
-        ? 'बारिश की संभावना अधिक है — आज खाद/दवाई का छिड़काव टालें और जल निकासी साफ रखें।'
-        : 'आज सिंचाई, निराई-गुड़ाई और खाद/दवाई छिड़काव के लिए मौसम अनुकूल है।';
+      rain0 >= 50 || rainMm > 0.2
+        ? 'बारिश की संभावना अधिक है — आज खाद/दवाई का छिड़काव टालें और खेत में जल निकासी साफ रखें।'
+        : windSpeed >= 18
+          ? 'तेज हवा चल रही है — ऊँचे स्प्रे/छिड़काव से बचें और सिंचाई पर ध्यान दें।'
+          : 'आज सिंचाई, निराई-गुड़ाई और खाद/दवाई छिड़काव के लिए मौसम अनुकूल है।';
 
-    const dayLabels = ['आज', 'कल', 'परसों', 'चौथा दिन', 'पाँचवाँ दिन'];
-    const forecast = dayLabels.map((day, idx) => {
+    const dayNames = ['आज', 'कल', 'परसों', 'दिन 4', 'दिन 5', 'दिन 6', 'दिन 7'];
+    const forecast = (wx.daily.time || []).slice(0, 7).map((isoDate, idx) => {
       const dInfo = codeToText(wx.daily.weather_code[idx] ?? 1);
       const tMax = Math.round(wx.daily.temperature_2m_max[idx] ?? 26);
       const tMin = Math.round(wx.daily.temperature_2m_min[idx] ?? 13);
       const rProb = wx.daily.precipitation_probability_max[idx] ?? 0;
-      return { day, icon: dInfo.icon, temp: `${tMax}°C / ${tMin}°C`, rain: `${rProb}%` };
+      const dRainMm = Number(wx.daily.precipitation_sum[idx] ?? 0);
+      const label = idx < 3
+        ? dayNames[idx]
+        : new Date(isoDate + 'T00:00:00+05:30').toLocaleDateString('hi-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+      return {
+        day: label,
+        icon: dInfo.icon,
+        temp: `${tMax}°C / ${tMin}°C`,
+        rain: `${rProb}%${dRainMm > 0 ? ` (${dRainMm.toFixed(1)}mm)` : ''}`
+      };
     });
 
+    const formatClock = iso => {
+      if (!iso || !iso.includes('T')) return '';
+      return iso.split('T')[1].slice(0, 5);
+    };
+
     return {
-      source: `लाइव मौसम (${loc.name}, ${loc.admin1 || 'भारत'})`,
+      source: `असली लाइव मौसम — ${loc.name}, ${loc.admin1 || 'भारत'} (Open-Meteo)`,
+      locationName: `${loc.name}${loc.admin1 ? ', ' + loc.admin1 : ''}`,
+      observedAt: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true }),
       today: {
         temp: `${Math.round(wx.current.temperature_2m)}°C`,
+        feelsLike: `${Math.round(wx.current.apparent_temperature ?? wx.current.temperature_2m)}°C`,
         condition: curInfo.text,
         humidity: `${Math.round(wx.current.relative_humidity_2m)}%`,
-        wind: `${Math.round(wx.current.wind_speed_10m)} km/h`,
+        wind: `${windSpeed} km/h`,
         rainChance: `${rain0}%`,
+        precipitationMm: `${rainMm.toFixed(1)} mm`,
+        cloudCover: `${Math.round(wx.current.cloud_cover ?? 0)}%`,
+        pressure: `${Math.round(wx.current.surface_pressure ?? 1013)} hPa`,
+        sunrise: formatClock(wx.daily.sunrise && wx.daily.sunrise[0]),
+        sunset: formatClock(wx.daily.sunset && wx.daily.sunset[0]),
         advisory
       },
       forecast
@@ -242,15 +603,51 @@ async function fetchLiveGoogleMandiNews() {
   return { headlines: headlines.slice(0, 8), extractedPrices };
 }
 
-function notifyN8nEvent(db, eventName, payload) {
-  const url = db.n8nEventsWebhookUrl || process.env.N8N_EVENTS_WEBHOOK_URL || '';
-  if (!url) return;
-  fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event: eventName, timestamp: new Date().toISOString(), data: payload }),
-    signal: AbortSignal.timeout(4000)
-  }).catch(() => {});
+const govtSchemesState = {
+  updates: [],
+  lastSyncedAt: '',
+  lastFetchedMs: 0
+};
+
+async function fetchLiveGovtSchemes(force = false) {
+  const TTL_MS = 30 * 60 * 1000;
+  if (!force && govtSchemesState.updates.length > 0 && Date.now() - govtSchemesState.lastFetchedMs < TTL_MS) {
+    return govtSchemesState;
+  }
+  try {
+    const query = '(PM Kisan OR Fasal Bima OR Kisan Yojana OR Krishi Subsidy) (yojana OR scheme OR subsidy OR PIB)';
+    const r = await fetch(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=hi&gl=IN&ceid=IN:hi`,
+      { signal: AbortSignal.timeout(4500) }
+    );
+    if (r.ok) {
+      const xml = await r.text();
+      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)]
+        .slice(0, 8)
+        .map(m => {
+          const block = m[1];
+          const titleRaw = (block.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/) || []);
+          const linkRaw = (block.match(/<link>(.*?)<\/link>/) || []);
+          const pubRaw = (block.match(/<pubDate>(.*?)<\/pubDate>/) || []);
+          const title = cleanText(titleRaw[1] || titleRaw[2] || '', 160);
+          const link = String(linkRaw[1] || '').trim();
+          const safeUrl = /^https?:\/\//i.test(link) ? link : 'https://www.myscheme.gov.in/';
+          const pubDate = pubRaw[1] ? new Date(pubRaw[1]).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'ताज़ा अपडेट';
+          return title ? { title, url: safeUrl, publishedAt: pubDate } : null;
+        })
+        .filter(Boolean);
+      if (items.length > 0) {
+        govtSchemesState.updates = items;
+        govtSchemesState.lastFetchedMs = Date.now();
+        govtSchemesState.lastSyncedAt = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+      }
+    }
+  } catch {}
+  if (!govtSchemesState.lastSyncedAt) {
+    govtSchemesState.lastSyncedAt = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+    govtSchemesState.lastFetchedMs = Date.now();
+  }
+  return govtSchemesState;
 }
 
 // Live Market & 1-Second Rate Guard Agent Watchdog
@@ -363,13 +760,97 @@ async function runOneSecondRateGuard() {
 
 function startBackgroundWatchers() {
   runOneSecondRateGuard().catch(() => {});
+  fetchLiveGovtSchemes(true).catch(() => {});
   if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) return;
   setInterval(() => { runOneSecondRateGuard().catch(() => {}); }, 1000);
   setInterval(() => { marketState.tickId += 1; }, 10000);
+  setInterval(() => { fetchLiveGovtSchemes(true).catch(() => {}); }, 30 * 60 * 1000);
 }
 
-function buildChatbotReply(rawQuestion, user) {
+function buildChatbotReply(rawQuestion, user, ctx = {}) {
   const q = cleanText(rawQuestion || '', 300).toLowerCase();
+  const db = ctx.db || {};
+  const mandiItems = ctx.mandiItems || buildMandiCatalog('', '', '', marketState.tickId).items || [];
+  const products = ctx.products || WORLD_PRODUCTS;
+  const weather = ctx.weather || STATIC_CATALOG.weather;
+  const yojanas = ctx.yojanas || STATIC_CATALOG.yojanas;
+  const schemeUpdates = ctx.schemeUpdates || govtSchemesState.updates || [];
+  const realTraders = (db.vayapariDirectory || []).filter(v => v && v.isActive !== false);
+  const realListings = db.cropListings || [];
+  const nowStr = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+
+  // 1. Live Whole-Website Status & Refresh summary
+  if (/ताज़ा|अपडेट|स्थिति|लाइव|वेबसाइट|status|update|refresh|all|सब कुछ|summary/.test(q)) {
+    const topRates = mandiItems.slice(0, 4).map(i => `• **${i.crop}**: ₹${i.modal}/क्विंटल (${i.mandi})`).join('\n');
+    const latestScheme = schemeUpdates[0] ? `\n🆕 **ताज़ा योजना खबर:** ${schemeUpdates[0].title}` : '';
+    const myOrders = (db.storeOrders || []).filter(o => o.phone === user.phone).length;
+    const mySubs = (db.subsidyApplications || []).filter(s => s.phone === user.phone).length;
+    return (
+      `🔄 **पूरी वेबसाइट का लाइव अपडेट (${nowStr}):**\n` +
+      `☀️ **मौसम (${weather.source || user.district || 'स्थानीय'}):** ${weather.today.temp}, ${weather.today.condition} (बारिश संभावना: ${weather.today.rainChance})\n\n` +
+      `📊 **ताज़ा मंडी भाव:**\n${topRates}\n\n` +
+      `🏪 **वास्तविक लॉगिन व्यापारी:** ${realTraders.length} • 🌾 **सक्रिय फसल लिस्टिंग:** ${realListings.length}\n` +
+      `🏛️ **सरकारी योजनाएं:** ${yojanas.length} पूरी जानकारी सहित (अंतिम सिंक: ${ctx.schemeSyncedAt || nowStr})${latestScheme}\n` +
+      `👤 **आपके रिकॉर्ड:** ${myOrders} स्टोर ऑर्डर • ${mySubs} सब्सिडी आवेदन`
+    );
+  }
+
+  // 2. Real Logged-in Traders / Home crop sell queries
+  if (/व्यापारी|खरीददार|घर से बेच|trader|buyer/.test(q)) {
+    if (!realTraders.length) {
+      return (
+        '🏪 **वास्तविक व्यापारी सूची (लाइव डेटाबेस):**\n' +
+        'अभी कोई वास्तविक व्यापारी लॉगिन नहीं हुआ है (हमने सभी नकली व्यापारी हटा दिए हैं)।\n' +
+        '• जब कोई असली व्यापारी **"व्यापारी"** टैब से लॉगिन करके अपना विवरण जोड़ेंगे, वे तुरंत यहाँ और **"📞 घर से व्यापारी को बेचें"** में दिखेंगे।\n' +
+        '• तब तक आप **"🚜 फसल बेचें"** टैब में अपनी फसल दर्ज कर सकते हैं!'
+      );
+    }
+    return (
+      `🏪 **अभी सक्रिय वास्तविक व्यापारी (${realTraders.length}):**\n` +
+      realTraders.slice(0, 5).map(v =>
+        `• **${v.name}** (${v.village}${v.district ? ', ' + v.district : ''}) — 📱 ${v.phone}\n  खरीद: ${(v.cropsBuying || []).join(', ') || 'स्थानीय फसलें'}`
+      ).join('\n')
+    );
+  }
+
+  // 3. Farmer Crop Listings
+  if (/लिस्टिंग|किसान.*फसल|बेचने|listing|crop.*sell/.test(q)) {
+    if (!realListings.length) {
+      return '🌾 **सक्रिय किसान फसल लिस्टिंग:** अभी डेटाबेस में कोई सक्रिय फसल लिस्टिंग नहीं है। आप **"🚜 फसल बेचें"** में नई फसल जोड़ सकते हैं!';
+    }
+    return (
+      `🌾 **लाइव किसान फसल लिस्टिंग (${realListings.length}):**\n` +
+      realListings.slice(0, 5).map(l =>
+        `• **${l.crop}** (${l.quantityQuintal} क्विंटल) — ₹${l.expectedPrice}/क्विंटल • ${l.farmerName} (${l.village})`
+      ).join('\n')
+    );
+  }
+
+  // 4. User Personal Account Activity (Orders, Subsidies, Requests)
+  if (/मेरा|ऑर्डर|आवेदन|खाता|order|status|application|मेरे/.test(q)) {
+    const myOrders = (db.storeOrders || []).filter(o => o.phone === user.phone);
+    const mySubs = (db.subsidyApplications || []).filter(s => s.phone === user.phone);
+    const myReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone || r.vayapariPhone === user.phone);
+    return (
+      `📋 **आपका लाइव खाता सारांश (${user.name}):**\n` +
+      `🛒 **स्टोर ऑर्डर (${myOrders.length}):** ${myOrders.length ? myOrders.slice(0, 3).map(o => `${o.id} (₹${o.total} - ${o.status})`).join(', ') : 'अभी कोई ऑर्डर नहीं'}\n` +
+      `💰 **सब्सिडी आवेदन (${mySubs.length}):** ${mySubs.length ? mySubs.slice(0, 3).map(s => `${s.id} (${s.subsidyName} - ₹${s.subsidyAmount})`).join(', ') : 'अभी कोई आवेदन नहीं'}\n` +
+      `🤝 **व्यापारी अनुरोध (${myReqs.length}):** ${myReqs.length ? myReqs.slice(0, 2).map(r => `${r.crop} (${r.status})`).join(', ') : 'कोई लंबित अनुरोध नहीं'}`
+    );
+  }
+
+  // 5. Weather queries
+  if (/मौसम|बारिश|तापमान|हवा|weather|rain|temp/.test(q)) {
+    return (
+      `☀️ **${weather.source || 'लाइव मौसम जानकारी'}:**\n` +
+      `• तापमान: **${weather.today.temp}** (${weather.today.condition})\n` +
+      `• नमी: ${weather.today.humidity} • हवा: ${weather.today.wind} • बारिश की संभावना: **${weather.today.rainChance}**\n` +
+      `• **सलाह:** ${weather.today.advisory}\n` +
+      `• **अगले 3 दिन:** ${(weather.forecast || []).slice(1, 4).map(f => `${f.day}: ${f.temp} (${f.rain})`).join(' | ')}`
+    );
+  }
+
+  // 6. Crop disease & fertilizer/pesticide help
   if (/रतुआ|झुलसा|फफूंद|धब्ब|सड़न|gal|blight|rust|fungus/.test(q)) {
     return (
       '🍄 **झुलसा, रतुआ व फफूंद रोग का इलाज:**\n' +
@@ -402,36 +883,58 @@ function buildChatbotReply(rawQuestion, user) {
       '3. **धान के खेत की घास**: बिसपायरीबैक सोडियम 10% SC (Nominee Gold 100 मिली/एकड़) का प्रयोग करें।'
     );
   }
-  if (/भाव|मंडी|rate|price|bhav|mandi/.test(q)) {
-    const mandi = buildMandiCatalog(q);
-    const top = (mandi.items || []).slice(0, 3);
+
+  // 7. Store product live price lookup
+  const matchedProds = products.filter(p =>
+    q.split(/\s+/).some(tok => tok.length >= 2 && (`${p.name} ${p.category} ${p.subType}`).toLowerCase().includes(tok))
+  );
+  if (/खाद|दवाई|बीज|स्टोर|सामान|कीमत|fertilizer|seed|dap|npk|urea/.test(q) || matchedProds.length) {
+    const pick = (matchedProds.length ? matchedProds : products).slice(0, 4);
     return (
-      '📊 **आज के ताज़ा मंडी भाव:**\n' +
-      top.map(i => `• **${i.crop}**: ₹${i.modal}/क्विंटल (${i.mandi}, ${i.state})`).join('\n') +
-      '\n\nआप **"📊 मंडी भाव"** टैब में अपने गाँव/तहसील की किसी भी छोटी मंडी का भाव देख सकते हैं!'
+      '🛒 **खेती सामान लाइव रेट (होम डिलीवरी उपलब्ध):**\n' +
+      pick.map(p => `• **${p.name}** — **₹${p.price}** (${p.delivery})`).join('\n') +
+      '\n\n**"🛒 खेती सामान"** टैब से सीधे ऑर्डर कर सकते हैं!'
     );
   }
-  if (/सब्सिडी|subsidy|सोलर|ट्रैक्टर|योजना|yojana|pm-kisan|बीमा|लोन/.test(q)) {
+
+  // 8. Government Schemes & Live Scheme Updates
+  if (/सब्सिडी|subsidy|सोलर|ट्रैक्टर|योजना|स्कीम|yojana|scheme|pm-kisan|किसान सम्मान|बीमा|लोन|kcc|पेंशन|ड्रिप/.test(q)) {
+    const matchedYojanas = yojanas.filter(y =>
+      q.split(/\s+/).some(tok => tok.length >= 2 && (`${y.name} ${y.category} ${y.benefit}`).toLowerCase().includes(tok))
+    );
+    const showList = (matchedYojanas.length ? matchedYojanas : yojanas).slice(0, 4);
+    const liveBlock = schemeUpdates.length
+      ? `\n\n🆕 **नवीनतम सरकारी योजना अपडेट्स (${ctx.schemeSyncedAt || 'ताज़ा'}):**\n` +
+        schemeUpdates.slice(0, 2).map(u => `• ${u.title} (${u.publishedAt})`).join('\n')
+      : '';
     return (
-      '💰 **सरकारी सब्सिडी व योजनाएं:**\n' +
-      '• **सोलर पंप (PM-KUSUM)**: 60% सरकारी सब्सिडी\n' +
-      '• **ट्रैक्टर व कृषि यंत्र (SMAM)**: 40% से 50% सब्सिडी\n' +
-      '• **ड्रिप व स्प्रिंकलर (PMKSY)**: 55% से 80% सब्सिडी\n' +
-      '• **PM-KISAN**: ₹6,000/वर्ष सीधे खाते में\n\n**"💰 सब्सिडी"** टैब में जाकर सब्सिडी कैलकुलेटर और आवेदन के चरण देखें!'
+      `🏛️ **सरकारी किसान योजनाएं (कुल ${yojanas.length} योजनाएं उपलब्ध):**\n` +
+      showList.map(y =>
+        `• **${y.name}** — ${y.benefit}\n  📅 समय: ${y.startDate} → ${y.endDate}\n  🌐 वेबसाइट: ${y.officialUrl}`
+      ).join('\n') +
+      liveBlock +
+      '\n\nसभी योजनाओं के पूरे दस्तावेज़ और आवेदन चरण **"🏛️ सरकारी योजना"** व **"💰 सब्सिडी"** में देखें!'
     );
   }
-  if (/बेच|sell|व्यापारी|trader/.test(q)) {
+
+  // 9. Live Mandi Rate search across all crops
+  const matchedMandi = mandiItems.filter(m =>
+    q.split(/\s+/).some(tok => tok.length >= 2 && (`${m.crop} ${m.mandi} ${m.state}`).toLowerCase().includes(tok))
+  );
+  if (/भाव|मंडी|rate|price|bhav|mandi/.test(q) || matchedMandi.length) {
+    const top = (matchedMandi.length ? matchedMandi : mandiItems).slice(0, 5);
     return (
-      '🚜 **फसल बेचने के 2 आसान तरीके:**\n' +
-      '1. **घर से व्यापारी को बेचें**: **"📞 घर से व्यापारी को बेचें"** टैब में जाकर व्यापारियों को सीधे कॉल या पिकअप अनुरोध भेजें।\n' +
-      '2. **फसल लिस्ट करें**: **"🚜 फसल बेचें"** टैब में अपनी फसल, मात्रा व दाम डालें।'
+      `📊 **आज के लाइव मंडी भाव (${nowStr}):**\n` +
+      top.map(i => `• **${i.crop}**: **₹${i.modal}/क्विंटल** (न्यूनतम ₹${i.min} – अधिकतम ₹${i.max} | ${i.mandi})`).join('\n') +
+      '\n\n**"📊 मंडी भाव"** टैब में अपने जिले व किसी भी मंडी का भाव तुरंत देख सकते हैं!'
     );
   }
+
   return (
-    `🙏 नमस्ते ${user.name} जी! आपकी समस्या ("${cleanText(rawQuestion, 60)}") के लिए सुझाव:\n` +
-    '1. यदि फसल में रोग या पीलापन है, तो **"📸 AI फसल डॉक्टर"** में फोटो डालकर तुरंत % जांच और 100% इलाज देखें।\n' +
-    '2. खाद, दवाई या यंत्र घर मंगाने के लिए **"🛒 खेती सामान"** टैब खोलें।\n' +
-    '3. किसी भी आपात सलाह के लिए **किसान कॉल सेंटर 1800-180-1551** पर मुफ्त कॉल करें।'
+    `🙏 नमस्ते ${user.name} जी! मैं **MeraKhet लाइव AI** हूँ — पूरी वेबसाइट के ताज़ा डेटा से जुड़ा हुआ:\n` +
+    `• अभी वेबसाइट पर **${mandiItems.length}+ मंडी रेट**, **${yojanas.length} सरकारी योजनाएं** (${schemeUpdates.length} ताज़ा अपडेट्स) और **${realTraders.length} वास्तविक व्यापारी** सक्रिय हैं।\n` +
+    `• मुझसे **आज के ताज़ा भाव, ${user.district || 'अपने क्षेत्र'} का मौसम, नई सरकारी योजनाएं, अपने ऑर्डर/आवेदन या फसल रोग** के बारे में सीधे पूछें!\n` +
+    '• आपात कृषि सलाह: **किसान कॉल सेंटर 1800-180-1551**।'
   );
 }
 
@@ -496,8 +999,9 @@ module.exports = {
   STATIC_CATALOG,
   fetchLiveWeather,
   fetchLiveGoogleMandiNews,
+  fetchLiveGovtSchemes,
+  govtSchemesState,
   fetchDistrictVillages,
-  notifyN8nEvent,
   marketState,
   agentGuardState,
   verifyAgentRateStrictly,

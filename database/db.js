@@ -25,66 +25,15 @@ const DEFAULT_DB = {
   users: [],
   sessions: {},
   otps: {},
-  cropListings: [
-    {
-      id: 'lst-101',
-      farmerName: 'रामेश्वर पटेल',
-      phone: '9826011223',
-      village: 'सीहोर',
-      district: 'सीहोर',
-      state: 'मध्य प्रदेश',
-      crop: 'गेहूँ (शरबती)',
-      quantityQuintal: 25,
-      expectedPrice: 2771,
-      harvestDate: '2026-12-01',
-      status: 'बिक्री के लिए उपलब्ध',
-      createdAt: '2026-12-03T10:00:00Z'
-    }
-  ],
-  vayapariDirectory: [
-    {
-      id: 'vap-1',
-      name: 'श्री गणेश एग्रो ट्रेडर्स (महेश अग्रवाल)',
-      phone: '9826543210',
-      village: 'पिपरिया',
-      address: 'मंडी रोड, वार्ड 4, पिपरिया, नर्मदापुरम, मध्य प्रदेश - 461775',
-      cropsBuying: ['गेहूँ', 'चना', 'सोयाबीन', 'धान'],
-      rateNote: 'मंडी भाव से ₹50-₹100 अधिक घर से उठाव'
-    },
-    {
-      id: 'vap-2',
-      name: 'किसान मित्र गल्ला भंडार (राजेंद्र चौधरी)',
-      phone: '9414098765',
-      village: 'बस्सी',
-      address: 'मुख्य बाजार, ग्राम बस्सी, जिला जयपुर, राजस्थान - 303301',
-      cropsBuying: ['सरसों', 'गेहूँ', 'बाजरा', 'प्याज'],
-      rateNote: 'तुरंत नकद / UPI भुगतान, मुफ्त तुलाई'
-    },
-    {
-      id: 'vap-3',
-      name: 'पाटीदार कृषि उपज केंद्र (सुरेश पाटीदार)',
-      phone: '9977112233',
-      village: 'बदनावर',
-      address: 'अनाज मंडी के पास, ग्राम बदनावर, जिला धार, मध्य प्रदेश - 454660',
-      cropsBuying: ['सोयाबीन', 'कपास', 'आलू', 'लहसुन'],
-      rateNote: 'खेत से सीधी गाड़ी सुविधा उपलब्ध'
-    },
-    {
-      id: 'vap-4',
-      name: 'हरियाणा एग्रो बायर्स (बलजीत सिंह)',
-      phone: '9812345678',
-      village: 'घरौंडा',
-      address: 'जीटी रोड, ग्राम घरौंडा, जिला करनाल, हरियाणा - 132114',
-      cropsBuying: ['धान (बासमती)', 'गेहूँ', 'गन्ना', 'मक्का'],
-      rateNote: '24 घंटे में घर से फसल उठाव'
-    }
-  ],
+  cropListings: [],
+  vayapariDirectory: [],
   vayapariRequests: [],
   storeOrders: [],
   subsidyApplications: [],
   feedbacks: [],
-  n8nWebhookUrl: process.env.N8N_WEBHOOK_URL || '',
-  n8nEventsWebhookUrl: process.env.N8N_EVENTS_WEBHOOK_URL || '',
+  n8nWebhookUrl: '',
+  n8nEventsWebhookUrl: '',
+  purgedFakeSeedV2: true,
   customPrices: {
     mandi: {},
     products: {}
@@ -112,6 +61,59 @@ const DEFAULT_DB = {
 };
 
 function normalizeDbShape(parsed) {
+  if (!Array.isArray(parsed.users)) parsed.users = [];
+  if (!parsed.sessions || typeof parsed.sessions !== 'object') parsed.sessions = {};
+  if (!Array.isArray(parsed.cropListings)) parsed.cropListings = [];
+  if (!Array.isArray(parsed.vayapariDirectory)) parsed.vayapariDirectory = [];
+  if (!Array.isArray(parsed.vayapariRequests)) parsed.vayapariRequests = [];
+  if (!Array.isArray(parsed.storeOrders)) parsed.storeOrders = [];
+  if (!Array.isArray(parsed.subsidyApplications)) parsed.subsidyApplications = [];
+  if (!Array.isArray(parsed.feedbacks)) parsed.feedbacks = [];
+
+  // One-time purge of pre-seeded demo/fake entries so only real logged-in users & applications remain
+  if (!parsed.purgedFakeSeedV2) {
+    const fakePhones = new Set(['9876543210', '9826011223', '9826099887', '6583808503', '7497467264']);
+    parsed.users = parsed.users.filter(u => {
+      if (!u) return false;
+      if (u.role === 'admin') return true;
+      return Boolean(u.passwordHash) && !fakePhones.has(String(u.phone || ''));
+    });
+    parsed.users.forEach(u => {
+      delete u.tehsil;
+      delete u.pincode;
+      delete u.aadhaarMasked;
+    });
+    const realIds = new Set(parsed.users.map(u => u.id));
+    const realPhones = new Set(parsed.users.map(u => u.phone));
+    const realVayapariIds = new Set(parsed.users.filter(u => u.role === 'vayapari').map(u => u.id));
+    const realVayapariPhones = new Set(parsed.users.filter(u => u.role === 'vayapari').map(u => u.phone));
+
+    const cleanSessions = {};
+    for (const [tok, uid] of Object.entries(parsed.sessions)) {
+      if (realIds.has(uid)) cleanSessions[tok] = uid;
+    }
+    parsed.sessions = cleanSessions;
+    parsed.otps = {};
+    parsed.vayapariDirectory = parsed.vayapariDirectory.filter(
+      v => v && (realVayapariIds.has(v.id) || realVayapariPhones.has(v.phone))
+    );
+    const keepRealRecord = r => {
+      if (!r) return false;
+      const phone = String(r.phone || r.farmerPhone || '');
+      const name = String(r.farmerName || r.userName || '');
+      if (r.id === 'lst-101' || name.includes('रामेश्वर') || fakePhones.has(phone)) return false;
+      return realPhones.size === 0 ? false : realPhones.has(phone);
+    };
+    parsed.cropListings = parsed.cropListings.filter(keepRealRecord);
+    parsed.vayapariRequests = parsed.vayapariRequests.filter(keepRealRecord);
+    parsed.storeOrders = parsed.storeOrders.filter(keepRealRecord);
+    parsed.subsidyApplications = parsed.subsidyApplications.filter(keepRealRecord);
+    parsed.feedbacks = parsed.feedbacks.filter(keepRealRecord);
+    parsed.n8nWebhookUrl = '';
+    parsed.n8nEventsWebhookUrl = '';
+    parsed.purgedFakeSeedV2 = true;
+  }
+
   if (!parsed.customPrices) parsed.customPrices = { mandi: {}, products: {} };
   if (!parsed.customPrices.mandi) parsed.customPrices.mandi = {};
   if (!parsed.customPrices.products) parsed.customPrices.products = {};
@@ -232,8 +234,11 @@ function loadLocalDb() {
       return normalized;
     }
     const raw = fs.readFileSync(DB_PATH, 'utf8');
-    const parsed = normalizeDbShape(JSON.parse(raw));
+    const rawParsed = JSON.parse(raw);
+    const needsPersist = !rawParsed.purgedFakeSeedV2;
+    const parsed = normalizeDbShape(rawParsed);
     memoryDb = parsed;
+    if (needsPersist) saveLocalDb(parsed);
     return parsed;
   } catch {
     if (memoryDb) return memoryDb;
@@ -273,10 +278,15 @@ async function loadDb(options = {}) {
       }
       if (res.statusCode === 200 && res.stream) {
         const raw = await new Response(res.stream).text();
-        const parsed = normalizeDbShape(JSON.parse(raw));
+        const rawParsed = JSON.parse(raw);
+        const needsPersist = !rawParsed.purgedFakeSeedV2;
+        const parsed = normalizeDbShape(rawParsed);
         memoryDb = parsed;
         lastBlobEtag = res.blob.etag;
         lastBlobReadAt = Date.now();
+        if (needsPersist) {
+          await saveDb(parsed);
+        }
         return parsed;
       }
     } catch (err) {
