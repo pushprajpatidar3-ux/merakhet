@@ -96,7 +96,19 @@ const DEFAULT_DB = {
   },
   agentAutoApply: false,
   agentAuditLog: [],
-  adminPin: process.env.ADMIN_PIN || '2026'
+  adminPin: process.env.ADMIN_PIN || '2026',
+  smsConfig: {
+    provider: 'none',
+    fast2smsApiKey: '',
+    fast2smsRoute: 'q',
+    twofactorApiKey: '',
+    twofactorTemplate: '',
+    twilioSid: '',
+    twilioToken: '',
+    twilioFrom: '',
+    smsWebhookUrl: '',
+    aadhaarWebhookUrl: ''
+  }
 };
 
 function normalizeDbShape(parsed) {
@@ -107,7 +119,96 @@ function normalizeDbShape(parsed) {
   if (typeof parsed.agentAutoApply !== 'boolean') parsed.agentAutoApply = false;
   if (!Array.isArray(parsed.agentAuditLog)) parsed.agentAuditLog = [];
   if (!parsed.adminPin) parsed.adminPin = process.env.ADMIN_PIN || '2026';
+  const defaultSms = DEFAULT_DB.smsConfig;
+  if (!parsed.smsConfig || typeof parsed.smsConfig !== 'object') {
+    parsed.smsConfig = { ...defaultSms };
+  } else {
+    parsed.smsConfig = { ...defaultSms, ...parsed.smsConfig };
+  }
   return parsed;
+}
+
+function getEffectiveSmsConfig(db) {
+  const saved = (db && db.smsConfig) || {};
+  const fast2smsApiKey = String(process.env.FAST2SMS_API_KEY || saved.fast2smsApiKey || '').trim();
+  const fast2smsRoute = String(process.env.FAST2SMS_ROUTE || saved.fast2smsRoute || 'q').trim() === 'otp' ? 'otp' : 'q';
+  const twofactorApiKey = String(process.env.TWOFACTOR_API_KEY || saved.twofactorApiKey || '').trim();
+  const twofactorTemplate = String(process.env.TWOFACTOR_TEMPLATE || saved.twofactorTemplate || '').trim();
+  const twilioSid = String(process.env.TWILIO_ACCOUNT_SID || saved.twilioSid || '').trim();
+  const twilioToken = String(process.env.TWILIO_AUTH_TOKEN || saved.twilioToken || '').trim();
+  const twilioFrom = String(process.env.TWILIO_FROM_NUMBER || saved.twilioFrom || '').trim();
+  const smsWebhookUrl = String(process.env.SMS_WEBHOOK_URL || saved.smsWebhookUrl || '').trim();
+  const aadhaarWebhookUrl = String(process.env.AADHAAR_OTP_WEBHOOK_URL || saved.aadhaarWebhookUrl || '').trim();
+
+  let provider = String(saved.provider || '').trim();
+  const validProviders = new Set(['none', 'fast2sms_quick', 'fast2sms_otp', 'twofactor', 'twilio', 'webhook']);
+  if (!validProviders.has(provider)) {
+    provider = 'none';
+  }
+  if (provider === 'none') {
+    if (process.env.FAST2SMS_API_KEY) provider = fast2smsRoute === 'otp' ? 'fast2sms_otp' : 'fast2sms_quick';
+    else if (process.env.TWOFACTOR_API_KEY) provider = 'twofactor';
+    else if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) provider = 'twilio';
+    else if (process.env.SMS_WEBHOOK_URL) provider = 'webhook';
+  }
+
+  return {
+    provider,
+    fast2smsApiKey,
+    fast2smsRoute: provider === 'fast2sms_otp' ? 'otp' : fast2smsRoute,
+    twofactorApiKey,
+    twofactorTemplate,
+    twilioSid,
+    twilioToken,
+    twilioFrom,
+    smsWebhookUrl,
+    aadhaarWebhookUrl
+  };
+}
+
+function isPhoneProviderReady(cfg) {
+  if (!cfg) return false;
+  if (cfg.provider === 'fast2sms_quick' || cfg.provider === 'fast2sms_otp') return Boolean(cfg.fast2smsApiKey);
+  if (cfg.provider === 'twofactor') return Boolean(cfg.twofactorApiKey);
+  if (cfg.provider === 'twilio') return Boolean(cfg.twilioSid && cfg.twilioToken && cfg.twilioFrom);
+  if (cfg.provider === 'webhook') return Boolean(cfg.smsWebhookUrl);
+  return false;
+}
+
+function redactWebhookUrl(raw) {
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return '(saved URL)';
+  }
+}
+
+function getPublicSmsStatus(db) {
+  const cfg = getEffectiveSmsConfig(db);
+  return {
+    provider: cfg.provider,
+    phoneLiveReady: isPhoneProviderReady(cfg),
+    aadhaarLiveReady: Boolean(cfg.aadhaarWebhookUrl),
+    fast2smsRoute: cfg.fast2smsRoute,
+    hasFast2smsKey: Boolean(cfg.fast2smsApiKey),
+    hasTwofactorKey: Boolean(cfg.twofactorApiKey),
+    twofactorTemplate: cfg.twofactorTemplate,
+    hasTwilioCredentials: Boolean(cfg.twilioSid && cfg.twilioToken && cfg.twilioFrom),
+    twilioFrom: cfg.twilioFrom,
+    hasSmsWebhook: Boolean(cfg.smsWebhookUrl),
+    smsWebhookDisplay: redactWebhookUrl(cfg.smsWebhookUrl),
+    hasAadhaarWebhook: Boolean(cfg.aadhaarWebhookUrl),
+    aadhaarWebhookDisplay: redactWebhookUrl(cfg.aadhaarWebhookUrl),
+    envLocked: {
+      fast2sms: Boolean(process.env.FAST2SMS_API_KEY),
+      twofactor: Boolean(process.env.TWOFACTOR_API_KEY),
+      twilio: Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER),
+      webhook: Boolean(process.env.SMS_WEBHOOK_URL),
+      aadhaar: Boolean(process.env.AADHAAR_OTP_WEBHOOK_URL)
+    }
+  };
 }
 
 function loadSeedDb() {
@@ -264,6 +365,9 @@ module.exports = {
   DEFAULT_DB,
   loadDb,
   saveDb,
+  getEffectiveSmsConfig,
+  isPhoneProviderReady,
+  getPublicSmsStatus,
   applyCustomMandiPrices,
   applyCustomProductPrices,
   createSession,

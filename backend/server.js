@@ -6,6 +6,9 @@ const crypto = require('crypto');
 const {
   loadDb,
   saveDb,
+  getEffectiveSmsConfig,
+  isPhoneProviderReady,
+  getPublicSmsStatus,
   applyCustomMandiPrices,
   applyCustomProductPrices,
   createSession,
@@ -37,6 +40,7 @@ const {
   fetchLiveGoogleMandiNews,
   fetchDistrictVillages,
   sendOtpThroughProvider,
+  verifyTwoFactorAutogenOtp,
   notifyN8nEvent,
   marketState,
   agentGuardState,
@@ -81,6 +85,47 @@ function formatFarmerAddress(user) {
     user.state
   ].filter(Boolean).join(', ');
   return user.pincode ? `${parts} - ${user.pincode}` : parts;
+}
+
+function isValidHttpUrl(raw) {
+  try {
+    const parsed = new URL(String(raw || '').trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function storeOtpEntry(db, kind, target, code, providerRes) {
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  if (providerRes && providerRes.mode === 'twofactor_autogen' && providerRes.sessionId) {
+    db.otps[`${kind}:${target}`] = {
+      mode: 'twofactor_autogen',
+      sessionId: providerRes.sessionId,
+      expiresAt
+    };
+    return;
+  }
+  db.otps[`${kind}:${target}`] = {
+    mode: 'code',
+    code,
+    expiresAt
+  };
+}
+
+async function verifyOtpEntry(db, kind, target, enteredOtp) {
+  const otp = String(enteredOtp || '').trim();
+  const entry = db.otps[`${kind}:${target}`];
+  if (!entry || entry.expiresAt < Date.now() || !otp) {
+    return false;
+  }
+  if (entry.mode === 'twofactor_autogen') {
+    if (!entry.sessionId) return false;
+    const smsConfig = getEffectiveSmsConfig(db);
+    const check = await verifyTwoFactorAutogenOtp(entry.sessionId, otp, smsConfig);
+    return Boolean(check && check.ok);
+  }
+  return Boolean(entry.code && entry.code === otp);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -131,29 +176,33 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'गलत आधार नंबर! कृपया सही 12 अंकों का आधार नंबर डालें (नकली या गलत नंबर पर OTP नहीं भेजा जाता)।' });
       }
       const db = await loadDb();
+      const smsConfig = getEffectiveSmsConfig(db);
       const code = String(Math.floor(100000 + Math.random() * 900000));
-      const providerRes = await sendOtpThroughProvider(kind, target, code).catch(err => ({
+      const providerRes = await sendOtpThroughProvider(kind, target, code, smsConfig).catch(err => ({
         liveSent: false,
         error: err && err.message ? err.message : 'OTP सेवा उपलब्ध नहीं है'
       }));
       if (providerRes.error) {
         return sendJson(res, 502, { error: providerRes.error });
       }
-      db.otps[`${kind}:${target}`] = { code, expiresAt: Date.now() + 10 * 60 * 1000 };
+      storeOtpEntry(db, kind, target, code, providerRes);
       await saveDb(db);
       if (providerRes.liveSent) {
         return sendJson(res, 200, {
           ok: true,
           mode: 'live',
-          message: `OTP सीधे आपके ${kind === 'aadhaar' ? 'आधार लिंक मोबाइल नंबर' : 'मोबाइल नंबर'} पर भेज दिया गया है।`
+          provider: providerRes.provider || 'sms',
+          message: kind === 'aadhaar'
+            ? '6 अंकों का OTP आपके आधार-लिंक्ड मोबाइल नंबर पर भेज दिया गया है।'
+            : '6 अंकों का OTP आपके मोबाइल नंबर पर SMS द्वारा भेज दिया गया है।'
         });
       }
       return sendJson(res, 200, {
         ok: true,
         mode: 'demo',
         message: kind === 'aadhaar'
-          ? 'डेमो मोड: असली आधार OTP के लिए UIDAI-अधिकृत KYC API (AADHAAR_OTP_WEBHOOK_URL) जोड़ें'
-          : 'डेमो मोड: मोबाइल पर असली SMS के लिए SMS API (FAST2SMS_API_KEY / TWILIO) जोड़ें',
+          ? 'असली UIDAI आधार OTP API अभी जुड़ी नहीं है — नीचे दिए टेस्ट OTP का उपयोग करें'
+          : 'लाइव SMS गेटवे अभी सेटअप नहीं है — नीचे दिया गया टेस्ट OTP डालें',
         demoOtp: code
       });
     }
@@ -175,8 +224,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 429, { error: 'बार-बार गलत OTP डालने के कारण 5 मिनट के लिए लॉक किया गया है।' });
       }
       const db = await loadDb();
-      const otpEntry = db.otps[`phone:${phone}`];
-      if (!otpEntry || otpEntry.code !== otp || otpEntry.expiresAt < Date.now()) {
+      if (!(await verifyOtpEntry(db, 'phone', phone, otp))) {
         fails.count += 1;
         if (fails.count >= 5) {
           fails.lockedUntil = Date.now() + 5 * 60 * 1000;
@@ -213,8 +261,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 429, { error: 'बार-बार गलत OTP डालने के कारण 5 मिनट के लिए लॉक किया गया है।' });
       }
       const db = await loadDb();
-      const otpEntry = db.otps[`phone:${phone}`];
-      if (!otpEntry || otpEntry.code !== String(otp || '').trim() || otpEntry.expiresAt < Date.now()) {
+      if (!(await verifyOtpEntry(db, 'phone', phone, otp))) {
         fails.count += 1;
         if (fails.count >= 5) {
           fails.lockedUntil = Date.now() + 5 * 60 * 1000;
@@ -301,6 +348,142 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+    if (urlPath === '/api/admin/sms-config' && req.method === 'GET') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही SMS सेटिंग देख सकते हैं।' });
+      }
+      return sendJson(res, 200, { ok: true, smsStatus: getPublicSmsStatus(db) });
+    }
+
+    if (urlPath === '/api/admin/sms-config' && req.method === 'POST') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही SMS सेटअप बदल सकते हैं।' });
+      }
+      const body = await readBody(req);
+      const validProviders = new Set(['none', 'fast2sms_quick', 'fast2sms_otp', 'twofactor', 'twilio', 'webhook']);
+      const provider = String(body.provider || 'none').trim();
+      if (!validProviders.has(provider)) {
+        return sendJson(res, 400, { error: 'अमान्य SMS प्रदाता चुना गया है।' });
+      }
+
+      const next = { ...(db.smsConfig || {}) };
+      next.provider = provider;
+      next.fast2smsRoute = provider === 'fast2sms_otp' ? 'otp' : 'q';
+
+      if (typeof body.fast2smsApiKey === 'string' && body.fast2smsApiKey.trim()) {
+        next.fast2smsApiKey = body.fast2smsApiKey.trim();
+      } else if (body.clearFast2smsKey === true) {
+        next.fast2smsApiKey = '';
+      }
+
+      if (typeof body.twofactorApiKey === 'string' && body.twofactorApiKey.trim()) {
+        next.twofactorApiKey = body.twofactorApiKey.trim();
+      } else if (body.clearTwofactorKey === true) {
+        next.twofactorApiKey = '';
+      }
+      if ('twofactorTemplate' in body) {
+        next.twofactorTemplate = cleanText(String(body.twofactorTemplate || ''), 60);
+      }
+
+      if (typeof body.twilioSid === 'string' && body.twilioSid.trim()) {
+        next.twilioSid = body.twilioSid.trim();
+      }
+      if (typeof body.twilioToken === 'string' && body.twilioToken.trim()) {
+        next.twilioToken = body.twilioToken.trim();
+      }
+      if ('twilioFrom' in body) {
+        next.twilioFrom = cleanText(String(body.twilioFrom || ''), 30);
+      }
+      if (body.clearTwilio === true) {
+        next.twilioSid = '';
+        next.twilioToken = '';
+        next.twilioFrom = '';
+      }
+
+      if (typeof body.smsWebhookUrl === 'string' && body.smsWebhookUrl.trim()) {
+        const val = body.smsWebhookUrl.trim();
+        if (!isValidHttpUrl(val)) return sendJson(res, 400, { error: 'अमान्य SMS Webhook URL (https:// से शुरू होना चाहिए)।' });
+        next.smsWebhookUrl = val;
+      } else if (body.clearSmsWebhook === true) {
+        next.smsWebhookUrl = '';
+      }
+
+      if (typeof body.aadhaarWebhookUrl === 'string' && body.aadhaarWebhookUrl.trim()) {
+        const val = body.aadhaarWebhookUrl.trim();
+        if (!isValidHttpUrl(val)) return sendJson(res, 400, { error: 'अमान्य आधार KYC Webhook URL (https:// से शुरू होना चाहिए)।' });
+        next.aadhaarWebhookUrl = val;
+      } else if (body.clearAadhaarWebhook === true) {
+        next.aadhaarWebhookUrl = '';
+      }
+
+      const effective = getEffectiveSmsConfig({ smsConfig: next });
+      if ((provider === 'fast2sms_quick' || provider === 'fast2sms_otp') && !effective.fast2smsApiKey) {
+        return sendJson(res, 400, { error: 'कृपया Fast2SMS की API Key डालें।' });
+      }
+      if (provider === 'twofactor' && !effective.twofactorApiKey) {
+        return sendJson(res, 400, { error: 'कृपया 2Factor.in की API Key डालें।' });
+      }
+      if (provider === 'twilio' && !(effective.twilioSid && effective.twilioToken && effective.twilioFrom)) {
+        return sendJson(res, 400, { error: 'कृपया Twilio Account SID, Auth Token और From Number तीनों भरें।' });
+      }
+      if (provider === 'webhook' && !effective.smsWebhookUrl) {
+        return sendJson(res, 400, { error: 'कृपया Custom SMS Webhook URL डालें।' });
+      }
+
+      db.smsConfig = next;
+      await saveDb(db);
+      return sendJson(res, 200, { ok: true, smsStatus: getPublicSmsStatus(db) });
+    }
+
+    if (urlPath === '/api/admin/sms-test' && req.method === 'POST') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही टेस्ट SMS भेज सकते हैं।' });
+      }
+      if (!checkRateLimit(ipOtpHits, `admin-sms-test:${clientIp}`, 10, 10 * 60 * 1000)) {
+        return sendJson(res, 429, { error: 'टेस्ट SMS सीमा समाप्त। कृपया कुछ मिनट बाद प्रयास करें।' });
+      }
+      const body = await readBody(req);
+      const kind = body.kind === 'aadhaar' ? 'aadhaar' : 'phone';
+      const target = String(body.target || body.phone || '').replace(/[\s-]/g, '').trim();
+      if (kind === 'phone' && !isValidIndianPhone(target)) {
+        return sendJson(res, 400, { error: 'कृपया परीक्षण के लिए 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' });
+      }
+      if (kind === 'aadhaar' && !isValidAadhaar(target)) {
+        return sendJson(res, 400, { error: 'कृपया परीक्षण के लिए सही 12 अंकों का आधार नंबर डालें।' });
+      }
+      const smsConfig = getEffectiveSmsConfig(db);
+      if (kind === 'phone' && !isPhoneProviderReady(smsConfig)) {
+        return sendJson(res, 400, { error: 'पहले लाइव SMS गेटवे (Fast2SMS / 2Factor / Twilio / Webhook) चुनें और API Key सेव करें।' });
+      }
+      if (kind === 'aadhaar' && !smsConfig.aadhaarWebhookUrl) {
+        return sendJson(res, 400, { error: 'पहले आधार KYC OTP Webhook URL सेव करें।' });
+      }
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const providerRes = await sendOtpThroughProvider(kind, target, code, smsConfig).catch(err => ({
+        liveSent: false,
+        error: err && err.message ? err.message : 'SMS गेटवे त्रुटि'
+      }));
+      if (providerRes.error) {
+        return sendJson(res, 502, { error: providerRes.error });
+      }
+      if (!providerRes.liveSent) {
+        return sendJson(res, 502, { error: 'SMS गेटवे से संदेश भेजा नहीं जा सका।' });
+      }
+      storeOtpEntry(db, kind, target, code, providerRes);
+      await saveDb(db);
+      return sendJson(res, 200, {
+        ok: true,
+        provider: providerRes.provider || smsConfig.provider,
+        message: '✅ असली टेस्ट OTP सफलतापूर्वक भेज दिया गया है! अपना मोबाइल जांचें।'
+      });
+    }
+
     if (urlPath === '/api/auth/vayapari-login' && req.method === 'POST') {
       const body = await readBody(req);
       const human = verifyHuman(body);
@@ -313,12 +496,10 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'कृपया नाम, सही 10 अंकों का भारतीय फोन, पूरा पता और सही 12 अंकों का आधार नंबर भरें।' });
       }
       const db = await loadDb();
-      const pOtp = db.otps[`phone:${phone}`];
-      const aOtp = db.otps[`aadhaar:${aadhaar}`];
-      if (!pOtp || pOtp.code !== String(phoneOtp || '').trim() || pOtp.expiresAt < Date.now()) {
+      if (!(await verifyOtpEntry(db, 'phone', phone, phoneOtp))) {
         return sendJson(res, 401, { error: 'फोन OTP गलत है।' });
       }
-      if (!aOtp || aOtp.code !== String(aadhaarOtp || '').trim() || aOtp.expiresAt < Date.now()) {
+      if (!(await verifyOtpEntry(db, 'aadhaar', aadhaar, aadhaarOtp))) {
         return sendJson(res, 401, { error: 'आधार OTP गलत है।' });
       }
       delete db.otps[`phone:${phone}`];
@@ -369,12 +550,10 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'कृपया नाम, सही 10 अंकों का भारतीय फोन, डिलीवरी क्षेत्र और सही 12 अंकों का आधार नंबर भरें।' });
       }
       const db = await loadDb();
-      const pOtp = db.otps[`phone:${phone}`];
-      const aOtp = db.otps[`aadhaar:${aadhaar}`];
-      if (!pOtp || pOtp.code !== String(phoneOtp || '').trim() || pOtp.expiresAt < Date.now()) {
+      if (!(await verifyOtpEntry(db, 'phone', phone, phoneOtp))) {
         return sendJson(res, 401, { error: 'फोन OTP गलत है।' });
       }
-      if (!aOtp || aOtp.code !== String(aadhaarOtp || '').trim() || aOtp.expiresAt < Date.now()) {
+      if (!(await verifyOtpEntry(db, 'aadhaar', aadhaar, aadhaarOtp))) {
         return sendJson(res, 401, { error: 'आधार OTP गलत है।' });
       }
       delete db.otps[`phone:${phone}`];
@@ -446,6 +625,7 @@ const server = http.createServer(async (req, res) => {
         pendingAgentPrices: user && user.role === 'admin' ? db.pendingAgentPrices : undefined,
         agentAutoApply: user && user.role === 'admin' ? !!db.agentAutoApply : undefined,
         agentAuditLog: user && user.role === 'admin' ? (db.agentAuditLog || []).slice(0, 20) : undefined,
+        smsConfigStatus: user && user.role === 'admin' ? getPublicSmsStatus(db) : undefined,
         agentGuard: agentGuardState,
         marketTick: marketState.tickId,
         marketUpdatedAt: marketState.lastUpdated,
