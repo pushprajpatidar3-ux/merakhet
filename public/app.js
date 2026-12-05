@@ -1694,6 +1694,15 @@
             </div>
             ${pending.generatedAt ? `<div class="notice-badge">🕒 एजेंट द्वारा तैयार: ${pending.generatedAt} • लंबित मंडी भाव: ${pMandi.length} • लंबित स्टोर कीमत: ${pProds.length}</div>` : ''}
 
+            ${(pending.liveHeadlines && pending.liveHeadlines.length) ? `
+              <div class="card" style="background:#f8fafc;margin-bottom:14px;">
+                <strong>📰 आज की लाइव Google मंडी खबरें (एजेंट द्वारा जांची गईं):</strong>
+                <ul style="padding-left:18px;margin-top:6px;font-size:13px;color:var(--muted);">
+                  ${pending.liveHeadlines.map(h => `<li>${h}</li>`).join('')}
+                </ul>
+              </div>
+            ` : ''}
+
             ${pMandi.length ? `
               <h4 style="margin:12px 0 8px;">📊 एजेंट द्वारा लाए गए मंडी भाव (जांचकर मंज़ूर करें):</h4>
               <div class="cards-grid" id="ag-mandi-list">

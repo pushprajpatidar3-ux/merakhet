@@ -2,7 +2,7 @@
 
 const WORLD_CROPS = [
   // 1. Cereals & Grains (अनाज)
-  { name: 'गेहूँ (Wheat)', cat: 'अनाज', min: 2550, max: 2820, modal: 2610, msp: 2585 },
+  { name: 'गेहूँ (Wheat)', cat: 'अनाज', min: 2470, max: 3540, modal: 2771, msp: 2585 },
   { name: 'धान बासमती (Basmati Rice)', cat: 'अनाज', min: 3600, max: 4350, modal: 3950 },
   { name: 'धान सामान्य (Paddy Rice)', cat: 'अनाज', min: 2400, max: 2580, modal: 2441, msp: 2441 },
   { name: 'मक्का (Maize / Corn)', cat: 'अनाज', min: 2320, max: 2580, modal: 2410, msp: 2410 },
@@ -27,8 +27,8 @@ const WORLD_CROPS = [
   { name: 'लोबिया / चौला (Cowpea)', cat: 'दालें', min: 5400, max: 6600, modal: 6050 },
 
   // 3. Oilseeds (तिलहन)
-  { name: 'सरसों (Mustard / Rapeseed)', cat: 'तिलहन', min: 6050, max: 6550, modal: 6200, msp: 6200 },
-  { name: 'सोयाबीन (Soybean)', cat: 'तिलहन', min: 5450, max: 5950, modal: 5708, msp: 5708 },
+  { name: 'सरसों (Mustard / Rapeseed)', cat: 'तिलहन', min: 6200, max: 8759, modal: 7150, msp: 6200 },
+  { name: 'सोयाबीन (Soybean)', cat: 'तिलहन', min: 4800, max: 8050, modal: 7283, msp: 5708 },
   { name: 'मूंगफली (Groundnut / Peanut)', cat: 'तिलहन', min: 5600, max: 6850, modal: 6240 },
   { name: 'सूरजमुखी (Sunflower)', cat: 'तिलहन', min: 5400, max: 6650, modal: 6050 },
   { name: 'तिल सफेद/काला (Sesame / Til)', cat: 'तिलहन', min: 10800, max: 13600, modal: 12200 },
@@ -45,10 +45,10 @@ const WORLD_CROPS = [
   { name: 'सनई / हेम्प (Hemp)', cat: 'नकदी व रेशेदार', min: 4200, max: 5300, modal: 4750 },
 
   // 5. Vegetables (सब्जियाँ)
-  { name: 'प्याज (Onion)', cat: 'सब्जियाँ', min: 2400, max: 3200, modal: 2745 },
-  { name: 'आलू (Potato)', cat: 'सब्जियाँ', min: 1500, max: 3000, modal: 2150 },
-  { name: 'टमाटर (Tomato)', cat: 'सब्जियाँ', min: 2000, max: 3800, modal: 2750 },
-  { name: 'लहसुन (Garlic)', cat: 'सब्जियाँ', min: 10000, max: 16000, modal: 12800 },
+  { name: 'प्याज (Onion)', cat: 'सब्जियाँ', min: 1280, max: 4000, modal: 2850 },
+  { name: 'आलू (Potato)', cat: 'सब्जियाँ', min: 700, max: 1800, modal: 1370 },
+  { name: 'टमाटर (Tomato)', cat: 'सब्जियाँ', min: 400, max: 2000, modal: 1300 },
+  { name: 'लहसुन (Garlic)', cat: 'सब्जियाँ', min: 5500, max: 23300, modal: 12800 },
   { name: 'अदरक (Ginger)', cat: 'सब्जियाँ', min: 4200, max: 6800, modal: 5500 },
   { name: 'हरी मिर्च (Green Chilli)', cat: 'सब्जियाँ', min: 2600, max: 4400, modal: 3450 },
   { name: 'शिमला मिर्च (Capsicum)', cat: 'सब्जियाँ', min: 2800, max: 4600, modal: 3700 },
@@ -82,7 +82,7 @@ const WORLD_CROPS = [
   // 7. Spices, Dry Fruits & Plantation (मसाले व बागवानी)
   { name: 'हल्दी (Turmeric)', cat: 'मसाले व बागवानी', min: 12000, max: 19500, modal: 15500 },
   { name: 'धनिया (Coriander)', cat: 'मसाले व बागवानी', min: 6800, max: 8600, modal: 7650 },
-  { name: 'जीरा (Cumin / Jeera)', cat: 'मसाले व बागवानी', min: 22500, max: 25500, modal: 24200 },
+  { name: 'जीरा (Cumin / Jeera)', cat: 'मसाले व बागवानी', min: 22500, max: 26500, modal: 24600 },
   { name: 'सौंफ (Fennel / Saunf)', cat: 'मसाले व बागवानी', min: 9200, max: 12800, modal: 11000 },
   { name: 'मेथी दाना (Fenugreek)', cat: 'मसाले व बागवानी', min: 5400, max: 6700, modal: 6050 },
   { name: 'काली मिर्च (Black Pepper)', cat: 'मसाले व बागवानी', min: 54000, max: 66000, modal: 60500 },
