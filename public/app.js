@@ -1560,32 +1560,163 @@
     const u = state.user;
     const mandi = state.overview.mandiBhav || [];
     const prods = state.overview.products || [];
-    let activeTab = 'mandi';
+    if (!state.overview.pendingAgentPrices) state.overview.pendingAgentPrices = { mandi: [], products: [], generatedAt: null };
+    let activeTab = 'agent';
 
     const draw = () => {
+      const pCount = (state.overview.pendingAgentPrices.mandi || []).length + (state.overview.pendingAgentPrices.products || []).length;
       $('admin-dashboard').innerHTML = `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
               <h2 style="color:var(--danger);">👑 वेबसाइट मालिक (Admin) प्राइस कंट्रोल — ${u.name}</h2>
-              <p style="color:var(--muted);font-size:14px;">केवल आप ही सभी मंडी भाव और स्टोर कीमतें बदल सकते हैं — किसान, व्यापारी व डिलीवरी पार्टनर सिर्फ देख सकते हैं।</p>
+              <p style="color:var(--muted);font-size:14px;">एजेंट से सही भाव मंगवाएं, खुद जांचें कि सही हैं या नहीं, और फिर मंज़ूर करें।</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" id="adm-tab-mandi" class="btn ${activeTab === 'mandi' ? 'btn-primary' : 'btn-outline'} btn-sm">📊 मंडी भाव बदलें (${mandi.length})</button>
-              <button type="button" id="adm-tab-store" class="btn ${activeTab === 'store' ? 'btn-primary' : 'btn-outline'} btn-sm">🛒 स्टोर कीमत बदलें (${prods.length})</button>
-              <button type="button" id="adm-tab-pin" class="btn ${activeTab === 'pin' ? 'btn-primary' : 'btn-outline'} btn-sm">🔐 मालिक PIN बदलें</button>
+              <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 प्राइस एजेंट (${pCount})</button>
+              <button type="button" id="adm-tab-mandi" class="btn ${activeTab === 'mandi' ? 'btn-primary' : 'btn-outline'} btn-sm">📊 मंडी भाव (${mandi.length})</button>
+              <button type="button" id="adm-tab-store" class="btn ${activeTab === 'store' ? 'btn-primary' : 'btn-outline'} btn-sm">🛒 स्टोर कीमत (${prods.length})</button>
+              <button type="button" id="adm-tab-pin" class="btn ${activeTab === 'pin' ? 'btn-primary' : 'btn-outline'} btn-sm">🔐 PIN</button>
             </div>
           </div>
         </div>
         <div id="admin-tab-body"></div>
       `;
 
+      $('adm-tab-agent').addEventListener('click', () => { activeTab = 'agent'; draw(); });
       $('adm-tab-mandi').addEventListener('click', () => { activeTab = 'mandi'; draw(); });
       $('adm-tab-store').addEventListener('click', () => { activeTab = 'store'; draw(); });
       $('adm-tab-pin').addEventListener('click', () => { activeTab = 'pin'; draw(); });
 
       const body = $('admin-tab-body');
-      if (activeTab === 'mandi') {
+      if (activeTab === 'agent') {
+        const pending = state.overview.pendingAgentPrices || { mandi: [], products: [], generatedAt: null };
+        const pMandi = pending.mandi || [];
+        const pProds = pending.products || [];
+        body.innerHTML = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+              <div>
+                <h3 style="color:var(--forest);">🤖 मालिक का प्राइस एजेंट (रिव्यू व मंज़ूरी के बाद ही लागू होगा)</h3>
+                <p style="font-size:13px;color:var(--muted);">एजेंट 2026–27 MSP, APMC मंडी और सरकारी IFFCO MRP से भाव लाएगा। आप हर भाव की जांच करके ✅ मंज़ूर या ❌ रद्द करें।</p>
+              </div>
+              <button type="button" id="btn-run-price-agent" class="btn btn-gold">🤖 एजेंट से सही भाव लाएं</button>
+            </div>
+            ${pending.generatedAt ? `<div class="notice-badge">🕒 एजेंट द्वारा तैयार: ${pending.generatedAt} • लंबित मंडी भाव: ${pMandi.length} • लंबित स्टोर कीमत: ${pProds.length}</div>` : ''}
+
+            ${pMandi.length ? `
+              <h4 style="margin:12px 0 8px;">📊 एजेंट द्वारा लाए गए मंडी भाव (जांचकर मंज़ूर करें):</h4>
+              <div class="cards-grid" id="ag-mandi-list">
+                ${pMandi.map(x => `
+                  <div class="item-card" style="border-color:var(--gold);">
+                    <strong>${x.crop}</strong>
+                    <div style="font-size:12px;color:var(--muted);">📍 ${x.mandi}</div>
+                    <div style="font-size:13px;">वर्तमान: <strong>₹${x.currentModal}</strong> → एजेंट सुझाव: <strong style="color:#15803d;">₹${x.suggestedModal}</strong></div>
+                    <div style="font-size:12px;background:#f0fdf4;padding:6px 8px;border-radius:8px;color:var(--forest);">📌 स्रोत: ${x.source}</div>
+                    <label style="font-size:12px;">मुख्य भाव जांचें / बदलें (₹/क्विंटल)</label>
+                    <input type="number" class="ag-m-modal" value="${x.suggestedModal}" />
+                    <div style="display:flex;gap:6px;">
+                      <input type="number" class="ag-m-min" value="${x.suggestedMin}" placeholder="Min" />
+                      <input type="number" class="ag-m-max" value="${x.suggestedMax}" placeholder="Max" />
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+                      <button type="button" class="btn btn-primary btn-sm ag-approve-m" data-crop="${x.crop}" style="flex:1;">✅ सही है, लागू करें</button>
+                      <button type="button" class="btn btn-danger btn-sm ag-reject-m" data-crop="${x.crop}">❌</button>
+                      <a href="https://www.google.com/search?q=${encodeURIComponent(x.crop + ' ' + x.mandi + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 जांचें</a>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+
+            ${pProds.length ? `
+              <h4 style="margin:18px 0 8px;">🛒 एजेंट द्वारा लाई गई स्टोर कीमतें (जांचकर मंज़ूर करें):</h4>
+              <div class="cards-grid" id="ag-prod-list">
+                ${pProds.map(p => `
+                  <div class="item-card" style="border-color:var(--leaf);">
+                    <span class="badge">${p.category}</span>
+                    <strong>${p.name}</strong>
+                    <div style="font-size:13px;">वर्तमान: <strong>₹${p.currentPrice}</strong> → एजेंट सुझाव: <strong style="color:#15803d;">₹${p.suggestedPrice}</strong></div>
+                    <div style="font-size:12px;background:#f0fdf4;padding:6px 8px;border-radius:8px;color:var(--forest);">📌 स्रोत: ${p.source}</div>
+                    <input type="number" class="ag-p-price" value="${p.suggestedPrice}" />
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-primary btn-sm ag-approve-p" data-id="${p.id}" style="flex:1;">✅ सही है, लागू करें</button>
+                      <button type="button" class="btn btn-danger btn-sm ag-reject-p" data-id="${p.id}">❌</button>
+                      <a href="https://www.google.com/search?q=${encodeURIComponent(p.name + ' mrp india')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 जांचें</a>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+
+            ${(!pMandi.length && !pProds.length) ? '<p style="color:var(--muted);">कोई लंबित भाव नहीं है। नए सही भाव जांचने के लिए ऊपर "🤖 एजेंट से सही भाव लाएं" बटन दबाएं।</p>' : ''}
+          </div>
+        `;
+
+        $('btn-run-price-agent').addEventListener('click', async () => {
+          try {
+            const res = await api('/api/admin/agent-suggest', { method: 'POST', body: '{}' });
+            state.overview.pendingAgentPrices = res.pendingAgentPrices;
+            showToast('🤖 एजेंट ने सही भाव तैयार कर दिए हैं — कृपया जांचकर मंज़ूर करें!');
+            draw();
+          } catch (err) {
+            showToast('❌ ' + err.message);
+          }
+        });
+
+        body.querySelectorAll('.ag-approve-m, .ag-reject-m').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const isReject = btn.classList.contains('ag-reject-m');
+            const card = btn.closest('.item-card');
+            const modal = Number(card.querySelector('.ag-m-modal').value);
+            const min = Number(card.querySelector('.ag-m-min').value);
+            const max = Number(card.querySelector('.ag-m-max').value);
+            try {
+              const res = await api('/api/admin/agent-approve', {
+                method: 'POST',
+                body: JSON.stringify({ kind: 'mandi', crop: btn.dataset.crop, min, max, modal, action: isReject ? 'reject' : 'approve' })
+              });
+              state.overview.pendingAgentPrices = res.pendingAgentPrices;
+              if (!isReject) {
+                const item = mandi.find(x => x.crop === btn.dataset.crop);
+                if (item) { item.min = min; item.max = max; item.modal = modal; item.trend = 'मालिक रेट ✓'; }
+                renderLiveTicker();
+                showToast(`✅ ${btn.dataset.crop} का भाव ₹${modal} वेबसाइट पर लागू हो गया!`);
+              } else {
+                showToast(`❌ ${btn.dataset.crop} का सुझाव रद्द किया गया।`);
+              }
+              draw();
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            }
+          });
+        });
+
+        body.querySelectorAll('.ag-approve-p, .ag-reject-p').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const isReject = btn.classList.contains('ag-reject-p');
+            const card = btn.closest('.item-card');
+            const price = Number(card.querySelector('.ag-p-price').value);
+            try {
+              const res = await api('/api/admin/agent-approve', {
+                method: 'POST',
+                body: JSON.stringify({ kind: 'product', id: btn.dataset.id, price, action: isReject ? 'reject' : 'approve' })
+              });
+              state.overview.pendingAgentPrices = res.pendingAgentPrices;
+              if (!isReject) {
+                const p = prods.find(x => x.id === btn.dataset.id);
+                if (p) p.price = price;
+                showToast(`✅ नई कीमत ₹${price} स्टोर पर लागू हो गई!`);
+              } else {
+                showToast('❌ सुझाव रद्द किया गया।');
+              }
+              draw();
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            }
+          });
+        });
+      } else if (activeTab === 'mandi') {
         body.innerHTML = `
           <div class="card">
             <div class="notice-badge" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;">

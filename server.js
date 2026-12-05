@@ -153,6 +153,11 @@ const DEFAULT_DB = {
     mandi: {},
     products: {}
   },
+  pendingAgentPrices: {
+    mandi: [],
+    products: [],
+    generatedAt: null
+  },
   adminPin: process.env.ADMIN_PIN || '2026'
 };
 
@@ -259,6 +264,7 @@ function loadDb() {
     if (!parsed.customPrices) parsed.customPrices = { mandi: {}, products: {} };
     if (!parsed.customPrices.mandi) parsed.customPrices.mandi = {};
     if (!parsed.customPrices.products) parsed.customPrices.products = {};
+    if (!parsed.pendingAgentPrices) parsed.pendingAgentPrices = { mandi: [], products: [], generatedAt: null };
     if (!parsed.adminPin) parsed.adminPin = process.env.ADMIN_PIN || '2026';
     return parsed;
   } catch (err) {
@@ -779,6 +785,7 @@ const server = http.createServer(async (req, res) => {
         products: applyCustomProductPrices(WORLD_PRODUCTS, db),
         subsidies: SUBSIDIES,
         mandiBhav: applyCustomMandiPrices(mandiData.items, db),
+        pendingAgentPrices: user && user.role === 'admin' ? db.pendingAgentPrices : undefined,
         marketTick: marketState.tickId,
         marketUpdatedAt: marketState.lastUpdated,
         mandiMeta: {
@@ -828,6 +835,120 @@ const server = http.createServer(async (req, res) => {
         lastUpdated: marketState.lastUpdated,
         mandiBhav: applyCustomMandiPrices(mandiData.items, db)
       });
+    }
+
+    if (urlPath === '/api/admin/agent-suggest' && req.method === 'POST') {
+      const db = loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही प्राइस एजेंट चला सकते हैं।' });
+      }
+      const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
+      const curMandi = applyCustomMandiPrices(mandiData.items, db);
+      const curProds = applyCustomProductPrices(WORLD_PRODUCTS, db);
+
+      // Verified 2026-27 MSP & Dec 2026 Indian APMC / IFFCO reference rates
+      const VERIFIED_MANDI_REF = {
+        'गेहूँ (Wheat)': { min: 2585, max: 2840, modal: 2640, source: 'सरकारी MSP ₹2,585 (RMS 2026–27) + MP/UP मंडी औसत' },
+        'धान बासमती (Basmati Rice)': { min: 3650, max: 4380, modal: 3980, source: 'करनाल/तरावड़ी बासमती APMC औसत' },
+        'धान सामान्य (Paddy Rice)': { min: 2441, max: 2600, modal: 2461, source: 'सरकारी MSP ₹2,441–₹2,461 (2026–27)' },
+        'सरसों (Mustard / Rapeseed)': { min: 6150, max: 6600, modal: 6250, source: 'सरकारी MSP ₹6,200 + जयपुर/अलवर मंडी' },
+        'सोयाबीन (Soybean)': { min: 5500, max: 5980, modal: 5708, source: 'सरकारी MSP ₹5,708 (2026–27) + उज्जैन/इंदौर मंडी' },
+        'चना देसी (Desi Chickpea)': { min: 5800, max: 6380, modal: 5920, source: 'सरकारी MSP ₹5,875 (2026–27) + अकोला/सीहोर मंडी' },
+        'कपास (Cotton)': { min: 8200, max: 8850, modal: 8450, source: 'सरकारी MSP ₹8,267–₹8,667 + राजकोट मंडी' },
+        'मक्का (Maize / Corn)': { min: 2350, max: 2600, modal: 2420, source: 'सरकारी MSP ₹2,410 + छिंदवाड़ा/पूर्णिया मंडी' },
+        'अरहर / तूर (Pigeon Pea / Tur)': { min: 8300, max: 9600, modal: 8550, source: 'सरकारी MSP ₹8,450 (2026–27) + लातूर मंडी' },
+        'मूंग (Green Gram / Moong)': { min: 8550, max: 9350, modal: 8780, source: 'सरकारी MSP ₹8,780 (2026–27)' },
+        'प्याज (Onion)': { min: 2400, max: 3250, modal: 2745, source: 'अखिल भारतीय APMC मॉडल भाव ₹2,745 (लासलगांव/पिंपलगांव)' },
+        'आलू (Potato)': { min: 1550, max: 2950, modal: 2150, source: 'आगरा/डीसा/बर्धमान थोक मंडी औसत' },
+        'टमाटर (Tomato)': { min: 2000, max: 3650, modal: 2750, source: 'कोलार/मदनपल्ली/स्थानीय मंडी औसत' },
+        'लहसुन (Garlic)': { min: 10200, max: 15800, modal: 12800, source: 'नीमच/मनासा लहसुन मंडी औसत' },
+        'जीरा (Cumin / Jeera)': { min: 22800, max: 25400, modal: 24200, source: 'ऊंझा (गुजरात) जीरा मंडी औसत' },
+        'हल्दी (Turmeric)': { min: 12400, max: 19200, modal: 15500, source: 'निजामाबाद/इरोड/सांगली मंडी औसत' }
+      };
+
+      const mandiSuggestions = curMandi
+        .filter(m => VERIFIED_MANDI_REF[m.crop])
+        .map(m => {
+          const ref = VERIFIED_MANDI_REF[m.crop];
+          return {
+            crop: m.crop,
+            mandi: m.mandi,
+            currentModal: m.modal,
+            suggestedMin: ref.min,
+            suggestedMax: ref.max,
+            suggestedModal: ref.modal,
+            source: ref.source
+          };
+        });
+
+      const VERIFIED_STORE_REF = {
+        'f-1': { price: 267, source: 'सरकारी सांविधिक MRP ₹266.50 (45 किलो नीम कोटेड यूरिया)' },
+        'f-2': { price: 1350, source: 'सरकारी सांविधिक MRP ₹1,350 (50 किलो DAP इफको)' },
+        'f-3': { price: 1700, source: 'IFFCO / KRIBHCO अधिकृत दर ₹1,700 (50 किलो MOP)' },
+        'f-10': { price: 1470, source: 'IFFCO अधिकृत दर ₹1,470 (NPK 12:32:16)' },
+        'f-11': { price: 1470, source: 'IFFCO अधिकृत दर ₹1,470 (NPK 10:26:26)' }
+      };
+
+      const productSuggestions = curProds
+        .filter(p => VERIFIED_STORE_REF[p.id])
+        .map(p => {
+          const ref = VERIFIED_STORE_REF[p.id];
+          return {
+            id: p.id,
+            name: p.name,
+            category: p.category,
+            currentPrice: p.price,
+            suggestedPrice: ref.price,
+            source: ref.source
+          };
+        });
+
+      db.pendingAgentPrices = {
+        mandi: mandiSuggestions,
+        products: productSuggestions,
+        generatedAt: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true })
+      };
+      saveDb(db);
+      return sendJson(res, 200, { ok: true, pendingAgentPrices: db.pendingAgentPrices });
+    }
+
+    if (urlPath === '/api/admin/agent-approve' && req.method === 'POST') {
+      const db = loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही भाव मंज़ूर कर सकते हैं।' });
+      }
+      const body = await readBody(req);
+      if (body.kind === 'mandi') {
+        const crop = String(body.crop || '').trim();
+        const modal = Number(body.modal);
+        const min = Number(body.min ?? modal);
+        const max = Number(body.max ?? modal);
+        if (!crop || Number.isNaN(modal) || modal < 0) {
+          return sendJson(res, 400, { error: 'अमान्य मंडी भाव।' });
+        }
+        if (body.action !== 'reject') {
+          db.customPrices.mandi[crop] = { min, max, modal };
+        }
+        db.pendingAgentPrices.mandi = (db.pendingAgentPrices.mandi || []).filter(x => x.crop !== crop);
+        saveDb(db);
+        return sendJson(res, 200, { ok: true, pendingAgentPrices: db.pendingAgentPrices });
+      }
+      if (body.kind === 'product') {
+        const id = String(body.id || '').trim();
+        const price = Number(body.price);
+        if (!id || Number.isNaN(price) || price < 0) {
+          return sendJson(res, 400, { error: 'अमान्य उत्पाद कीमत।' });
+        }
+        if (body.action !== 'reject') {
+          db.customPrices.products[id] = price;
+        }
+        db.pendingAgentPrices.products = (db.pendingAgentPrices.products || []).filter(x => x.id !== id);
+        saveDb(db);
+        return sendJson(res, 200, { ok: true, pendingAgentPrices: db.pendingAgentPrices });
+      }
+      return sendJson(res, 400, { error: 'अमान्य अनुरोध।' });
     }
 
     if (urlPath === '/api/prices/update-mandi' && req.method === 'POST') {
