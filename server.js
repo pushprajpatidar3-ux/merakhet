@@ -36,8 +36,42 @@ const VERIFIED_MSP_FLOOR = {
 const STATUTORY_FERTILIZER_MRP = {
   'f-1': { name: 'नीम कोटेड यूरिया (45 किलो)', maxMrp: 267 },
   'f-2': { name: 'DAP खाद (50 किलो)', maxMrp: 1350 },
-  'f-3': { name: 'MOP पोटाश (50 किलो)', maxMrp: 1700 }
+  'f-3': { name: 'MOP पोटाश (50 किलो)', maxMrp: 1700 },
+  'f-10': { name: 'NPK 12:32:16 (50 किलो)', maxMrp: 1470 },
+  'f-11': { name: 'NPK 10:26:26 (50 किलो)', maxMrp: 1470 }
 };
+
+function verifyAgentRateStrictly(item, kind) {
+  if (kind === 'mandi') {
+    const min = Number(item.suggestedMin);
+    const max = Number(item.suggestedMax);
+    const modal = Number(item.suggestedModal);
+    const cur = Number(item.currentModal);
+    if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(modal) || min <= 0 || modal <= 0 || min > modal || modal > max || max > min * 1.65) {
+      return { ok: false, reason: 'रेंज असंगत (min/modal/max जांचें)' };
+    }
+    if (VERIFIED_MSP_FLOOR[item.crop] && modal < VERIFIED_MSP_FLOOR[item.crop]) {
+      return { ok: false, reason: `MSP ₹${VERIFIED_MSP_FLOOR[item.crop]} से कम होने के कारण रोका गया` };
+    }
+    if (cur > 0 && Math.abs(modal - cur) / cur > 0.15) {
+      return { ok: false, reason: '15% से अधिक बदलाव — मालिक की मंज़ूरी आवश्यक' };
+    }
+    return { ok: true };
+  }
+  const price = Number(item.suggestedPrice);
+  const cur = Number(item.currentPrice);
+  if (!Number.isFinite(price) || price <= 0) {
+    return { ok: false, reason: 'अमान्य कीमत' };
+  }
+  const mrpRule = STATUTORY_FERTILIZER_MRP[item.id];
+  if (mrpRule && (price > mrpRule.maxMrp || price < mrpRule.maxMrp * 0.8)) {
+    return { ok: false, reason: `सरकारी MRP ₹${mrpRule.maxMrp} सीमा से बाहर` };
+  }
+  if (cur > 0 && Math.abs(price - cur) / cur > 0.15) {
+    return { ok: false, reason: '15% से अधिक बदलाव — मालिक की मंज़ूरी आवश्यक' };
+  }
+  return { ok: true };
+}
 
 const agentGuardState = {
   checksRun: 0,
@@ -230,6 +264,8 @@ const DEFAULT_DB = {
     products: [],
     generatedAt: null
   },
+  agentAutoApply: false,
+  agentAuditLog: [],
   adminPin: process.env.ADMIN_PIN || '2026'
 };
 
@@ -337,6 +373,8 @@ function loadDb() {
     if (!parsed.customPrices.mandi) parsed.customPrices.mandi = {};
     if (!parsed.customPrices.products) parsed.customPrices.products = {};
     if (!parsed.pendingAgentPrices) parsed.pendingAgentPrices = { mandi: [], products: [], generatedAt: null };
+    if (typeof parsed.agentAutoApply !== 'boolean') parsed.agentAutoApply = false;
+    if (!Array.isArray(parsed.agentAuditLog)) parsed.agentAuditLog = [];
     if (!parsed.adminPin) parsed.adminPin = process.env.ADMIN_PIN || '2026';
     return parsed;
   } catch (err) {
@@ -898,6 +936,8 @@ const server = http.createServer(async (req, res) => {
         subsidies: SUBSIDIES,
         mandiBhav: applyCustomMandiPrices(mandiData.items, db),
         pendingAgentPrices: user && user.role === 'admin' ? db.pendingAgentPrices : undefined,
+        agentAutoApply: user && user.role === 'admin' ? !!db.agentAutoApply : undefined,
+        agentAuditLog: user && user.role === 'admin' ? (db.agentAuditLog || []).slice(0, 20) : undefined,
         agentGuard: agentGuardState,
         marketTick: marketState.tickId,
         marketUpdatedAt: marketState.lastUpdated,
@@ -953,12 +993,26 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (urlPath === '/api/admin/agent-auto-mode' && req.method === 'POST') {
+      const db = loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही यह सेटिंग बदल सकते हैं।' });
+      }
+      const body = await readBody(req);
+      db.agentAutoApply = !!body.enabled;
+      saveDb(db);
+      return sendJson(res, 200, { ok: true, agentAutoApply: db.agentAutoApply });
+    }
+
     if (urlPath === '/api/admin/agent-suggest' && req.method === 'POST') {
       const db = loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'admin') {
         return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही प्राइस एजेंट चला सकते हैं।' });
       }
+      const body = await readBody(req);
+      const allowAuto = body.autoApplyVerified !== undefined ? !!body.autoApplyVerified : !!db.agentAutoApply;
       const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
       const curMandi = applyCustomMandiPrices(mandiData.items, db);
       const curProds = applyCustomProductPrices(WORLD_PRODUCTS, db);
@@ -1020,13 +1074,62 @@ const server = http.createServer(async (req, res) => {
           };
         });
 
+      const nowStr = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+      const pendingMandi = [];
+      const pendingProds = [];
+      let autoAppliedCount = 0;
+
+      for (const m of mandiSuggestions) {
+        const check = verifyAgentRateStrictly(m, 'mandi');
+        if (allowAuto && check.ok) {
+          db.customPrices.mandi[m.crop] = { min: m.suggestedMin, max: m.suggestedMax, modal: m.suggestedModal };
+          autoAppliedCount += 1;
+          db.agentAuditLog.unshift({
+            time: nowStr,
+            item: m.crop,
+            oldRate: `₹${m.currentModal}`,
+            newRate: `₹${m.suggestedModal}`,
+            source: m.source,
+            status: '✅ 100% सत्यापित — एजेंट द्वारा स्वतः लागू'
+          });
+        } else {
+          pendingMandi.push({ ...m, gateNote: check.ok ? 'मंज़ूरी के लिए तैयार' : check.reason });
+        }
+      }
+
+      for (const p of productSuggestions) {
+        const check = verifyAgentRateStrictly(p, 'product');
+        if (allowAuto && check.ok) {
+          db.customPrices.products[p.id] = p.suggestedPrice;
+          autoAppliedCount += 1;
+          db.agentAuditLog.unshift({
+            time: nowStr,
+            item: p.name,
+            oldRate: `₹${p.currentPrice}`,
+            newRate: `₹${p.suggestedPrice}`,
+            source: p.source,
+            status: '✅ 100% सत्यापित — एजेंट द्वारा स्वतः लागू'
+          });
+        } else {
+          pendingProds.push({ ...p, gateNote: check.ok ? 'मंज़ूरी के लिए तैयार' : check.reason });
+        }
+      }
+
+      db.agentAuditLog = db.agentAuditLog.slice(0, 40);
       db.pendingAgentPrices = {
-        mandi: mandiSuggestions,
-        products: productSuggestions,
-        generatedAt: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true })
+        mandi: pendingMandi,
+        products: pendingProds,
+        generatedAt: nowStr
       };
       saveDb(db);
-      return sendJson(res, 200, { ok: true, pendingAgentPrices: db.pendingAgentPrices });
+      return sendJson(res, 200, {
+        ok: true,
+        autoAppliedCount,
+        pendingAgentPrices: db.pendingAgentPrices,
+        agentAuditLog: db.agentAuditLog.slice(0, 20),
+        mandiBhav: applyCustomMandiPrices(mandiData.items, db),
+        products: applyCustomProductPrices(WORLD_PRODUCTS, db)
+      });
     }
 
     if (urlPath === '/api/admin/agent-approve' && req.method === 'POST') {

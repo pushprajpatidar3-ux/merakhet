@@ -1665,17 +1665,32 @@
         const pMandi = pending.mandi || [];
         const pProds = pending.products || [];
         const g = state.overview.agentGuard;
+        const autoOn = !!state.overview.agentAutoApply;
+        const audit = state.overview.agentAuditLog || [];
         body.innerHTML = `
           <div class="card">
             <div id="ag-guard-live" class="notice-badge" style="margin-bottom:14px;">
               ${g ? `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${g.status} • <strong>कुल जांच:</strong> #${g.checksRun} • <strong>समय:</strong> ${g.lastCheckedAt}` : '🛡️ लाइव 1-सेकंड एजेंट निगरानी चालू है...'}
             </div>
+            <div class="card" style="background:var(--cream);margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div>
+                <strong>⚙️ सेफ ऑटो-लागू मोड (Zero-Error Verification)</strong>
+                <div style="font-size:12px;color:var(--muted);">चालू होने पर एजेंट केवल वही भाव खुद लागू करेगा जो 100% सरकारी MSP, MRP और ±15% सुरक्षा जांच पास करें; कोई भी संदिग्ध भाव आपकी मंज़ूरी के लिए रुक जाएगा।</div>
+              </div>
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
+                <input id="chk-agent-auto" type="checkbox" style="width:24px;height:24px;" ${autoOn ? 'checked' : ''} />
+                <strong>${autoOn ? 'चालू (ON)' : 'बंद (रिव्यू मोड)'}</strong>
+              </label>
+            </div>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
               <div>
-                <h3 style="color:var(--forest);">🤖 मालिक का प्राइस एजेंट (रिव्यू व मंज़ूरी के बाद ही लागू होगा)</h3>
-                <p style="font-size:13px;color:var(--muted);">एजेंट 2026–27 MSP, APMC मंडी और सरकारी IFFCO MRP से भाव लाएगा। आप हर भाव की जांच करके ✅ मंज़ूर या ❌ रद्द करें।</p>
+                <h3 style="color:var(--forest);">🤖 मालिक का प्राइस एजेंट</h3>
+                <p style="font-size:13px;color:var(--muted);">एजेंट हर भाव को 5 सुरक्षा जांच से गुज़ारता है ताकि किसान को कभी गलत भाव न दिखे।</p>
               </div>
-              <button type="button" id="btn-run-price-agent" class="btn btn-gold">🤖 एजेंट से सही भाव लाएं</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="btn-run-price-agent" class="btn btn-outline btn-sm">🔍 केवल रिव्यू के लिए लाएं</button>
+                <button type="button" id="btn-run-agent-auto" class="btn btn-gold btn-sm">🤖 100% सही भाव सीधे लागू करें</button>
+              </div>
             </div>
             ${pending.generatedAt ? `<div class="notice-badge">🕒 एजेंट द्वारा तैयार: ${pending.generatedAt} • लंबित मंडी भाव: ${pMandi.length} • लंबित स्टोर कीमत: ${pProds.length}</div>` : ''}
 
@@ -1687,6 +1702,7 @@
                     <strong>${x.crop}</strong>
                     <div style="font-size:12px;color:var(--muted);">📍 ${x.mandi}</div>
                     <div style="font-size:13px;">वर्तमान: <strong>₹${x.currentModal}</strong> → एजेंट सुझाव: <strong style="color:#15803d;">₹${x.suggestedModal}</strong></div>
+                    ${x.gateNote ? `<div style="font-size:12px;color:#92400e;font-weight:700;">🛡️ जांच स्थिति: ${x.gateNote}</div>` : ''}
                     <div style="font-size:12px;background:#f0fdf4;padding:6px 8px;border-radius:8px;color:var(--forest);">📌 स्रोत: ${x.source}</div>
                     <label style="font-size:12px;">मुख्य भाव जांचें / बदलें (₹/क्विंटल)</label>
                     <input type="number" class="ag-m-modal" value="${x.suggestedModal}" />
@@ -1724,20 +1740,71 @@
               </div>
             ` : ''}
 
-            ${(!pMandi.length && !pProds.length) ? '<p style="color:var(--muted);">कोई लंबित भाव नहीं है। नए सही भाव जांचने के लिए ऊपर "🤖 एजेंट से सही भाव लाएं" बटन दबाएं।</p>' : ''}
+            ${(!pMandi.length && !pProds.length) ? '<p style="color:var(--muted);">कोई लंबित भाव नहीं है।</p>' : ''}
+
+            ${audit.length ? `
+              <h4 style="margin:18px 0 8px;">📋 एजेंट द्वारा लागू किए गए भाव (ऑडिट लॉग — मालिक जांच हेतु):</h4>
+              <div class="cards-grid">
+                ${audit.slice(0, 8).map(a => `
+                  <div class="item-card">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <strong>${a.item}</strong>
+                      <span class="badge">${a.time}</span>
+                    </div>
+                    <div>${a.oldRate} → <strong style="color:#15803d;">${a.newRate}</strong></div>
+                    <div style="font-size:12px;color:var(--forest);">${a.status}</div>
+                    <div style="font-size:11px;color:var(--muted);">${a.source}</div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
           </div>
         `;
 
-        $('btn-run-price-agent').addEventListener('click', async () => {
+        $('chk-agent-auto').addEventListener('change', async e => {
           try {
-            const res = await api('/api/admin/agent-suggest', { method: 'POST', body: '{}' });
-            state.overview.pendingAgentPrices = res.pendingAgentPrices;
-            showToast('🤖 एजेंट ने सही भाव तैयार कर दिए हैं — कृपया जांचकर मंज़ूर करें!');
+            const res = await api('/api/admin/agent-auto-mode', {
+              method: 'POST',
+              body: JSON.stringify({ enabled: e.target.checked })
+            });
+            state.overview.agentAutoApply = res.agentAutoApply;
+            showToast(res.agentAutoApply ? '✅ सेफ ऑटो-लागू मोड चालू हो गया!' : 'ℹ️ रिव्यू मोड चालू (मालिक मंज़ूरी के बाद ही लागू होगा)।');
             draw();
           } catch (err) {
             showToast('❌ ' + err.message);
           }
         });
+
+        const runAgent = async autoApplyVerified => {
+          try {
+            const res = await api('/api/admin/agent-suggest', {
+              method: 'POST',
+              body: JSON.stringify({ autoApplyVerified })
+            });
+            state.overview.pendingAgentPrices = res.pendingAgentPrices;
+            if (res.agentAuditLog) state.overview.agentAuditLog = res.agentAuditLog;
+            if (res.mandiBhav) {
+              state.overview.mandiBhav = res.mandiBhav;
+              mandi.splice(0, mandi.length, ...res.mandiBhav);
+            }
+            if (res.products) {
+              state.overview.products = res.products;
+              prods.splice(0, prods.length, ...res.products);
+            }
+            renderLiveTicker();
+            if (autoApplyVerified) {
+              showToast(`🤖 ${res.autoAppliedCount} 100% सत्यापित भाव सीधे लागू हो गए! (बाकी रिव्यू में)`, 5000);
+            } else {
+              showToast('🤖 एजेंट ने सही भाव तैयार कर दिए हैं — कृपया जांचकर मंज़ूर करें!');
+            }
+            draw();
+          } catch (err) {
+            showToast('❌ ' + err.message);
+          }
+        };
+
+        $('btn-run-price-agent').addEventListener('click', () => runAgent(false));
+        $('btn-run-agent-auto').addEventListener('click', () => runAgent(true));
 
         body.querySelectorAll('.ag-approve-m, .ag-reject-m').forEach(btn => {
           btn.addEventListener('click', async () => {
