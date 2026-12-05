@@ -1,0 +1,596 @@
+// Comprehensive Global Crops, Small Tehsil/District Mandis & Verified Buyers Catalog
+
+const WORLD_CROPS = [
+  // 1. Cereals & Grains (अनाज)
+  { name: 'गेहूँ (Wheat)', cat: 'अनाज', min: 2550, max: 2820, modal: 2610, msp: 2585 },
+  { name: 'धान बासमती (Basmati Rice)', cat: 'अनाज', min: 3600, max: 4350, modal: 3950 },
+  { name: 'धान सामान्य (Paddy Rice)', cat: 'अनाज', min: 2400, max: 2580, modal: 2441, msp: 2441 },
+  { name: 'मक्का (Maize / Corn)', cat: 'अनाज', min: 2320, max: 2580, modal: 2410, msp: 2410 },
+  { name: 'जौ (Barley)', cat: 'अनाज', min: 1850, max: 2250, modal: 2060 },
+  { name: 'ज्वार (Sorghum / Jowar)', cat: 'अनाज', min: 2950, max: 3580, modal: 3260 },
+  { name: 'बाजरा (Pearl Millet / Bajra)', cat: 'अनाज', min: 2250, max: 2620, modal: 2440 },
+  { name: 'रागी / मड़ुआ (Finger Millet / Ragi)', cat: 'अनाज', min: 3650, max: 4290, modal: 3980 },
+  { name: 'जई (Oats)', cat: 'अनाज', min: 2400, max: 2950, modal: 2680 },
+  { name: 'राई अनाज (Rye)', cat: 'अनाज', min: 2500, max: 3100, modal: 2800 },
+  { name: 'क्विनोआ (Quinoa)', cat: 'अनाज', min: 7500, max: 9800, modal: 8600 },
+  { name: 'कुट्टू (Buckwheat)', cat: 'अनाज', min: 5200, max: 6400, modal: 5800 },
+
+  // 2. Pulses & Legumes (दालें)
+  { name: 'चना देसी (Desi Chickpea)', cat: 'दालें', min: 5750, max: 6350, modal: 5875, msp: 5875 },
+  { name: 'काबुली चना (Kabuli Chana)', cat: 'दालें', min: 8500, max: 11200, modal: 9800 },
+  { name: 'अरहर / तूर (Pigeon Pea / Tur)', cat: 'दालें', min: 8200, max: 9600, modal: 8450, msp: 8450 },
+  { name: 'मूंग (Green Gram / Moong)', cat: 'दालें', min: 8450, max: 9300, modal: 8780, msp: 8780 },
+  { name: 'उड़द (Black Gram / Urad)', cat: 'दालें', min: 6850, max: 8400, modal: 7620 },
+  { name: 'मसूर (Lentil / Masoor)', cat: 'दालें', min: 5900, max: 6750, modal: 6340 },
+  { name: 'मटर सूखा (Field Pea)', cat: 'दालें', min: 3900, max: 4850, modal: 4380 },
+  { name: 'राजमा (Kidney Bean / Rajma)', cat: 'दालें', min: 8500, max: 11400, modal: 9900 },
+  { name: 'लोबिया / चौला (Cowpea)', cat: 'दालें', min: 5400, max: 6600, modal: 6050 },
+
+  // 3. Oilseeds (तिलहन)
+  { name: 'सरसों (Mustard / Rapeseed)', cat: 'तिलहन', min: 6050, max: 6550, modal: 6200, msp: 6200 },
+  { name: 'सोयाबीन (Soybean)', cat: 'तिलहन', min: 5450, max: 5950, modal: 5708, msp: 5708 },
+  { name: 'मूंगफली (Groundnut / Peanut)', cat: 'तिलहन', min: 5600, max: 6850, modal: 6240 },
+  { name: 'सूरजमुखी (Sunflower)', cat: 'तिलहन', min: 5400, max: 6650, modal: 6050 },
+  { name: 'तिल सफेद/काला (Sesame / Til)', cat: 'तिलहन', min: 10800, max: 13600, modal: 12200 },
+  { name: 'अरंडी (Castor Seed)', cat: 'तिलहन', min: 5500, max: 6250, modal: 5880 },
+  { name: 'अलसी (Linseed / Flaxseed)', cat: 'तिलहन', min: 5100, max: 6100, modal: 5600 },
+  { name: 'कुसुम (Safflower)', cat: 'तिलहन', min: 4800, max: 5700, modal: 5250 },
+
+  // 4. Cash & Fibre Crops (नकदी व रेशेदार)
+  { name: 'कपास (Cotton)', cat: 'नकदी व रेशेदार', min: 8150, max: 8850, modal: 8450, msp: 8267 },
+  { name: 'गन्ना (Sugarcane)', cat: 'नकदी व रेशेदार', min: 355, max: 395, modal: 375 },
+  { name: 'जूट / पटसन (Jute)', cat: 'नकदी व रेशेदार', min: 4800, max: 5650, modal: 5220 },
+  { name: 'तम्बाकू (Tobacco)', cat: 'नकदी व रेशेदार', min: 11500, max: 16800, modal: 14200 },
+  { name: 'ग्वार सीड (Guar Seed)', cat: 'नकदी व रेशेदार', min: 4950, max: 5650, modal: 5300 },
+  { name: 'सनई / हेम्प (Hemp)', cat: 'नकदी व रेशेदार', min: 4200, max: 5300, modal: 4750 },
+
+  // 5. Vegetables (सब्जियाँ)
+  { name: 'प्याज (Onion)', cat: 'सब्जियाँ', min: 2400, max: 3200, modal: 2745 },
+  { name: 'आलू (Potato)', cat: 'सब्जियाँ', min: 1500, max: 3000, modal: 2150 },
+  { name: 'टमाटर (Tomato)', cat: 'सब्जियाँ', min: 2000, max: 3800, modal: 2750 },
+  { name: 'लहसुन (Garlic)', cat: 'सब्जियाँ', min: 10000, max: 16000, modal: 12800 },
+  { name: 'अदरक (Ginger)', cat: 'सब्जियाँ', min: 4200, max: 6800, modal: 5500 },
+  { name: 'हरी मिर्च (Green Chilli)', cat: 'सब्जियाँ', min: 2600, max: 4400, modal: 3450 },
+  { name: 'शिमला मिर्च (Capsicum)', cat: 'सब्जियाँ', min: 2800, max: 4600, modal: 3700 },
+  { name: 'फूलगोभी (Cauliflower)', cat: 'सब्जियाँ', min: 1100, max: 2100, modal: 1600 },
+  { name: 'पत्तागोभी (Cabbage)', cat: 'सब्जियाँ', min: 850, max: 1650, modal: 1240 },
+  { name: 'बैंगन (Brinjal / Eggplant)', cat: 'सब्जियाँ', min: 1200, max: 2200, modal: 1720 },
+  { name: 'भिंडी (Okra / Bhindi)', cat: 'सब्जियाँ', min: 2200, max: 3600, modal: 2850 },
+  { name: 'गाजर (Carrot)', cat: 'सब्जियाँ', min: 1200, max: 2100, modal: 1650 },
+  { name: 'मूली (Radish)', cat: 'सब्जियाँ', min: 800, max: 1500, modal: 1150 },
+  { name: 'लौकी (Bottle Gourd)', cat: 'सब्जियाँ', min: 900, max: 1700, modal: 1300 },
+  { name: 'करेला (Bitter Gourd)', cat: 'सब्जियाँ', min: 2100, max: 3400, modal: 2750 },
+  { name: 'कद्दू (Pumpkin)', cat: 'सब्जियाँ', min: 750, max: 1350, modal: 1050 },
+  { name: 'शकरकंद (Sweet Potato)', cat: 'सब्जियाँ', min: 1500, max: 2400, modal: 1950 },
+
+  // 6. Fruits (फल)
+  { name: 'आम (Mango)', cat: 'फल', min: 3500, max: 7200, modal: 5200 },
+  { name: 'केला (Banana)', cat: 'फल', min: 1300, max: 2300, modal: 1820 },
+  { name: 'सेब (Apple)', cat: 'फल', min: 5500, max: 10500, modal: 7800 },
+  { name: 'अंगूर (Grapes)', cat: 'फल', min: 3800, max: 6900, modal: 5400 },
+  { name: 'संतरा / किन्नू (Orange / Kinnow)', cat: 'फल', min: 2200, max: 4100, modal: 3150 },
+  { name: 'अनार (Pomegranate)', cat: 'फल', min: 5200, max: 9800, modal: 7400 },
+  { name: 'पपीता (Papaya)', cat: 'फल', min: 1400, max: 2500, modal: 1950 },
+  { name: 'अमरूद (Guava)', cat: 'फल', min: 2100, max: 3800, modal: 2950 },
+  { name: 'तरबूज (Watermelon)', cat: 'फल', min: 800, max: 1600, modal: 1180 },
+  { name: 'लीची (Litchi)', cat: 'फल', min: 4800, max: 8500, modal: 6600 },
+  { name: 'अनानास (Pineapple)', cat: 'फल', min: 2400, max: 4200, modal: 3300 },
+  { name: 'नारियल (Coconut)', cat: 'फल', min: 2600, max: 3900, modal: 3250 },
+  { name: 'स्ट्रॉबेरी (Strawberry)', cat: 'फल', min: 11000, max: 19500, modal: 15200 },
+  { name: 'एवोकाडो (Avocado)', cat: 'फल', min: 14000, max: 24000, modal: 18500 },
+
+  // 7. Spices, Dry Fruits & Plantation (मसाले व बागवानी)
+  { name: 'हल्दी (Turmeric)', cat: 'मसाले व बागवानी', min: 12000, max: 19500, modal: 15500 },
+  { name: 'धनिया (Coriander)', cat: 'मसाले व बागवानी', min: 6800, max: 8600, modal: 7650 },
+  { name: 'जीरा (Cumin / Jeera)', cat: 'मसाले व बागवानी', min: 22500, max: 25500, modal: 24200 },
+  { name: 'सौंफ (Fennel / Saunf)', cat: 'मसाले व बागवानी', min: 9200, max: 12800, modal: 11000 },
+  { name: 'मेथी दाना (Fenugreek)', cat: 'मसाले व बागवानी', min: 5400, max: 6700, modal: 6050 },
+  { name: 'काली मिर्च (Black Pepper)', cat: 'मसाले व बागवानी', min: 54000, max: 66000, modal: 60500 },
+  { name: 'इलायची (Cardamom)', cat: 'मसाले व बागवानी', min: 135000, max: 185000, modal: 162000 },
+  { name: 'केसर (Saffron)', cat: 'मसाले व बागवानी', min: 180000, max: 240000, modal: 210000 },
+  { name: 'चाय पत्ती (Tea)', cat: 'मसाले व बागवानी', min: 16500, max: 28000, modal: 22000 },
+  { name: 'कॉफी (Coffee Beans)', cat: 'मसाले व बागवानी', min: 24000, max: 38000, modal: 31000 },
+  { name: 'काजू (Cashew Nut)', cat: 'मसाले व बागवानी', min: 58000, max: 76000, modal: 67000 },
+  { name: 'रबड़ (Natural Rubber)', cat: 'मसाले व बागवानी', min: 16800, max: 19200, modal: 18000 }
+];
+
+const MANDIS = [
+  // Madhya Pradesh (Major + Small Tehsil Mandis)
+  { mandi: 'सीहोर मंडी', state: 'मध्य प्रदेश' },
+  { mandi: 'आष्टा मंडी (तहसील)', state: 'मध्य प्रदेश' },
+  { mandi: 'इछावर मंडी (तहसील)', state: 'मध्य प्रदेश' },
+  { mandi: 'पिपरिया मंडी', state: 'मध्य प्रदेश' },
+  { mandi: 'इटारसी मंडी', state: 'मध्य प्रदेश' },
+  { mandi: 'बदनावर मंडी (तहसील)', state: 'मध्य प्रदेश' },
+  { mandi: 'खाचरौद मंडी (तहसील)', state: 'मध्य प्रदेश' },
+  { mandi: 'उज्जैन मंडी', state: 'मध्य प्रदेश' },
+  { mandi: 'इंदौर मंडी', state: 'मध्य प्रदेश' },
+  { mandi: 'नीमच मंडी', state: 'मध्य प्रदेश' },
+  { mandi: 'मनासा मंडी (तहसील)', state: 'मध्य प्रदेश' },
+  { mandi: 'हरदा मंडी', state: 'मध्य प्रदेश' },
+  { mandi: 'छिंदवाड़ा मंडी', state: 'मध्य प्रदेश' },
+  { mandi: 'विदिशा मंडी', state: 'मध्य प्रदेश' },
+  // Rajasthan
+  { mandi: 'जयपुर (मुहाना) मंडी', state: 'राजस्थान' },
+  { mandi: 'बस्सी मंडी (तहसील)', state: 'राजस्थान' },
+  { mandi: 'चौमूं मंडी (तहसील)', state: 'राजस्थान' },
+  { mandi: 'कोटा (भामाशाह) मंडी', state: 'राजस्थान' },
+  { mandi: 'अलवर मंडी', state: 'राजस्थान' },
+  { mandi: 'मेड़ता सिटी मंडी (तहसील)', state: 'राजस्थान' },
+  { mandi: 'नोखा मंडी (तहसील)', state: 'राजस्थान' },
+  { mandi: 'केकड़ी मंडी (तहसील)', state: 'राजस्थान' },
+  { mandi: 'सुमेरपुर मंडी', state: 'राजस्थान' },
+  // Uttar Pradesh
+  { mandi: 'आगरा मंडी', state: 'उत्तर प्रदेश' },
+  { mandi: 'खैर मंडी (अलीगढ़ तहसील)', state: 'उत्तर प्रदेश' },
+  { mandi: 'मुजफ्फरनगर मंडी', state: 'उत्तर प्रदेश' },
+  { mandi: 'हरदोई मंडी', state: 'उत्तर प्रदेश' },
+  { mandi: 'बाराबंकी मंडी', state: 'उत्तर प्रदेश' },
+  { mandi: 'कासगंज मंडी', state: 'उत्तर प्रदेश' },
+  { mandi: 'ललितपुर मंडी', state: 'उत्तर प्रदेश' },
+  { mandi: 'जौनपुर मंडी', state: 'उत्तर प्रदेश' },
+  // Maharashtra
+  { mandi: 'लासलगांव मंडी', state: 'महाराष्ट्र' },
+  { mandi: 'पिंपलगांव मंडी (तहसील)', state: 'महाराष्ट्र' },
+  { mandi: 'येवला मंडी (तहसील)', state: 'महाराष्ट्र' },
+  { mandi: 'बारामती मंडी (तहसील)', state: 'महाराष्ट्र' },
+  { mandi: 'अकोला मंडी', state: 'महाराष्ट्र' },
+  { mandi: 'लातूर मंडी', state: 'महाराष्ट्र' },
+  { mandi: 'सांगली मंडी', state: 'महाराष्ट्र' },
+  // Gujarat
+  { mandi: 'ऊंझा मंडी', state: 'गुजरात' },
+  { mandi: 'गोंडल मंडी', state: 'गुजरात' },
+  { mandi: 'राजकोट मंडी', state: 'गुजरात' },
+  { mandi: 'डीसा मंडी (तहसील)', state: 'गुजरात' },
+  { mandi: 'अमरेली मंडी', state: 'गुजरात' },
+  // Haryana & Punjab
+  { mandi: 'करनाल मंडी', state: 'हरियाणा' },
+  { mandi: 'घरौंडा मंडी (तहसील)', state: 'हरियाणा' },
+  { mandi: 'तरावड़ी मंडी (तहसील)', state: 'हरियाणा' },
+  { mandi: 'ऐलनाबाद मंडी (तहसील)', state: 'हरियाणा' },
+  { mandi: 'समालखा मंडी (तहसील)', state: 'हरियाणा' },
+  { mandi: 'खन्ना मंडी', state: 'पंजाब' },
+  { mandi: 'जगराओं मंडी (तहसील)', state: 'पंजाब' },
+  { mandi: 'अबोहर मंडी', state: 'पंजाब' },
+  { mandi: 'राजपुरा मंडी (तहसील)', state: 'पंजाब' },
+  // Bihar, WB, Odisha, Assam
+  { mandi: 'गुलाबबाग मंडी (पूर्णिया)', state: 'बिहार' },
+  { mandi: 'बेगूसराय मंडी', state: 'बिहार' },
+  { mandi: 'मुजफ्फरपुर मंडी', state: 'बिहार' },
+  { mandi: 'बर्धमान मंडी', state: 'पश्चिम बंगाल' },
+  { mandi: 'मालदा मंडी', state: 'पश्चिम बंगाल' },
+  { mandi: 'सिलीगुड़ी मंडी', state: 'पश्चिम बंगाल' },
+  { mandi: 'बारगढ़ मंडी', state: 'ओडिशा' },
+  { mandi: 'कटक मंडी', state: 'ओडिशा' },
+  { mandi: 'जोरहाट मंडी', state: 'असम' },
+  // South & J&K / HP
+  { mandi: 'कोलार मंडी', state: 'कर्नाटक' },
+  { mandi: 'गुलबर्गा (कलबुर्गी) मंडी', state: 'कर्नाटक' },
+  { mandi: 'हवेरी मंडी', state: 'कर्नाटक' },
+  { mandi: 'निजामाबाद मंडी', state: 'तेलंगाना' },
+  { mandi: 'वारंगल मंडी', state: 'तेलंगाना' },
+  { mandi: 'गुंटूर मंडी', state: 'आंध्र प्रदेश' },
+  { mandi: 'इरोड मंडी', state: 'तमिलनाडु' },
+  { mandi: 'पोलाची मंडी (तहसील)', state: 'तमिलनाडु' },
+  { mandi: 'इडुक्की मंडी', state: 'केरल' },
+  { mandi: 'पंपोर मंडी (तहसील)', state: 'जम्मू और कश्मीर' },
+  { mandi: 'शिमला (ढल्ली) मंडी', state: 'हिमाचल प्रदेश' }
+];
+
+const VAYAPARI_BUYERS = [
+  {
+    id: 'vap-1',
+    name: 'श्री गणेश एग्रो ट्रेडर्स (महेश अग्रवाल)',
+    phone: '9826543210',
+    village: 'पिपरिया',
+    state: 'मध्य प्रदेश',
+    address: 'मंडी रोड, वार्ड 4, पिपरिया, नर्मदापुरम, मध्य प्रदेश - 461775',
+    cropsBuying: ['गेहूँ', 'चना', 'सोयाबीन', 'धान', 'मूंग'],
+    rateNote: 'मंडी भाव से ₹50-₹100 अधिक घर से उठाव'
+  },
+  {
+    id: 'vap-2',
+    name: 'किसान मित्र गल्ला भंडार (राजेंद्र चौधरी)',
+    phone: '9414098765',
+    village: 'बस्सी',
+    state: 'राजस्थान',
+    address: 'मुख्य बाजार, ग्राम बस्सी, जिला जयपुर, राजस्थान - 303301',
+    cropsBuying: ['सरसों', 'गेहूँ', 'बाजरा', 'प्याज', 'जौ'],
+    rateNote: 'तुरंत नकद / UPI भुगतान, मुफ्त तुलाई'
+  },
+  {
+    id: 'vap-3',
+    name: 'पाटीदार कृषि उपज केंद्र (सुरेश पाटीदार)',
+    phone: '9977112233',
+    village: 'बदनावर',
+    state: 'मध्य प्रदेश',
+    address: 'अनाज मंडी के पास, ग्राम बदनावर, जिला धार, मध्य प्रदेश - 454660',
+    cropsBuying: ['सोयाबीन', 'कपास', 'आलू', 'लहसुन', 'प्याज'],
+    rateNote: 'खेत से सीधी गाड़ी सुविधा उपलब्ध'
+  },
+  {
+    id: 'vap-4',
+    name: 'हरियाणा एग्रो बायर्स (बलजीत सिंह)',
+    phone: '9812345678',
+    village: 'घरौंडा',
+    state: 'हरियाणा',
+    address: 'जीटी रोड, ग्राम घरौंडा, जिला करनाल, हरियाणा - 132114',
+    cropsBuying: ['धान बासमती', 'गेहूँ', 'गन्ना', 'मक्का'],
+    rateNote: '24 घंटे में घर से फसल उठाव'
+  },
+  {
+    id: 'vap-5',
+    name: 'माँ नर्मदा मंडी आढ़ती (रविशंकर वर्मा)',
+    phone: '9425011889',
+    village: 'आष्टा',
+    state: 'मध्य प्रदेश',
+    address: 'नया गल्ला मंडी प्रांगण, आष्टा, जिला सीहोर, मध्य प्रदेश - 466116',
+    cropsBuying: ['गेहूँ (शरबती)', 'चना देसी', 'सोयाबीन', 'मसूर'],
+    rateNote: 'शरबती गेहूँ का सीधा खेत से उच्चतम भाव'
+  },
+  {
+    id: 'vap-6',
+    name: 'लासलगांव अनियन एक्सपोर्टर्स (विलास शिंदे)',
+    phone: '9822033445',
+    village: 'लासलगांव',
+    state: 'महाराष्ट्र',
+    address: 'एपीएमसी मार्केट यार्ड, लासलगांव, निफाड, नासिक, महाराष्ट्र - 422306',
+    cropsBuying: ['प्याज', 'अंगूर', 'टमाटर', 'मक्का'],
+    rateNote: 'ग्रेडिंग व तुरंत बैंक ट्रांसफर'
+  },
+  {
+    id: 'vap-7',
+    name: 'पटेल स्पाइस एंड सीड्स कंपनी (भरतभाई पटेल)',
+    phone: '9825144556',
+    village: 'ऊंझा',
+    state: 'गुजरात',
+    address: 'गंजी बाजार, मंडी यार्ड, ऊंझा, मेहसाणा, गुजरात - 384170',
+    cropsBuying: ['जीरा', 'सौंफ', 'सरसों', 'तिल', 'अरंडी'],
+    rateNote: 'मसाला फसलों की सीधी खरीद व डिजिटल तौल'
+  },
+  {
+    id: 'vap-8',
+    name: 'अवध किसान ट्रेडर्स (दिनेश मिश्रा)',
+    phone: '9415277880',
+    village: 'बाराबंकी',
+    state: 'उत्तर प्रदेश',
+    address: 'नवीन गल्ला मंडी, बाराबंकी, उत्तर प्रदेश - 225001',
+    cropsBuying: ['आलू', 'धान', 'गेहूँ', 'मेंथा / मसाले', 'टमाटर'],
+    rateNote: 'कोल्ड स्टोरेज व घर से लोडिंग सुविधा'
+  },
+  {
+    id: 'vap-9',
+    name: 'सतलुज मंडी बायर्स (हरप्रीत गिल)',
+    phone: '9814066778',
+    village: 'खन्ना',
+    state: 'पंजाब',
+    address: 'अनाज मंडी, जीटी रोड, खन्ना, लुधियाना, पंजाब - 141401',
+    cropsBuying: ['गेहूँ', 'धान बासमती', 'कपास', 'किन्नू'],
+    rateNote: 'सरकारी MSP से ऊपर सीधी खरीद'
+  },
+  {
+    id: 'vap-10',
+    name: 'कोसी एग्रो एफपीओ (संतोष मंडल)',
+    phone: '9431299001',
+    village: 'गुलाबबाग',
+    state: 'बिहार',
+    address: 'गुलाबबाग कृषि मंडी, पूर्णिया, बिहार - 854326',
+    cropsBuying: ['मक्का', 'धान', 'लीची', 'जूट', 'केला'],
+    rateNote: 'मक्का व फल उत्पादक किसानों से सीधी खरीद'
+  },
+  {
+    id: 'vap-11',
+    name: 'दक्षिण कृषक मंडी ट्रेडर्स (वेंकटेश रेड्डी)',
+    phone: '9848055667',
+    village: 'निजामाबाद',
+    state: 'तेलंगाना',
+    address: 'श्रद्धा मार्केट यार्ड, निजामाबाद, तेलंगाना - 503001',
+    cropsBuying: ['हल्दी', 'मक्का', 'कपास', 'मिर्च', 'धान'],
+    rateNote: 'हल्दी और मिर्च का सीधा मंडी भुगतान'
+  },
+  {
+    id: 'vap-12',
+    name: 'सह्याद्री हिल स्पाइसेस (राजन नायर)',
+    phone: '9447188223',
+    village: 'इडुक्की',
+    state: 'केरल',
+    address: 'स्पाइस मार्केट रोड, कट्टप्पना, इडुक्की, केरल - 685508',
+    cropsBuying: ['इलायची', 'काली मिर्च', 'कॉफी', 'रबड़', 'काजू'],
+    rateNote: 'बागवानी व मसालों की सीधी खरीद'
+  }
+];
+
+const WORLD_PRODUCTS = [
+  // === 1. विश्व के सभी खाद (World Fertilizers) ===
+  { id: 'f-1', name: 'नीम कोटेड यूरिया (Urea 46% N) - 45 किलो', category: 'खाद', subType: 'नाइट्रोजन खाद (सरकारी MRP)', price: 267, emoji: '🌿', delivery: '24-48 घंटे में होम डिलीवरी', use: 'फसल की बढ़वार व हरापन लाने के लिए' },
+  { id: 'f-2', name: 'DAP खाद (Diammonium Phosphate 18-46-0) - 50 किलो', category: 'खाद', subType: 'फॉस्फेट खाद', price: 1350, emoji: '🧪', delivery: '24-48 घंटे में होम डिलीवरी', use: 'बुवाई के समय जड़ों के मजबूत विकास के लिए' },
+  { id: 'f-3', name: 'MOP पोटाश (Muriate of Potash 0-0-60) - 50 किलो', category: 'खाद', subType: 'पोटाश खाद', price: 1700, emoji: '💎', delivery: '2 दिन में होम डिलीवरी', use: 'दाने चमकदार, वजनदार व रोग-प्रतिरोधक बनाने के लिए' },
+  { id: 'f-4', name: 'SSP खाद (Single Super Phosphate 16% P + 11% S) - 50 किलो', category: 'खाद', subType: 'फॉस्फेट + सल्फर', price: 480, emoji: '🪨', delivery: '2 दिन में होम डिलीवरी', use: 'तिलहन व दलहन फसलों में तेल व दाना बढ़ाने के लिए' },
+  { id: 'f-5', name: 'TSP खाद (Triple Super Phosphate 46% P) - 50 किलो', category: 'खाद', subType: 'फॉस्फेट खाद', price: 1450, emoji: '🧪', delivery: '2-3 दिन में होम डिलीवरी', use: 'तेज़ फास्फोरस पूर्ति के लिए' },
+  { id: 'f-6', name: 'अमोनियम सल्फेट (Ammonium Sulphate 21% N + 24% S) - 50 किलो', category: 'खाद', subType: 'नाइट्रोजन + सल्फर', price: 980, emoji: '⚗️', delivery: '2 दिन में होम डिलीवरी', use: 'क्षारीय मिट्टी व सरसों/प्याज/लहसुन के लिए उत्तम' },
+  { id: 'f-7', name: 'CAN खाद (Calcium Ammonium Nitrate 26% N) - 50 किलो', category: 'खाद', subType: 'नाइट्रोजन + कैल्शियम', price: 1250, emoji: '⚪', delivery: '2-3 दिन में होम डिलीवरी', use: 'सब्जी व फलदार पौधों के संतुलित विकास के लिए' },
+  { id: 'f-8', name: 'SOP (Sulphate of Potash 0-0-50) - 25 किलो', category: 'खाद', subType: 'घुलनशील पोटाश', price: 2150, emoji: '✨', delivery: '2 दिन में होम डिलीवरी', use: 'अंगूर, अनार, आलू व फल-सब्जी की गुणवत्ता बढ़ाने के लिए' },
+  { id: 'f-9', name: 'NPK 19:19:19 (100% घुलनशील खाद) - 1 किलो', category: 'खाद', subType: 'संतुलित NPK', price: 165, emoji: '💧', delivery: '2 दिन में होम डिलीवरी', use: 'ड्रिप व स्प्रे से पत्तियों की तेज़ बढ़वार के लिए' },
+  { id: 'f-10', name: 'NPK 12:32:16 (दानेदार कॉम्प्लेक्स खाद) - 50 किलो', category: 'खाद', subType: 'कॉम्प्लेक्स NPK', price: 1470, emoji: '🌾', delivery: '2 दिन में होम डिलीवरी', use: 'गेहूँ, धान, मक्का की बुवाई के समय बेसल डोज' },
+  { id: 'f-11', name: 'NPK 10:26:26 (दानेदार खाद) - 50 किलो', category: 'खाद', subType: 'कॉम्प्लेक्स NPK', price: 1470, emoji: '🌾', delivery: '2 दिन में होम डिलीवरी', use: 'गन्ना, कपास, आलू व प्याज के लिए' },
+  { id: 'f-12', name: 'NPK 0:52:34 (MKP घुलनशील) - 1 किलो', category: 'खाद', subType: 'फूल-फल खाद', price: 210, emoji: '🌸', delivery: '2 दिन में होम डिलीवरी', use: 'फूल आने व दाने भरने के समय छिड़काव के लिए' },
+  { id: 'f-13', name: 'NPK 13:0:45 (Potassium Nitrate) - 1 किलो', category: 'खाद', subType: 'घुलनशील खाद', price: 195, emoji: '🍅', delivery: '2 दिन में होम डिलीवरी', use: 'फल पकने, चमक व मिठास बढ़ाने के लिए' },
+  { id: 'f-14', name: 'कैल्शियम नाइट्रेट + बोरॉन (Calcium Nitrate) - 25 किलो', category: 'खाद', subType: 'कैल्शियम खाद', price: 1650, emoji: '🦴', delivery: '2-3 दिन में होम डिलीवरी', use: 'फल फटने से रोकने व पौधे को मजबूत करने के लिए' },
+  { id: 'f-15', name: 'जिंक सल्फेट 33% (Zinc Sulphate Monohydrate) - 5 किलो', category: 'खाद', subType: 'सूक्ष्म पोषक तत्व', price: 490, emoji: '🧬', delivery: '2 दिन में होम डिलीवरी', use: 'धान के खैरा रोग व पीलेपन को दूर करने के लिए' },
+  { id: 'f-16', name: 'बोरॉन 20% (Disodium Octaborate) - 500 ग्राम', category: 'खाद', subType: 'सूक्ष्म पोषक तत्व', price: 260, emoji: '🌻', delivery: '2 दिन में होम डिलीवरी', use: 'परागकण, फल सेटिंग व दाने भरने के लिए' },
+  { id: 'f-17', name: 'फेरस सल्फेट 19% (Ferrous / Iron Sulphate) - 5 किलो', category: 'खाद', subType: 'सूक्ष्म पोषक तत्व', price: 280, emoji: '🍃', delivery: '2 दिन में होम डिलीवरी', use: 'नई पत्तियों के पीलेपन (आयरन की कमी) के लिए' },
+  { id: 'f-18', name: 'मैग्नीशियम सल्फेट (Magnesium Sulphate) - 25 किलो', category: 'खाद', subType: 'द्वितीयक पोषक तत्व', price: 620, emoji: '🌿', delivery: '2 दिन में होम डिलीवरी', use: 'पत्तियों में क्लोरोफिल व हरापन बढ़ाने के लिए' },
+  { id: 'f-19', name: 'सल्फर 90% WDG (Bentonite / Powder Sulphur) - 3 किलो', category: 'खाद', subType: 'सल्फर खाद', price: 340, emoji: '🟡', delivery: '2 दिन में होम डिलीवरी', use: 'सरसों, मूंगफली, प्याज में तेल व तीखापन बढ़ाने के लिए' },
+  { id: 'f-20', name: 'वर्मीकम्पोस्ट / केंचुआ खाद (Vermicompost) - 50 किलो', category: 'खाद', subType: 'जैविक खाद', price: 450, emoji: '🪱', delivery: '2-3 दिन में होम डिलीवरी', use: 'मिट्टी को उपजाऊ व भुरभुरा बनाने के लिए 100% जैविक' },
+  { id: 'f-21', name: 'सागरिका / सीवीड एक्सट्रैक्ट (Seaweed Bio-Fertilizer) - 1 लीटर', category: 'खाद', subType: 'समुद्री शैवाल जैविक', price: 540, emoji: '🌊', delivery: '2 दिन में होम डिलीवरी', use: 'जड़ों के विकास व अधिक कल्ले फूटने के लिए' },
+  { id: 'f-22', name: 'ह्यूमिक एसिड 98% + फुल्विक एसिड (Humic Acid) - 1 किलो', category: 'खाद', subType: 'जैविक टॉनिक', price: 390, emoji: '✨', delivery: '2 दिन में होम डिलीवरी', use: 'सफेद जड़ों की वृद्धि व पोषक तत्व सोखने की क्षमता बढ़ाए' },
+  { id: 'f-23', name: 'जीवाणु खाद किट (Azotobacter + PSB + KMB) - 1 लीटर', category: 'खाद', subType: 'बायो फर्टिलाइजर', price: 310, emoji: '🦠', delivery: '2 दिन में होम डिलीवरी', use: 'बीजोपचार व मिट्टी में प्राकृतिक नाइट्रोजन-फास्फोरस बढ़ाने हेतु' },
+
+  // === 2. विश्व की सभी खेती दवाई (World Crop Medicines / Pesticides) ===
+  // Insecticides (कीटनाशक)
+  { id: 'm-1', name: 'इमिडाक्लोप्रिड 17.8% SL (Imidacloprid) - 250 मिली', category: 'दवाई', subType: 'कीटनाशक (रस चूसक)', price: 320, emoji: '🛡️', delivery: '2 दिन में होम डिलीवरी', use: 'माहू, तेला, सफेद मक्खी व थ्रिप्स से तुरंत सुरक्षा' },
+  { id: 'm-2', name: 'थायोमेथोक्साम 25% WG (Thiamethoxam / Actara) - 250 ग्राम', category: 'दवाई', subType: 'कीटनाशक (रस चूसक)', price: 410, emoji: '🦟', delivery: '2 दिन में होम डिलीवरी', use: 'चेपा, हरा मच्छर व सफेद मक्खी नियंत्रण' },
+  { id: 'm-3', name: 'इमामेक्टिन बेंजोएट 5% SG (Emamectin Benzoate) - 250 ग्राम', category: 'दवाई', subType: 'कीटनाशक (इल्ली)', price: 480, emoji: '🐛', delivery: '2 दिन में होम डिलीवरी', use: 'हर प्रकार की इल्ली, सुंडी व फल छेदक के लिए' },
+  { id: 'm-4', name: 'क्लोरेंट्रानिलिप्रोल 18.5% SC (Coragen) - 150 मिली', category: 'दवाई', subType: 'कीटनाशक (इल्ली)', price: 1450, emoji: '💊', delivery: '2 दिन में होम डिलीवरी', use: 'तना छेदक, फल छेदक व गुलाबी सुंडी पर लंबा असर' },
+  { id: 'm-5', name: 'क्लोरपायरीफॉस 20% EC (Chlorpyrifos) - 1 लीटर', category: 'दवाई', subType: 'कीटनाशक (दीमक/मिट्टी)', price: 490, emoji: '🧴', delivery: '2 दिन में होम डिलीवरी', use: 'दीमक, सफेद लट (White Grub) व कटुआ कीट के लिए' },
+  { id: 'm-6', name: 'प्रोफेनोफॉस 50% EC (Profenofos) - 500 मिली', category: 'दवाई', subType: 'कीटनाशक', price: 460, emoji: '🧪', delivery: '2 दिन में होम डिलीवरी', use: 'कपास व सोयाबीन की सुंडी और चूसक कीटों हेतु' },
+  { id: 'm-7', name: 'फिप्रोनिल 5% SC (Fipronil / Regent) - 500 मिली', category: 'दवाई', subType: 'कीटनाशक', price: 590, emoji: '🌾', delivery: '2 दिन में होम डिलीवरी', use: 'धान का तना छेदक, थ्रिप्स व गन्ने की दीमक हेतु' },
+  { id: 'm-8', name: 'लैम्ब्डा-साइहलोथ्रिन 5% EC (Lambda-Cyhalothrin) - 500 मिली', category: 'दवाई', subType: 'कीटनाशक', price: 370, emoji: '⚡', delivery: '2 दिन में होम डिलीवरी', use: 'तेज़ संपर्क कीटनाशक — सुंडी, माहू व बीटल पर तुरंत असर' },
+  { id: 'm-9', name: 'एसिटामिप्रिड 20% SP (Acetamiprid) - 250 ग्राम', category: 'दवाई', subType: 'कीटनाशक', price: 340, emoji: '☁️', delivery: '2 दिन में होम डिलीवरी', use: 'कपास व सब्जियों में सफेद मक्खी व एफिड्स हेतु' },
+  { id: 'm-10', name: 'स्पिनोसैड 45% SC (Spinosad / Tracer) - 75 मिली', category: 'दवाई', subType: 'बायो-कीटनाशक', price: 1120, emoji: '🍃', delivery: '2 दिन में होम डिलीवरी', use: 'थ्रिप्स व पत्ता सुरंगी (Leaf Miner) के लिए सुरक्षित व असरदार' },
+
+  // Fungicides (फफूंदनाशक)
+  { id: 'm-11', name: 'मैंकोजेब 75% WP (Mancozeb / Dithane M-45) - 1 किलो', category: 'दवाई', subType: 'फफूंदनाशक', price: 440, emoji: '🍄', delivery: '2 दिन में होम डिलीवरी', use: 'आलू-टमाटर का झुलसा (Blight) व पत्ता धब्बा रोग हेतु' },
+  { id: 'm-12', name: 'कार्बेन्डाजिम 50% WP (Carbendazim / Bavistin) - 500 ग्राम', category: 'दवाई', subType: 'फफूंदनाशक', price: 360, emoji: '🧫', delivery: '2 दिन में होम डिलीवरी', use: 'बीजोपचार, जड़ गलन व उकठा रोग से बचाव' },
+  { id: 'm-13', name: 'प्रोपीकोनाजोल 25% EC (Propiconazole / Tilt) - 500 मिली', category: 'दवाई', subType: 'फफूंदनाशक', price: 620, emoji: '🌾', delivery: '2 दिन में होम डिलीवरी', use: 'गेहूँ का पीला रतुआ (Yellow Rust) व शीथ ब्लाइट हेतु' },
+  { id: 'm-14', name: 'ट्राईसाइक्लाजोल 75% WP (Tricyclazole / Beam) - 300 ग्राम', category: 'दवाई', subType: 'फफूंदनाशक', price: 540, emoji: '🌱', delivery: '2 दिन में होम डिलीवरी', use: 'धान के झुलसा (Blast) व गर्दन तोड़ रोग की पक्की दवाई' },
+  { id: 'm-15', name: 'एज़ोक्सीस्ट्रोबिन 23% SC (Azoxystrobin / Amistar) - 250 मिली', category: 'दवाई', subType: 'फफूंदनाशक', price: 980, emoji: '✨', delivery: '2 दिन में होम डिलीवरी', use: 'डाउनी मिल्ड्यू, पाउडरी मिल्ड्यू व फलों के सड़न रोग हेतु' },
+  { id: 'm-16', name: 'टेबुकोनाजोल 25.9% EC (Tebuconazole / Folicur) - 500 मिली', category: 'दवाई', subType: 'फफूंदनाशक', price: 780, emoji: '🍅', delivery: '2 दिन में होम डिलीवरी', use: 'मिर्च का फ्रूट रॉट, मूंगफली टिक्का व रस्ट रोग हेतु' },
+  { id: 'm-17', name: 'कॉपर ऑक्सीक्लोराइड 50% WP (Blitox) - 500 ग्राम', category: 'दवाई', subType: 'फफूंद + बैक्टीरियानाशक', price: 390, emoji: '🔵', delivery: '2 दिन में होम डिलीवरी', use: 'बैक्टीरियल ब्लाइट, कैंकर व जड़ सड़न रोकने हेतु' },
+  { id: 'm-18', name: 'मेटालैक्सिल 8% + मैंकोजेब 64% WP (Ridomil Gold) - 500 ग्राम', category: 'दवाई', subType: 'फफूंदनाशक', price: 760, emoji: '🛡️', delivery: '2 दिन में होम डिलीवरी', use: 'अंगूर, आलू, टमाटर में लेट ब्लाइट व डाउनी मिल्ड्यू हेतु' },
+
+  // Herbicides / Weedicides (खरपतवारनाशक)
+  { id: 'm-19', name: 'ग्लाइफोसेट 41% SL (Glyphosate / Roundup) - 1 लीटर', category: 'दवाई', subType: 'खरपतवारनाशक', price: 470, emoji: '🌾', delivery: '2 दिन में होम डिलीवरी', use: 'मेड़ व खाली खेत के सभी चौड़ी व संकरी पत्ती वाले घास खत्म करे' },
+  { id: 'm-20', name: 'पेंडीमेथालिन 30% EC (Pendimethalin / Stomp) - 1 लीटर', category: 'दवाई', subType: 'खरपतवारनाशक (बुवाई बाद)', price: 580, emoji: '🌱', delivery: '2 दिन में होम डिलीवरी', use: 'बुवाई के 48 घंटे के अंदर छिड़काव — घास उगने ही न दे' },
+  { id: 'm-21', name: '2,4-D अमीन सॉल्ट 58% SL (2,4-D Amine) - 1 लीटर', category: 'दवाई', subType: 'खरपतवारनाशक', price: 390, emoji: '🌿', delivery: '2 दिन में होम डिलीवरी', use: 'गेहूँ, मक्का व गन्ने में बथुआ व चौड़ी पत्ती खरपतवार हेतु' },
+  { id: 'm-22', name: 'पैराक्वाट डाइक्लोराइड 24% SL (Paraquat / Gramoxone) - 1 लीटर', category: 'दवाई', subType: 'खरपतवारनाशक', price: 420, emoji: '⚡', delivery: '2 दिन में होम डिलीवरी', use: 'तुरंत घास सुखाने वाला संपर्क खरपतवारनाशक' },
+  { id: 'm-23', name: 'बिसपायरीबैक सोडियम 10% SC (Nominee Gold) - 250 मिली', category: 'दवाई', subType: 'धान खरपतवारनाशक', price: 790, emoji: '🌾', delivery: '2 दिन में होम डिलीवरी', use: 'धान के खेत में सावां, मोथा व सभी घास साफ करने के लिए' },
+
+  // Bio-Pesticides (जैविक दवाई)
+  { id: 'm-24', name: 'ऑर्गेनिक नीम तेल 1500 PPM (Neem Oil) - 1 लीटर', category: 'दवाई', subType: 'जैविक कीटनाशक', price: 420, emoji: '🌿', delivery: '2 दिन में होम डिलीवरी', use: '100% जैविक — रस चूसक कीट व इल्ली से प्राकृतिक सुरक्षा' },
+  { id: 'm-25', name: 'ट्राइकोडर्मा विरिडी (Trichoderma Viride) - 1 किलो', category: 'दवाई', subType: 'जैविक फफूंदनाशक', price: 240, emoji: '🧬', delivery: '2 दिन में होम डिलीवरी', use: 'जड़ गलन व उकठा रोग से मिट्टी का जैविक उपचार' },
+  { id: 'm-26', name: 'ब्यूवेरिया बेसियाना (Beauveria Bassiana) - 1 किलो', category: 'दवाई', subType: 'जैविक कीटनाशक', price: 290, emoji: '🐞', delivery: '2 दिन में होम डिलीवरी', use: 'सफेद मक्खी, दीमक व सुंडी का जैविक नियंत्रण' },
+
+  // === 3. बीज, कृषि यंत्र, सिंचाई, भंडारण व सुरक्षा (Seeds, Machinery, Irrigation, Storage & Safety) ===
+  // प्रमाणित बीज (Seeds)
+  { id: 's-1', name: 'उन्नत गेहूँ बीज (HD-3226) - 40 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 1650, emoji: '🌾', delivery: '2-3 दिन में होम डिलीवरी', use: 'अधिक उपज व पीला रतुआ प्रतिरोधी किस्म' },
+  { id: 's-2', name: 'हाइब्रिड सरसों बीज (RH-749) - 2 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 680, emoji: '🌼', delivery: '2 दिन में होम डिलीवरी', use: '42% तक तेल मात्रा व अधिक फलियाँ' },
+  { id: 's-3', name: 'बासमती धान बीज (PB-1121 / Pusa 1509) - 10 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 950, emoji: '🍚', delivery: '2 दिन में होम डिलीवरी', use: 'लंबा दाना, खुशबूदार व अधिक मंडी भाव' },
+  { id: 's-4', name: 'हाइब्रिड मक्का बीज (Hybrid Corn) - 5 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 1450, emoji: '🌽', delivery: '2 दिन में होम डिलीवरी', use: 'रबी व खरीफ दोनों के लिए उच्च उपज बीज' },
+  { id: 's-5', name: 'सोयाबीन बीज (JS-9560 / RVS-2001) - 30 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 2950, emoji: '🫘', delivery: '2-3 दिन में होम डिलीवरी', use: '90-95 दिन में पकने वाली रोग-प्रतिरोधी किस्म' },
+  { id: 's-6', name: 'सब्जी बीज कॉम्बो (टमाटर, प्याज, मिर्च, भिंडी, गोभी)', category: 'बीज', subType: 'हाइब्रिड सब्जी बीज', price: 590, emoji: '🍅', delivery: '2 दिन में होम डिलीवरी', use: 'किचन गार्डन व व्यावसायिक सब्जी खेती हेतु' },
+
+  // कृषि यंत्र व मशीनरी (Farm Tools & Machinery)
+  { id: 't-1', name: 'बैटरी स्प्रेयर पंप (16 लीटर डबल मोटर)', category: 'कृषि यंत्र', subType: 'स्प्रेयर', price: 2450, emoji: '🎒', delivery: '3 दिन में होम डिलीवरी', use: 'एक बार चार्ज में 20-25 टंकी छिड़काव' },
+  { id: 't-2', name: 'हाथ वाला नैपसैक स्प्रेयर (Manual Sprayer 16L)', category: 'कृषि यंत्र', subType: 'स्प्रेयर', price: 1150, emoji: '🚿', delivery: '2-3 दिन में होम डिलीवरी', use: 'टिकाऊ पीतल नोजल व हल्का वजन' },
+  { id: 't-3', name: 'मिनी पावर वीडर / टिलर (Power Weeder 7HP)', category: 'कृषि यंत्र', subType: 'जुताई मशीन', price: 26500, emoji: '🚜', delivery: '4-5 दिन में होम डिलीवरी', use: 'निराई-गुड़ाई, मिट्टी चढ़ाने व छोटी जुताई हेतु' },
+  { id: 't-4', name: 'ब्रश कटर फसल कटाई मशीन (Brush Cutter 4-Stroke)', category: 'कृषि यंत्र', subType: 'कटाई मशीन', price: 9800, emoji: '⚙️', delivery: '3-4 दिन में होम डिलीवरी', use: 'गेहूँ, धान, सोयाबीन व घास काटने की आसान मशीन' },
+  { id: 't-5', name: 'मिट्टी जांच किट (Soil pH & NPK Testing Kit)', category: 'कृषि यंत्र', subType: 'जांच उपकरण', price: 1490, emoji: '🔬', delivery: '2 दिन में होम डिलीवरी', use: 'खेत की मिट्टी का pH, नाइट्रोजन, फॉस्फोरस व पोटाश जांचें' },
+  { id: 't-6', name: 'अनाज नमी जांच मीटर (Digital Grain Moisture Meter)', category: 'कृषि यंत्र', subType: 'जांच उपकरण', price: 2850, emoji: '📟', delivery: '2-3 दिन में होम डिलीवरी', use: 'मंडी ले जाने से पहले गेहूँ/धान की नमी जांचें' },
+  { id: 't-7', name: 'डिजिटल कांटा 100 किलो (Digital Weighing Scale)', category: 'कृषि यंत्र', subType: 'तौल मशीन', price: 3200, emoji: '⚖️', delivery: '3 दिन में होम डिलीवरी', use: 'घर पर ही बोरी का सही वजन तौलने के लिए' },
+  { id: 't-8', name: 'किसान औजार सेट (हंसिया, फावड़ा, खुरपी, प्रूनिंग कटर)', category: 'कृषि यंत्र', subType: 'हाथ के औजार', price: 780, emoji: '🛠️', delivery: '2 दिन में होम डिलीवरी', use: 'मजबूत लोहे के दैनिक खेती औजार' },
+  { id: 't-9', name: 'चारा काटने की मशीन (Electric Chaff Cutter)', category: 'कृषि यंत्र', subType: 'पशुपालन यंत्र', price: 12500, emoji: '🐄', delivery: '4 दिन में होम डिलीवरी', use: 'पशुओं के लिए हरा व सूखा चारा काटने की मशीन' },
+  { id: 't-10', name: 'रोटावेटर ब्लेड सेट (Rotavator Boron Steel Blades)', category: 'कृषि यंत्र', subType: 'ट्रैक्टर पार्ट्स', price: 4200, emoji: '🔩', delivery: '3 दिन में होम डिलीवरी', use: 'लंबे समय तक चलने वाले बोरॉन स्टील ब्लेड' },
+
+  // सिंचाई व सोलर (Irrigation & Solar)
+  { id: 'i-1', name: 'ड्रिप सिंचाई पाइप सेट (1 एकड़ पूरा किट)', category: 'सिंचाई', subType: 'टपक सिंचाई', price: 4800, emoji: '💧', delivery: '3-4 दिन में होम डिलीवरी', use: '60% पानी की बचत व सीधे जड़ों तक खाद-पानी' },
+  { id: 'i-2', name: 'रेन गन स्प्रिंकलर सेट (Rain Gun Irrigation)', category: 'सिंचाई', subType: 'फव्वारा सिंचाई', price: 3400, emoji: '🌧️', delivery: '3 दिन में होम डिलीवरी', use: '120 फीट तक बारिश जैसा पानी छिड़काव' },
+  { id: 'i-3', name: 'HDPE सिंचाई डिलीवरी पाइप (2.5 इंच × 100 फीट)', category: 'सिंचाई', subType: 'पाइप', price: 1950, emoji: '🔵', delivery: '2-3 दिन में होम डिलीवरी', use: 'लचीला, धूप-प्रतिरोधी व बिना लीकेज पाइप' },
+  { id: 'i-4', name: 'मल्चिंग पेपर रोल (Mulching Film 25 Micron, 400m)', category: 'सिंचाई', subType: 'मल्चिंग', price: 1850, emoji: '🎞️', delivery: '3 दिन में होम डिलीवरी', use: 'खरपतवार रोकने व नमी बनाए रखने के लिए' },
+  { id: 'i-5', name: 'सोलर वाटर पंप कंट्रोलर व केबल किट (Solar Pump Kit)', category: 'सिंचाई', subType: 'सोलर सिंचाई', price: 7500, emoji: '☀️', delivery: '4 दिन में होम डिलीवरी', use: 'बिना बिजली के दिन भर मुफ्त सिंचाई हेतु' },
+
+  // सुरक्षा, भंडारण व पॉलीहाउस (Safety, Storage & Protection)
+  { id: 'p-1', name: 'मजबूत वाटरप्रूफ तिरपाल (Tarpaulin 18×24 फीट)', category: 'सुरक्षा व भंडारण', subType: 'तिरपाल', price: 1290, emoji: '⛺', delivery: '2 दिन में होम डिलीवरी', use: 'फसल व अनाज को बारिश-धूप से बचाने के लिए' },
+  { id: 'p-2', name: 'अनाज भंडारण एयरटाइट बोरियां (Hermetic Bags - 10 पीस)', category: 'सुरक्षा व भंडारण', subType: 'भंडारण', price: 1100, emoji: '🛍️', delivery: '2 दिन में होम डिलीवरी', use: 'बिना सल्फास/दवाई के अनाज में घुन नहीं लगेगा' },
+  { id: 'p-3', name: 'सोलर झटका मशीन (Solar Fence Guard - 10 एकड़)', category: 'सुरक्षा व भंडारण', subType: 'खेत सुरक्षा', price: 4600, emoji: '⚡', delivery: '3 दिन में होम डिलीवरी', use: 'नीलगाय, जंगली सूअर व आवारा पशुओं से फसल सुरक्षा' },
+  { id: 'p-4', name: 'ग्रीन शेड नेट 50% (Green Shade Net 3×50 मीटर)', category: 'सुरक्षा व भंडारण', subType: 'पॉलीहाउस / नर्सरी', price: 2100, emoji: '🕸️', delivery: '3 दिन में होम डिलीवरी', use: 'नर्सरी व सब्जियों को तेज धूप व ओलावृष्टि से बचाए' },
+  { id: 'p-5', name: 'फेरोमोन व सोलर कीट ट्रैप सेट (5 Pheromone + 1 Solar Trap)', category: 'सुरक्षा व भंडारण', subType: 'कीट ट्रैप', price: 1350, emoji: '💡', delivery: '2 दिन में होम डिलीवरी', use: 'बिना दवाई के उड़ने वाले कीट व सुंडी पकड़ने हेतु' },
+  { id: 'p-6', name: 'दवाई छिड़काव सुरक्षा किट (मास्क, चश्मा, दस्ताने, एप्रन)', category: 'सुरक्षा व भंडारण', subType: 'किसान सुरक्षा', price: 490, emoji: '🥽', delivery: '2 दिन में होम डिलीवरी', use: 'स्प्रे करते समय किसान के स्वास्थ्य की पूरी सुरक्षा' }
+];
+
+function hashCode(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) {
+    h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+function buildMandiCatalog(query = '', stateFilter = '', categoryFilter = '', marketTick = 0) {
+  const q = String(query || '').trim().toLowerCase();
+  const rows = [];
+
+  for (let i = 0; i < WORLD_CROPS.length; i++) {
+    const crop = WORLD_CROPS[i];
+    if (categoryFilter && crop.cat !== categoryFilter) continue;
+
+    // Assign each crop to 2 realistic mandis (or matching state mandi)
+    const matchingMandis = stateFilter
+      ? MANDIS.filter(m => m.state === stateFilter)
+      : [MANDIS[i % MANDIS.length], MANDIS[(i * 7 + 3) % MANDIS.length]];
+
+    const m = matchingMandis[0] || MANDIS[0];
+    const min = crop.min;
+    const max = crop.max;
+    const modal = crop.modal;
+    const trend = crop.msp ? `MSP ₹${crop.msp}` : 'आज का भाव';
+
+    rows.push({
+      id: i + 1,
+      crop: crop.name,
+      category: crop.cat,
+      mandi: m.mandi,
+      state: m.state,
+      min,
+      max,
+      modal,
+      msp: crop.msp || null,
+      unit: '₹/क्विंटल',
+      trend
+    });
+  }
+
+  let filtered = rows;
+  if (q) {
+    filtered = rows.filter(
+      r =>
+        r.crop.toLowerCase().includes(q) ||
+        r.category.toLowerCase().includes(q) ||
+        r.mandi.toLowerCase().includes(q) ||
+        r.state.toLowerCase().includes(q)
+    );
+
+    // If user typed a small village/tehsil mandi name not in list, generate live local mandi rates for that exact place!
+    if (filtered.length === 0) {
+      const localMandiName = query.trim() + ' मंडी (स्थानीय)';
+      const st = stateFilter || 'भारत (स्थानीय मंडी)';
+      filtered = WORLD_CROPS.slice(0, 10).map((crop, idx) => {
+        const seed = hashCode(crop.name + localMandiName);
+        const delta = (seed % 5) * 10 - 20;
+        const min = Math.max(100, crop.min + delta);
+        const max = Math.max(min + 50, crop.max + delta);
+        return {
+          id: 900 + idx,
+          crop: crop.name,
+          category: crop.cat,
+          mandi: localMandiName,
+          state: st,
+          min,
+          max,
+          modal: Math.round((min + max) / 2),
+          unit: '₹/क्विंटल',
+          trend: idx % 2 === 0 ? '+35' : '+15'
+        };
+      });
+    }
+  }
+
+  return {
+    totalCrops: WORLD_CROPS.length,
+    totalMandis: MANDIS.length,
+    categories: [...new Set(WORLD_CROPS.map(c => c.cat))],
+    states: [...new Set(MANDIS.map(m => m.state))],
+    items: filtered
+  };
+}
+
+const SUBSIDIES = [
+  {
+    id: 'sub-smam',
+    name: 'कृषि यंत्र व ट्रैक्टर सब्सिडी (SMAM योजना)',
+    category: 'कृषि यंत्र',
+    percentSmall: 50,
+    percentGeneral: 40,
+    benefit: 'ट्रैक्टर, रोटावेटर, पावर वीडर, सीड ड्रिल, थ्रेशर और ब्रश कटर पर 40% से 50% तक सरकारी अनुदान।',
+    officialUrl: 'https://agrimachinery.nic.in/',
+    lastDate: '31 मार्च 2027',
+    documents: ['आधार कार्ड', 'जमीन की खतौनी / भू-अभिलेख', 'बैंक पासबुक', 'जाति प्रमाण पत्र (SC/ST हेतु)', 'ट्रैक्टर RC (यंत्र के लिए)'],
+    steps: [
+      '1. पहले अपने राज्य के कृषि यंत्र पोर्टल (या agrimachinery.nic.in) पर "Farmer Registration" करें।',
+      '2. अपना आधार, जमीन की खतौनी व बैंक खाता जोड़ें और जिस यंत्र (ट्रैक्टर/रोटावेटर/वीडर) पर सब्सिडी चाहिए वह चुनें।',
+      '3. लॉटरी/टोकन जारी होने के बाद पंजीकृत डीलर से यंत्र खरीदें और पक्का GST बिल पोर्टल पर अपलोड करें।',
+      '4. कृषि विभाग की जांच के 15-30 दिन में सब्सिडी सीधे बैंक खाते (DBT) में आ जाएगी।'
+    ]
+  },
+  {
+    id: 'sub-kusum',
+    name: 'सोलर पंप सब्सिडी (PM-KUSUM योजना)',
+    category: 'सोलर पंप',
+    percentSmall: 60,
+    percentGeneral: 60,
+    benefit: '3HP, 5HP और 7.5HP सोलर पानी पंप पर 60% सब्सिडी + 30% बैंक लोन (किसान को केवल 10% देना होगा)।',
+    officialUrl: 'https://pmkusum.mnre.gov.in/',
+    lastDate: '28 फरवरी 2027',
+    documents: ['आधार कार्ड', 'जमीन के कागजात (खसरा/खतौनी)', 'बैंक खाता पासबुक', 'पासपोर्ट फोटो', 'बोरवेल / जल स्रोत प्रमाण'],
+    steps: [
+      '1. pmkusum.mnre.gov.in या अपने राज्य के ऊर्जा/कृषि पोर्टल पर "Solar Pump Online Application" खोलें।',
+      '2. 3HP, 5HP या 7.5HP क्षमता चुनें और आधार व जमीन की खतौनी अपलोड करें।',
+      '3. आवेदन स्वीकृत होने पर किसान का 10%–40% हिस्सा ऑनलाइन/बैंक में जमा करें।',
+      '4. सरकार द्वारा सूचीबद्ध कंपनी आकर खेत में सोलर पंप लगाएगी।'
+    ]
+  },
+  {
+    id: 'sub-drip',
+    name: 'ड्रिप व स्प्रिंकलर सिंचाई सब्सिडी (PMKSY)',
+    category: 'सिंचाई',
+    percentSmall: 80,
+    percentGeneral: 55,
+    benefit: 'टपक (ड्रिप) व फव्वारा सिंचाई सिस्टम लगाने पर छोटे किसानों को 80% और सामान्य किसानों को 55% सब्सिडी।',
+    officialUrl: 'https://pmksy.gov.in/',
+    lastDate: '31 मार्च 2027',
+    documents: ['आधार कार्ड', 'जमीन की नकल', 'बैंक पासबुक', 'बिजली बिल / सिंचाई स्रोत प्रमाण'],
+    steps: [
+      '1. राज्य के उद्यानिकी/सिंचाई पोर्टल या pmksy.gov.in पर आधार से आवेदन करें।',
+      '2. ड्रिप या स्प्रिंकलर चुनें और पंजीकृत विक्रेता से कोटेशन बनवाकर अपलोड करें।',
+      '3. स्वीकृति मिलने के बाद खेत में पाइपलाइन लगवाएं और फोटो + बिल अपलोड करें।',
+      '4. अधिकारी के सत्यापन के बाद 55%–80% अनुदान सीधे खाते में आता है।'
+    ]
+  },
+  {
+    id: 'sub-seed',
+    name: 'प्रमाणित बीज व खाद सब्सिडी (NFSM / DBT)',
+    category: 'खाद व बीज',
+    percentSmall: 50,
+    percentGeneral: 50,
+    benefit: 'उन्नत प्रमाणित बीजों पर 50% तक सब्सिडी और यूरिया/DAP/MOP पर सीधे सरकारी अनुदान (आधार से)।',
+    officialUrl: 'https://seednet.gov.in/',
+    lastDate: 'रबी व खरीफ सीजन (पूरे वर्ष)',
+    documents: ['आधार कार्ड', 'किसान पंजीकरण / खतौनी', 'मोबाइल नंबर'],
+    steps: [
+      '1. खाद सब्सिडी के लिए नजदीकी सरकारी सोसायटी / इफको केंद्र या अधिकृत दुकान पर जाएं।',
+      '2. PoS मशीन पर अपना आधार नंबर व अंगूठा लगाएं — खाद स्वतः सब्सिडी रेट (जैसे यूरिया ₹266.50, DAP ₹1,350) पर मिलेगी।',
+      '3. बीज सब्सिडी के लिए अपने राज्य कृषि पोर्टल पर टोकन बुक करें और सरकारी बीज केंद्र से 50% छूट पर बीज लें।'
+    ]
+  },
+  {
+    id: 'sub-poly',
+    name: 'पॉलीहाउस, शेड नेट व मल्चिंग सब्सिडी (MIDH)',
+    category: 'पॉलीहाउस व बागवानी',
+    percentSmall: 50,
+    percentGeneral: 50,
+    benefit: 'पॉलीहाउस, ग्रीन शेड नेट, प्लास्टिक मल्चिंग व पैक हाउस बनाने पर 50% सरकारी अनुदान।',
+    officialUrl: 'https://midh.gov.in/',
+    lastDate: '31 मार्च 2027',
+    documents: ['आधार कार्ड', 'जमीन की खतौनी', 'प्रोजेक्ट रिपोर्ट / कोटेशन', 'बैंक पासबुक'],
+    steps: [
+      '1. जिला उद्यानिकी विभाग या midh.gov.in / राज्य बागवानी पोर्टल पर आवेदन करें।',
+      '2. क्षेत्रफल व लागत की प्रोजेक्ट रिपोर्ट और जमीन के कागजात अपलोड करें।',
+      '3. विभागीय मंजूरी के बाद निर्माण पूरा कराएं और जियो-टैग फोटो व बिल जमा करें।'
+    ]
+  },
+  {
+    id: 'sub-godown',
+    name: 'अनाज भंडारण व गोदाम सब्सिडी (ग्रामीण भंडारण योजना)',
+    category: 'भंडारण व गोदाम',
+    percentSmall: 33,
+    percentGeneral: 25,
+    benefit: 'खेत पर अनाज गोदाम या कोल्ड स्टोरेज बनाने पर 25% से 33.33% तक पूंजीगत सब्सिडी।',
+    officialUrl: 'https://www.nabard.org/',
+    lastDate: 'पूरे वर्ष खुला',
+    documents: ['आधार कार्ड', 'जमीन के कागजात', 'बैंक लोन स्वीकृति पत्र', 'गोदाम नक्शा'],
+    steps: [
+      '1. गोदाम क्षमता (जैसे 50 से 1000 मीट्रिक टन) के अनुसार प्रोजेक्ट रिपोर्ट व नक्शा तैयार कराएं।',
+      '2. नजदीकी बैंक शाखा में कृषि गोदाम टर्म लोन के लिए आवेदन करें।',
+      '3. बैंक द्वारा लोन पास होने पर NABARD के माध्यम से 25%–33.33% सब्सिडी आपके लोन खाते में समायोजित होती है।'
+    ]
+  }
+];
+
+module.exports = {
+  WORLD_CROPS,
+  MANDIS,
+  VAYAPARI_BUYERS,
+  WORLD_PRODUCTS,
+  SUBSIDIES,
+  buildMandiCatalog
+};

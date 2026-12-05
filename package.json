@@ -1,0 +1,13 @@
+{
+  "name": "merakhet",
+  "version": "1.0.0",
+  "description": "MeraKhet - Farmer-friendly Indian AgriTech platform with Kissan/Vayapari/Delivery logins, 23 Indian languages, Mandi rates, Farm Store, Subsidies, Govt Schemes, AI Crop Doctor, and n8n Chatbot.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}

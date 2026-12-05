@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>मेरा खेत (MeraKhet) - किसान का डिजिटल साथी</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <button id="btn-menu-toggle" class="hamburger-btn hidden" type="button" aria-label="मेनू खोलें" title="मेनू खोलें">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+          <line x1="3" y1="6" x2="21" y2="6"/>
+          <line x1="3" y1="12" x2="21" y2="12"/>
+          <line x1="3" y1="18" x2="21" y2="18"/>
+        </svg>
+      </button>
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#124727" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22V8"/>
+          <path d="M12 8C12 4.5 9 2 5 2c0 4 2.5 6 7 6Z"/>
+          <path d="M12 12c0-3.5 3-6 7-6 0 4-2.5 6-7 6Z"/>
+          <path d="M12 16c-3.5 0-6-2-6-5 3.5 0 6 2 6 5Z"/>
+        </svg>
+      </div>
+      <div>
+        <h1 id="hdr-app-name">मेरा खेत</h1>
+        <p id="hdr-tagline">किसान का अपना डिजिटल साथी</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <select id="lang-select" class="lang-select" aria-label="Language"></select>
+      <a id="hdr-helpline" href="tel:18001801551" class="helpline-pill hidden">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        <span id="hdr-helpline-label">किसान हेल्पलाइन</span>: <strong>1800-180-1551</strong>
+      </a>
+      <button id="hdr-account" class="btn btn-outline btn-sm hidden" type="button">👤 <span data-i18n="account">मेरा खाता</span></button>
+      <button id="hdr-settings" class="btn btn-outline btn-sm hidden" type="button">⚙️ <span data-i18n="settings">सेटिंग्स</span></button>
+      <button id="hdr-feedback" class="btn btn-outline btn-sm hidden" type="button">📝 <span data-i18n="feedback">फीडबैक</span></button>
+      <button id="btn-logout" class="btn btn-danger btn-sm hidden">बाहर निकलें</button>
+    </div>
+  </header>
+
+  <div id="mandi-ticker" class="mandi-ticker hidden" aria-label="ताज़ा मंडी भाव">
+    <span data-i18n="tickerLabel">📍 आज का मंडी भाव:</span>
+    <span><span data-i18n-data="गेहूँ">गेहूँ</span> <strong>₹2,560/<span data-i18n="quintalShort">क्विं</span></strong> (+45)</span>
+    <span><span data-i18n-data="धान बासमती">धान बासमती</span> <strong>₹3,820/<span data-i18n="quintalShort">क्विं</span></strong> (+80)</span>
+    <span><span data-i18n-data="सरसों">सरसों</span> <strong>₹5,540/<span data-i18n="quintalShort">क्विं</span></strong> (+60)</span>
+    <span><span data-i18n-data="चना">चना</span> <strong>₹5,980/<span data-i18n="quintalShort">क्विं</span></strong> (+110)</span>
+    <span><span data-i18n-data="कपास">कपास</span> <strong>₹7,320/<span data-i18n="quintalShort">क्विं</span></strong> (+95)</span>
+    <span><span data-i18n-data="प्याज">प्याज</span> <strong>₹2,280/<span data-i18n="quintalShort">क्विं</span></strong> (+140)</span>
+  </div>
+
+  <main class="container">
+    <!-- PHOTOGRAPHIC HERO BANNER -->
+    <section class="hero-banner">
+      <img src="/images/hero-farm.jpg" alt="भारतीय किसान और लहलहाती फसल" />
+      <div class="hero-overlay">
+        <h2 data-i18n="heroTitle">गाँव से मंडी तक, हर किसान का भरोसेमंद साथी</h2>
+        <p data-i18n="heroSub">ताज़ा मंडी भाव • मौसम व सरकारी योजनाएं • घर से फसल बिक्री • खेती सामान होम डिलीवरी</p>
+      </div>
+    </section>
+
+    <!-- AUTH SECTION -->
+    <section id="auth-section" class="auth-wrapper">
+      <div class="card">
+        <div class="role-tabs">
+          <button type="button" id="tab-kissan" class="role-tab active">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span data-i18n="kissanLoginTab">किसान लॉगिन</span>
+          </button>
+          <button type="button" id="tab-vayapari" class="role-tab">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            <span data-i18n="vayapariLoginTab">व्यापारी लॉगिन</span>
+          </button>
+          <button type="button" id="tab-delivery" class="role-tab">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="1" y="3" width="15" height="13" rx="2"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+            <span data-i18n="deliveryLoginTab">डिलीवरी लॉगिन</span>
+          </button>
+        </div>
+
+        <!-- KISSAN LOGIN FORM -->
+        <form id="form-kissan">
+          <div class="notice-badge" data-i18n="kissanOnlyNote">यहाँ केवल किसान ही लॉगिन कर सकते हैं</div>
+          <div class="form-grid">
+            <div class="form-full">
+              <label for="k-name" data-i18n="fullName">पूरा नाम</label>
+              <input id="k-name" type="text" placeholder="जैसे: रामेश्वर पटेल" required />
+            </div>
+
+            <div class="form-full">
+              <label for="k-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
+              <div class="otp-row">
+                <input id="k-phone" type="tel" maxlength="10" placeholder="9876543210" required />
+                <button type="button" id="k-send-otp" class="btn btn-gold" data-i18n="sendOtp">OTP भेजें</button>
+              </div>
+            </div>
+
+            <div class="form-full">
+              <label for="k-otp" data-i18n="enterOtp">OTP डालें</label>
+              <input id="k-otp" type="text" maxlength="6" placeholder="4 अंकों का OTP" required />
+            </div>
+
+            <div>
+              <label for="k-village" data-i18n="village">आप कौन से गाँव से हैं?</label>
+              <input id="k-village" type="text" placeholder="गाँव का नाम" required />
+            </div>
+
+            <div>
+              <label for="k-tehsil" data-i18n="tehsil">आपकी तहसील कौन सी है?</label>
+              <input id="k-tehsil" type="text" placeholder="तहसील का नाम" required />
+            </div>
+
+            <div>
+              <label for="k-district" data-i18n="district">आपका जिला कौन सा है?</label>
+              <input id="k-district" type="text" placeholder="जिला का नाम" required />
+            </div>
+
+            <div>
+              <label for="k-state" data-i18n="state">आपका राज्य कौन सा है?</label>
+              <input id="k-state" type="text" placeholder="जैसे: मध्य प्रदेश" required />
+            </div>
+
+            <div class="form-full">
+              <label for="k-pincode" data-i18n="pincode">पिन कोड (6 अंक)</label>
+              <input id="k-pincode" type="tel" maxlength="6" placeholder="466001" required />
+            </div>
+
+            <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
+              <input id="k-hp" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+
+            <div class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
+              <label for="k-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <strong id="k-human-q">...</strong></label>
+              <div class="otp-row">
+                <input id="k-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
+                <button type="button" id="k-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+              </div>
+            </div>
+
+            <div class="form-full">
+              <button type="submit" class="btn btn-primary btn-block" data-i18n="loginBtn">लॉगिन करें</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- VAYAPARI LOGIN FORM -->
+        <form id="form-vayapari" class="hidden">
+          <div class="notice-badge" style="background:var(--gold-soft);color:#92400e;border-left-color:var(--saffron);" data-i18n="vayapariNote">व्यापारी लॉगिन (फोन + आधार OTP के साथ)</div>
+          <div class="form-grid">
+            <div class="form-full">
+              <label for="v-name" data-i18n="fullName">पूरा नाम / दुकान का नाम</label>
+              <input id="v-name" type="text" placeholder="जैसे: श्री गणेश ट्रेडर्स" required />
+            </div>
+
+            <div class="form-full">
+              <label for="v-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
+              <div class="otp-row">
+                <input id="v-phone" type="tel" maxlength="10" placeholder="9826543210" required />
+                <button type="button" id="v-send-phone-otp" class="btn btn-gold" data-i18n="sendOtp">OTP भेजें</button>
+              </div>
+            </div>
+
+            <div class="form-full">
+              <label for="v-phone-otp" data-i18n="enterOtp">फोन OTP डालें</label>
+              <input id="v-phone-otp" type="text" maxlength="6" placeholder="फोन पर आया OTP" required />
+            </div>
+
+            <div>
+              <label for="v-village">गाँव / मंडी का नाम</label>
+              <input id="v-village" type="text" placeholder="जैसे: पिपरिया मंडी" required />
+            </div>
+
+            <div>
+              <label for="v-address" data-i18n="address">पूरा पता</label>
+              <input id="v-address" type="text" placeholder="मंडी रोड, जिला, राज्य, पिन" required />
+            </div>
+
+            <div class="form-full">
+              <label for="v-aadhaar" data-i18n="aadhaar">आधार नंबर (12 अंक)</label>
+              <div class="otp-row">
+                <input id="v-aadhaar" type="tel" maxlength="12" placeholder="123456789012" required />
+                <button type="button" id="v-send-aadhaar-otp" class="btn btn-gold">आधार OTP भेजें</button>
+              </div>
+            </div>
+
+            <div class="form-full">
+              <label for="v-aadhaar-otp" data-i18n="aadhaarOtp">आधार OTP डालें</label>
+              <input id="v-aadhaar-otp" type="text" maxlength="6" placeholder="आधार OTP" required />
+            </div>
+
+            <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
+              <input id="v-hp" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+
+            <div class="form-full" style="background:var(--gold-soft);padding:12px;border-radius:12px;border:1.5px solid var(--saffron);">
+              <label for="v-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <strong id="v-human-q">...</strong></label>
+              <div class="otp-row">
+                <input id="v-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
+                <button type="button" id="v-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+              </div>
+            </div>
+
+            <div class="form-full">
+              <button type="submit" class="btn btn-primary btn-block" data-i18n="vayapariLoginBtn">व्यापारी लॉगिन करें</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- DELIVERY PARTNER LOGIN FORM -->
+        <form id="form-delivery" class="hidden">
+          <div class="notice-badge" style="background:#e0f2fe;color:#075985;border-left-color:#0284c7;" data-i18n="deliveryNote">डिलीवरी पार्टनर लॉगिन (खाद, दवाई व खेती सामान घर पहुँचाने हेतु)</div>
+          <div class="form-grid">
+            <div class="form-full">
+              <label for="d-name" data-i18n="fullName">पूरा नाम</label>
+              <input id="d-name" type="text" placeholder="जैसे: सोनू वर्मा" required />
+            </div>
+
+            <div class="form-full">
+              <label for="d-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
+              <div class="otp-row">
+                <input id="d-phone" type="tel" maxlength="10" placeholder="9826099887" required />
+                <button type="button" id="d-send-phone-otp" class="btn btn-gold" data-i18n="sendOtp">OTP भेजें</button>
+              </div>
+            </div>
+
+            <div class="form-full">
+              <label for="d-phone-otp" data-i18n="enterOtp">फोन OTP डालें</label>
+              <input id="d-phone-otp" type="text" maxlength="6" placeholder="फोन पर आया OTP" required />
+            </div>
+
+            <div>
+              <label for="d-vehicle-type">वाहन का प्रकार</label>
+              <select id="d-vehicle-type">
+                <option value="बाइक / स्कूटर">बाइक / स्कूटर</option>
+                <option value="लोडिंग ऑटो / पिकअप">लोडिंग ऑटो / पिकअप</option>
+                <option value="ट्रैक्टर ट्रॉली">ट्रैक्टर ट्रॉली</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="d-vehicle-num">गाड़ी नंबर</label>
+              <input id="d-vehicle-num" type="text" placeholder="जैसे: MP09AB1234" required />
+            </div>
+
+            <div class="form-full">
+              <label for="d-area">डिलीवरी क्षेत्र (तहसील व जिला)</label>
+              <input id="d-area" type="text" placeholder="जैसे: सीहोर, आष्टा तहसील क्षेत्र" required />
+            </div>
+
+            <div class="form-full">
+              <label for="d-aadhaar" data-i18n="aadhaar">आधार नंबर (12 अंक)</label>
+              <div class="otp-row">
+                <input id="d-aadhaar" type="tel" maxlength="12" placeholder="123456789012" required />
+                <button type="button" id="d-send-aadhaar-otp" class="btn btn-gold" data-i18n="sendAadhaarOtp">आधार OTP भेजें</button>
+              </div>
+            </div>
+
+            <div class="form-full">
+              <label for="d-aadhaar-otp" data-i18n="aadhaarOtp">आधार OTP डालें</label>
+              <input id="d-aadhaar-otp" type="text" maxlength="6" placeholder="आधार OTP" required />
+            </div>
+
+            <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
+              <input id="d-hp" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+
+            <div class="form-full" style="background:#e0f2fe;padding:12px;border-radius:12px;border:1.5px solid #0284c7;">
+              <label for="d-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <strong id="d-human-q">...</strong></label>
+              <div class="otp-row">
+                <input id="d-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
+                <button type="button" id="d-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+              </div>
+            </div>
+
+            <div class="form-full">
+              <button type="submit" class="btn btn-primary btn-block" data-i18n="deliveryLoginBtn">डिलीवरी लॉगिन करें</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- KISSAN DASHBOARD -->
+    <section id="kissan-dashboard" class="hidden">
+      <div id="nav-backdrop" class="nav-backdrop hidden"></div>
+      <nav id="kissan-nav" class="site-nav drawer-closed" aria-label="Main Navigation">
+        <div class="drawer-head">
+          <strong>🌾 <span data-i18n="appName">मेरा खेत</span></strong>
+          <button id="btn-menu-close" type="button" class="drawer-close" aria-label="बंद करें">✕</button>
+        </div>
+        <button class="nav-pill active" data-view="home">🏠 <span data-i18n="homeNav">होम</span></button>
+        <button class="nav-pill" data-view="mandi">📊 <span data-i18n="mandi">मंडी भाव</span></button>
+        <button class="nav-pill" data-view="store">🛒 <span data-i18n="store">खेती सामान</span> <span id="nav-cart-badge" class="badge" style="margin-left:2px;">0</span></button>
+        <button class="nav-pill" data-view="home-sell">📞 <span data-i18n="homeSell">व्यापारी को बेचें</span></button>
+        <button class="nav-pill" data-view="sell-anytime">🚜 <span data-i18n="sellAnytime">फसल बेचें</span></button>
+        <button class="nav-pill" data-view="yojana">🏛️ <span data-i18n="yojana">सरकारी योजना</span></button>
+        <button class="nav-pill" data-view="subsidy">💰 <span data-i18n="subsidy">सब्सिडी</span></button>
+        <button class="nav-pill" data-view="guide">🌿 <span data-i18n="guide">रोग गाइड</span></button>
+        <button class="nav-pill" data-view="weather">⛅ <span data-i18n="weather">मौसम</span></button>
+        <button class="nav-pill nav-ai" data-view="ai-doctor">📸 <span data-i18n="aiDoctor">AI डॉक्टर (₹200)</span></button>
+      </nav>
+
+      <div id="kissan-main-content"></div>
+    </section>
+
+    <!-- VAYAPARI PORTAL -->
+    <section id="vayapari-dashboard" class="hidden"></section>
+
+    <!-- DELIVERY PARTNER PORTAL -->
+    <section id="delivery-dashboard" class="hidden"></section>
+  </main>
+
+  <footer id="main-footer" class="footer-help hidden" data-i18n="footerText">
+    किसान कॉल सेंटर (मुफ्त सलाह): 1800-180-1551 • मेरा खेत — भारतीय किसानों का डिजिटल मंच
+  </footer>
+
+  <!-- KISSAN MITRA CHATBOT (VISIBLE AFTER LOGIN) -->
+  <button id="chat-fab" class="chat-fab hidden" type="button">
+    <span>💬</span> <span data-i18n="chatBtnLabel">किसान मित्र (सवाल पूछें)</span>
+  </button>
+
+  <div id="chat-window" class="chat-window hidden" role="dialog" aria-label="किसान मित्र चैटबॉट">
+    <div class="chat-header">
+      <span>🤖 <span data-i18n="chatTitle">किसान मित्र — समस्या बताएं, समाधान पाएं</span></span>
+      <button id="chat-close" type="button" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;">✕</button>
+    </div>
+    <div id="chat-messages" class="chat-messages">
+      <div class="chat-msg bot">🙏 नमस्ते! अपनी खेती, फसल रोग, खाद, दवाई, मंडी भाव या सब्सिडी की समस्या यहाँ लिखें — मैं तुरंत सही समाधान बताऊंगा।</div>
+    </div>
+    <div class="chat-chips">
+      <button type="button" class="chat-chip" data-q="फसल के पत्ते पीले पड़ रहे हैं">🌿 पत्ते पीले पड़ रहे हैं</button>
+      <button type="button" class="chat-chip" data-q="फसल में कीड़ा और इल्ली लगी है">🐛 कीड़ा / इल्ली लगी है</button>
+      <button type="button" class="chat-chip" data-q="आज का गेहूँ और सरसों का मंडी भाव">📊 मंडी भाव</button>
+      <button type="button" class="chat-chip" data-q="सोलर पंप और ट्रैक्टर सब्सिडी कैसे मिलेगी">💰 सब्सिडी जानकारी</button>
+    </div>
+    <form id="chat-form" class="chat-input-row">
+      <input id="chat-input" type="text" placeholder="अपनी समस्या लिखें..." required />
+      <button type="submit" class="btn btn-primary btn-sm">भेजें</button>
+    </form>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

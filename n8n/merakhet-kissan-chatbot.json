@@ -1,0 +1,50 @@
+{
+  "name": "MeraKhet Kissan Mitra Chatbot & Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "merakhet-chat",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-merakhet-chat",
+      "name": "MeraKhet Chat Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst q = String(body.chatInput || body.question || '').toLowerCase();\nconst farmer = body.farmer || {};\nconst name = farmer.name || 'किसान भाई';\nconst village = farmer.village || '';\n\nlet reply = `🙏 नमस्ते ${name} जी${village ? ' (' + village + ')' : ''}! n8n किसान मित्र आपकी मदद के लिए तैयार है।`;\n\nif (/रतुआ|झुलसा|फफूंद|rust|blight/.test(q)) {\n  reply = '🍄 [n8n सस्य सलाह] गेहूँ रतुआ के लिए प्रोपीकोनाजोल 25% EC (1 मिली/लीटर) व झुलसा के लिए मैंकोजेब 75% WP (2.5 ग्राम/लीटर) का छिड़काव करें।';\n} else if (/पील|yellow|zinc|यूरिया/.test(q)) {\n  reply = '🌿 [n8n सस्य सलाह] पत्तों के पीलेपन के लिए प्रति एकड़ 5 किलो जिंक सल्फेट (33%) + 10 किलो यूरिया या NPK 19:19:19 (5 ग्राम/लीटर) छिड़कें।';\n} else if (/कीड़|इल्ल|सुंड|माहू|pest/.test(q)) {\n  reply = '🐛 [n8n कीट सलाह] इमिडाक्लोप्रिड 17.8% SL (0.5 मिली/लीटर) या इमामेक्टिन बेंजोएट 5% SG (0.5 ग्राम/लीटर) का छिड़काव करें।';\n} else if (/भाव|मंडी|rate|mandi/.test(q)) {\n  reply = '📊 [n8n मंडी अपडेट] आज गेहूँ MSP ₹2,585 (बाजार ₹2,610), सरसों ₹6,200 और सोयाबीन ₹5,708/क्विंटल चल रहा है।';\n} else {\n  reply += ' कृपया अपनी फसल, रोग, खाद या मंडी से जुड़ा सवाल लिखें या आपात सहायता हेतु 1800-180-1551 पर कॉल करें।';\n}\n\nreturn [{ json: { output: reply } }];"
+      },
+      "id": "code-kissan-reply",
+      "name": "Kissan Mitra AI Logic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"output\": $json.output } }}",
+        "options": {}
+      },
+      "id": "respond-merakhet",
+      "name": "Respond to MeraKhet",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [780, 300]
+    }
+  ],
+  "connections": {
+    "MeraKhet Chat Webhook": {
+      "main": [[{ "node": "Kissan Mitra AI Logic", "type": "main", "index": 0 }]]
+    },
+    "Kissan Mitra AI Logic": {
+      "main": [[{ "node": "Respond to MeraKhet", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}
