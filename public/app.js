@@ -1588,10 +1588,26 @@
       if (activeTab === 'mandi') {
         body.innerHTML = `
           <div class="card">
-            <input id="adm-mandi-q" type="text" placeholder="🔍 फसल या मंडी खोजें..." style="margin-bottom:14px;" />
+            <div class="notice-badge" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+              <span>🔍 <strong>एडमिन भाव जांच केंद्र (केवल आपके लिए):</strong> सही मंडी भाव पता करके नीचे डालें</span>
+              <span style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a href="https://agmarknet.gov.in/" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🏛️ Agmarknet.gov.in</a>
+                <a href="https://enam.gov.in/web/dashboard/trade-data" target="_blank" rel="noopener" class="btn btn-gold btn-sm">🌾 e-NAM लाइव भाव</a>
+                <a href="https://www.google.com/search?q=today+mandi+bhav+india" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 Google भाव खोजें</a>
+              </span>
+            </div>
+            <div class="otp-row" style="margin-bottom:12px;">
+              <input id="adm-live-lookup-q" type="text" placeholder="किसी भी मंडी व फसल का भाव पता करें (जैसे: सीहोर गेहूँ या नीमच लहसुन)" />
+              <button type="button" id="adm-live-lookup-btn" class="btn btn-gold btn-sm">🔍 Google पर भाव देखें</button>
+            </div>
+            <input id="adm-mandi-q" type="text" placeholder="🔍 नीचे सूची में फसल या मंडी फ़िल्टर करें..." style="margin-bottom:14px;" />
             <div id="adm-mandi-list" class="cards-grid"></div>
           </div>
         `;
+        $('adm-live-lookup-btn').addEventListener('click', () => {
+          const q = ($('adm-live-lookup-q').value || 'today mandi bhav').trim();
+          window.open('https://www.google.com/search?q=' + encodeURIComponent(q + ' today mandi bhav'), '_blank', 'noopener');
+        });
         const renderM = () => {
           const q = $('adm-mandi-q').value.trim().toLowerCase();
           const list = mandi.filter(m => !q || m.crop.toLowerCase().includes(q) || m.mandi.toLowerCase().includes(q));
@@ -1605,7 +1621,10 @@
                 <input type="number" class="adm-m-min" value="${m.min}" placeholder="Min" />
                 <input type="number" class="adm-m-max" value="${m.max}" placeholder="Max" />
               </div>
-              <button type="button" class="btn btn-primary btn-sm adm-save-m" data-crop="${m.crop}">💾 भाव सेव करें</button>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-primary btn-sm adm-save-m" data-crop="${m.crop}" style="flex:1;">💾 सेव करें</button>
+                <a href="https://www.google.com/search?q=${encodeURIComponent(m.crop + ' ' + m.mandi + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 भाव देखें</a>
+              </div>
             </div>
           `).join('');
           $('adm-mandi-list').querySelectorAll('.adm-save-m').forEach(btn => {
@@ -1634,6 +1653,13 @@
       } else if (activeTab === 'store') {
         body.innerHTML = `
           <div class="card">
+            <div class="notice-badge" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+              <span>🔍 <strong>खाद, दवाई व यंत्र रेट जांच (केवल एडमिन):</strong> बाजार/सरकारी MRP देखकर कीमत सेट करें</span>
+              <span style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a href="https://www.iffcobazar.in/" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌿 IFFCO Bazar MRP</a>
+                <a href="https://www.bighaat.com/" target="_blank" rel="noopener" class="btn btn-gold btn-sm">🛒 BigHaat रेट देखें</a>
+              </span>
+            </div>
             <input id="adm-store-q" type="text" placeholder="🔍 खाद, दवाई या सामान खोजें..." style="margin-bottom:14px;" />
             <div id="adm-store-list" class="cards-grid"></div>
           </div>
@@ -1649,6 +1675,7 @@
               <div class="otp-row">
                 <input type="number" class="adm-p-price" value="${p.price}" />
                 <button type="button" class="btn btn-primary btn-sm adm-save-p" data-id="${p.id}">💾 सेव</button>
+                <a href="https://www.google.com/search?q=${encodeURIComponent(p.name + ' price india')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍</a>
               </div>
             </div>
           `).join('');
