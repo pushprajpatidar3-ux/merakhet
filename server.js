@@ -543,6 +543,46 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (urlPath === '/api/auth/signin' && req.method === 'POST') {
+      const body = await readBody(req);
+      const human = verifyHuman(body);
+      if (!human.ok) return sendJson(res, 403, { error: human.reason });
+
+      const phone = String(body.phone || '').trim();
+      const otp = String(body.otp || '').trim();
+      const role = ['kissan', 'vayapari', 'delivery'].includes(body.role) ? body.role : 'kissan';
+      if (!/^\d{10}$/.test(phone)) {
+        return sendJson(res, 400, { error: 'कृपया 10 अंकों का सही मोबाइल नंबर डालें।' });
+      }
+      const failKey = `signin:${phone}`;
+      const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
+      if (Date.now() < fails.lockedUntil) {
+        return sendJson(res, 429, { error: 'बार-बार गलत OTP डालने के कारण 5 मिनट के लिए लॉक किया गया है।' });
+      }
+      const db = loadDb();
+      const otpEntry = db.otps[`phone:${phone}`];
+      if (!otpEntry || otpEntry.code !== otp || otpEntry.expiresAt < Date.now()) {
+        fails.count += 1;
+        if (fails.count >= 5) {
+          fails.lockedUntil = Date.now() + 5 * 60 * 1000;
+          fails.count = 0;
+        }
+        otpFailures.set(failKey, fails);
+        return sendJson(res, 401, { error: 'गलत या एक्सपायर OTP। कृपया दोबारा जांचें।' });
+      }
+      otpFailures.delete(failKey);
+
+      const user = db.users.find(u => u.phone === phone && u.role === role);
+      if (!user) {
+        return sendJson(res, 404, { error: 'इस मोबाइल नंबर से खाता नहीं मिला। कृपया पहले Sign Up (नया खाता बनाएं) करें।' });
+      }
+      delete db.otps[`phone:${phone}`];
+      const token = crypto.randomBytes(16).toString('hex');
+      db.sessions[token] = user.id;
+      saveDb(db);
+      return sendJson(res, 200, { ok: true, token, user });
+    }
+
     if (urlPath === '/api/auth/kissan-login' && req.method === 'POST') {
       const body = await readBody(req);
       const human = verifyHuman(body);

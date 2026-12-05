@@ -18,6 +18,7 @@
       if ($('v-human-q')) $('v-human-q').textContent = c.question;
       if ($('d-human-q')) $('d-human-q').textContent = c.question;
       if ($('a-human-q')) $('a-human-q').textContent = c.question;
+      if ($('si-human-q')) $('si-human-q').textContent = c.question;
     } catch {}
   }
 
@@ -82,15 +83,31 @@
   }
 
   // Auth tabs
-  function switchAuthTab(role) {
-    $('tab-kissan').classList.toggle('active', role === 'kissan');
-    $('tab-vayapari').classList.toggle('active', role === 'vayapari');
-    $('tab-delivery').classList.toggle('active', role === 'delivery');
-    $('form-kissan').classList.toggle('hidden', role !== 'kissan');
-    $('form-vayapari').classList.toggle('hidden', role !== 'vayapari');
-    $('form-delivery').classList.toggle('hidden', role !== 'delivery');
-    if ($('form-admin')) $('form-admin').classList.toggle('hidden', role !== 'admin');
+  // Auth mode (Sign Up vs Sign In) & Role tabs
+  let authMode = 'signup';
+  let authRole = 'kissan';
+
+  function renderAuthForms() {
+    if ($('mode-signup')) $('mode-signup').classList.toggle('active', authMode === 'signup');
+    if ($('mode-signin')) $('mode-signin').classList.toggle('active', authMode === 'signin');
+    $('tab-kissan').classList.toggle('active', authRole === 'kissan');
+    $('tab-vayapari').classList.toggle('active', authRole === 'vayapari');
+    $('tab-delivery').classList.toggle('active', authRole === 'delivery');
+
+    const isAdmin = authRole === 'admin';
+    $('form-kissan').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'kissan');
+    $('form-vayapari').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'vayapari');
+    $('form-delivery').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'delivery');
+    if ($('form-signin')) $('form-signin').classList.toggle('hidden', isAdmin || authMode !== 'signin');
+    if ($('form-admin')) $('form-admin').classList.toggle('hidden', !isAdmin);
   }
+
+  function switchAuthTab(role) {
+    authRole = role;
+    renderAuthForms();
+  }
+  if ($('mode-signup')) $('mode-signup').addEventListener('click', () => { authMode = 'signup'; if (authRole === 'admin') authRole = 'kissan'; renderAuthForms(); });
+  if ($('mode-signin')) $('mode-signin').addEventListener('click', () => { authMode = 'signin'; if (authRole === 'admin') authRole = 'kissan'; renderAuthForms(); });
   $('tab-kissan').addEventListener('click', () => switchAuthTab('kissan'));
   $('tab-vayapari').addEventListener('click', () => switchAuthTab('vayapari'));
   if ($('tab-delivery')) $('tab-delivery').addEventListener('click', () => switchAuthTab('delivery'));
@@ -101,6 +118,48 @@
   if ($('v-refresh-challenge')) $('v-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('d-refresh-challenge')) $('d-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('a-refresh-challenge')) $('a-refresh-challenge').addEventListener('click', loadHumanChallenge);
+  if ($('si-refresh-challenge')) $('si-refresh-challenge').addEventListener('click', loadHumanChallenge);
+
+  if ($('si-send-otp')) {
+    $('si-send-otp').addEventListener('click', async () => {
+      const phone = $('si-phone').value.trim();
+      try {
+        const res = await api('/api/auth/send-otp', {
+          method: 'POST',
+          body: JSON.stringify({ target: phone, kind: 'phone', website_hp: $('si-hp').value })
+        });
+        showToast(`✅ ${res.message} | Demo OTP: ${res.demoOtp}`, 7000);
+      } catch (e) {
+        showToast('❌ ' + e.message);
+      }
+    });
+  }
+
+  if ($('form-signin')) {
+    $('form-signin').addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        const res = await api('/api/auth/signin', {
+          method: 'POST',
+          body: JSON.stringify({
+            role: authRole === 'admin' ? 'kissan' : authRole,
+            phone: $('si-phone').value.trim(),
+            otp: $('si-otp').value.trim(),
+            website_hp: $('si-hp').value,
+            humanAnswer: $('si-human-ans').value,
+            humanToken: state.humanToken
+          })
+        });
+        state.token = res.token;
+        state.user = res.user;
+        localStorage.setItem('mk_token', res.token);
+        showToast('✅ साइन इन सफल!');
+        await enterApp();
+      } catch (err) {
+        showToast('❌ ' + err.message);
+      }
+    });
+  }
 
   $('k-send-otp').addEventListener('click', async () => {
     const phone = $('k-phone').value.trim();
