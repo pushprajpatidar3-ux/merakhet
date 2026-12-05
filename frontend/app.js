@@ -41,28 +41,6 @@
     return data;
   }
 
-  const VERHOEFF_D = [
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-    [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
-    [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
-    [3, 4, 0, 1, 2, 8, 9, 5, 6, 7],
-    [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
-    [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
-    [6, 5, 9, 8, 7, 1, 0, 4, 3, 2],
-    [7, 6, 5, 9, 8, 2, 1, 0, 4, 3],
-    [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
-    [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
-  ];
-  const VERHOEFF_P = [
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-    [1, 5, 7, 6, 2, 8, 3, 0, 9, 4],
-    [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
-    [8, 9, 1, 6, 0, 4, 3, 5, 2, 7],
-    [9, 4, 5, 3, 1, 2, 6, 8, 7, 0],
-    [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
-    [2, 7, 9, 3, 8, 0, 6, 4, 1, 5],
-    [7, 0, 4, 6, 9, 1, 3, 2, 5, 8]
-  ];
   const BLOCKED_FAKE_PHONES = new Set([
     '9876543210', '9876543211', '6789012345', '7890123456',
     '8901234567', '9012345678', '1234567890', '0123456789'
@@ -75,114 +53,20 @@
     return !BLOCKED_FAKE_PHONES.has(phone);
   }
 
-  function isValidAadhaarClient(raw) {
-    const num = String(raw || '').replace(/[\s-]/g, '').trim();
-    if (!/^[2-9]\d{11}$/.test(num)) return false;
-    if (/^(\d)\1{11}$/.test(num)) return false;
-    let c = 0;
-    const digits = num.split('').map(Number).reverse();
-    for (let i = 0; i < digits.length; i += 1) {
-      c = VERHOEFF_D[c][VERHOEFF_P[i % 8][digits[i]]];
-    }
-    return c === 0;
+  function isValidPasswordClient(raw) {
+    return String(raw || '').trim().length >= 6;
   }
 
-  function escapeHtmlAttr(val) {
-    return String(val || '')
-      .replace(/&/g, '&amp;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  }
-
-  function renderOtpInlineHelper(otpInputId, res) {
-    const otpInput = otpInputId ? $(otpInputId) : null;
-    if (!otpInput || !otpInput.parentElement) return;
-    const parent = otpInput.parentElement;
-    const oldBox = parent.querySelector('.otp-inline-box');
-    if (oldBox) oldBox.remove();
-
-    const box = document.createElement('div');
-    box.className = 'otp-inline-box';
-    box.style.marginTop = '6px';
-    box.style.padding = '8px 10px';
-    box.style.borderRadius = '8px';
-    box.style.fontSize = '0.84rem';
-    box.style.lineHeight = '1.45';
-
-    if (res.mode === 'live' && !res.demoOtp) {
-      box.style.background = '#e8f5e9';
-      box.style.border = '1px solid #81c784';
-      box.style.color = '#1b5e20';
-      const msgEl = document.createElement('span');
-      msgEl.textContent = `📩 ${res.message}`;
-      box.appendChild(msgEl);
-    } else {
-      box.style.background = '#fff8e1';
-      box.style.border = '1px solid #f0b429';
-      box.style.color = '#5d4037';
-      box.style.display = 'flex';
-      box.style.flexWrap = 'wrap';
-      box.style.alignItems = 'center';
-      box.style.justifyContent = 'space-between';
-      box.style.gap = '8px';
-
-      const info = document.createElement('div');
-      const label = document.createElement('span');
-      label.textContent = '📩 टेस्ट सत्यापन OTP: ';
-      const codeEl = document.createElement('strong');
-      codeEl.style.fontSize = '1rem';
-      codeEl.style.letterSpacing = '1px';
-      codeEl.style.color = '#1b5e20';
-      codeEl.textContent = res.demoOtp || '';
-      info.appendChild(label);
-      info.appendChild(codeEl);
-
-      const fillBtn = document.createElement('button');
-      fillBtn.type = 'button';
-      fillBtn.className = 'btn btn-gold btn-sm';
-      fillBtn.style.padding = '4px 10px';
-      fillBtn.style.fontSize = '0.8rem';
-      fillBtn.textContent = '✨ OTP भरें';
-      fillBtn.addEventListener('click', () => {
-        otpInput.value = res.demoOtp || '';
-        otpInput.focus();
-        showToast('✅ OTP भर दिया गया है!');
-      });
-
-      box.appendChild(info);
-      box.appendChild(fillBtn);
-    }
-
-    parent.appendChild(box);
-  }
-
-  async function sendOtpRequest({ target, kind, hp, otpInputId }) {
-    const cleaned = String(target || '').replace(/[\s-]/g, '').trim();
-    if (kind === 'phone' && !isValidIndianPhoneClient(cleaned)) {
+  function validateAuthCredentialsClient(phone, password) {
+    if (!isValidIndianPhoneClient(phone)) {
       showToast('❌ गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।');
-      return;
+      return false;
     }
-    if (kind === 'aadhaar' && !isValidAadhaarClient(cleaned)) {
-      showToast('❌ गलत आधार नंबर! कृपया सही 12 अंकों का आधार नंबर डालें।');
-      return;
+    if (!isValidPasswordClient(password)) {
+      showToast('❌ पासवर्ड कम से कम 6 अक्षर या अंक का होना चाहिए!');
+      return false;
     }
-    try {
-      const res = await api('/api/auth/send-otp', {
-        method: 'POST',
-        body: JSON.stringify({ target: cleaned, kind, website_hp: hp || '' })
-      });
-      renderOtpInlineHelper(otpInputId, res);
-      if (res.mode === 'live' && !res.demoOtp) {
-        showToast(`✅ ${res.message}`, 7000);
-        if (otpInputId && $(otpInputId)) $(otpInputId).focus();
-      } else {
-        showToast(`📩 ${res.message} — OTP: ${res.demoOtp}`, 7500);
-      }
-    } catch (e) {
-      showToast('❌ ' + e.message);
-    }
+    return true;
   }
 
   const activeLocationRefreshers = [];
@@ -439,29 +323,36 @@
       })
     : null;
 
-  // Send OTP buttons
+  // Refresh challenge & show/hide password toggles
   if ($('k-refresh-challenge')) $('k-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('v-refresh-challenge')) $('v-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('d-refresh-challenge')) $('d-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('a-refresh-challenge')) $('a-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('si-refresh-challenge')) $('si-refresh-challenge').addEventListener('click', loadHumanChallenge);
 
-  if ($('si-send-otp')) {
-    $('si-send-otp').addEventListener('click', () =>
-      sendOtpRequest({ target: $('si-phone').value, kind: 'phone', hp: $('si-hp').value, otpInputId: 'si-otp' })
-    );
-  }
+  document.querySelectorAll('.toggle-pw-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const input = $(btn.dataset.target);
+      if (!input) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? '🙈' : '👁️';
+    });
+  });
 
   if ($('form-signin')) {
     $('form-signin').addEventListener('submit', async e => {
       e.preventDefault();
+      const phone = $('si-phone').value.trim();
+      const password = $('si-password').value.trim();
+      if (!validateAuthCredentialsClient(phone, password)) return;
       try {
         const res = await api('/api/auth/signin', {
           method: 'POST',
           body: JSON.stringify({
             role: authRole === 'admin' ? 'kissan' : authRole,
-            phone: $('si-phone').value.trim(),
-            otp: $('si-otp').value.trim(),
+            phone,
+            password,
             website_hp: $('si-hp').value,
             humanAnswer: $('si-human-ans').value,
             humanToken: state.humanToken
@@ -478,21 +369,12 @@
     });
   }
 
-  $('k-send-otp').addEventListener('click', () =>
-    sendOtpRequest({ target: $('k-phone').value, kind: 'phone', hp: $('k-hp').value, otpInputId: 'k-otp' })
-  );
-
-  $('v-send-phone-otp').addEventListener('click', () =>
-    sendOtpRequest({ target: $('v-phone').value, kind: 'phone', hp: $('v-hp').value, otpInputId: 'v-phone-otp' })
-  );
-
-  $('v-send-aadhaar-otp').addEventListener('click', () =>
-    sendOtpRequest({ target: $('v-aadhaar').value, kind: 'aadhaar', hp: $('v-hp').value, otpInputId: 'v-aadhaar-otp' })
-  );
-
   // Kissan Login submit
   $('form-kissan').addEventListener('submit', async e => {
     e.preventDefault();
+    const phone = $('k-phone').value.trim();
+    const password = $('k-password').value.trim();
+    if (!validateAuthCredentialsClient(phone, password)) return;
     const loc = kissanPicker
       ? kissanPicker.getValues()
       : {
@@ -505,8 +387,8 @@
         method: 'POST',
         body: JSON.stringify({
           name: $('k-name').value.trim(),
-          phone: $('k-phone').value.trim(),
-          otp: $('k-otp').value.trim(),
+          phone,
+          password,
           village: loc.village,
           district: loc.district,
           state: loc.state,
@@ -528,17 +410,18 @@
   // Vayapari Login submit
   $('form-vayapari').addEventListener('submit', async e => {
     e.preventDefault();
+    const phone = $('v-phone').value.trim();
+    const password = $('v-password').value.trim();
+    if (!validateAuthCredentialsClient(phone, password)) return;
     try {
       const res = await api('/api/auth/vayapari-login', {
         method: 'POST',
         body: JSON.stringify({
           name: $('v-name').value.trim(),
-          phone: $('v-phone').value.trim(),
-          phoneOtp: $('v-phone-otp').value.trim(),
+          phone,
+          password,
           village: $('v-village').value.trim(),
           address: $('v-address').value.trim(),
-          aadhaar: $('v-aadhaar').value.trim(),
-          aadhaarOtp: $('v-aadhaar-otp').value.trim(),
           website_hp: $('v-hp').value,
           humanAnswer: $('v-human-ans').value,
           humanToken: state.humanToken
@@ -554,33 +437,22 @@
     }
   });
 
-  if ($('d-send-phone-otp')) {
-    $('d-send-phone-otp').addEventListener('click', () =>
-      sendOtpRequest({ target: $('d-phone').value, kind: 'phone', hp: $('d-hp').value, otpInputId: 'd-phone-otp' })
-    );
-  }
-
-  if ($('d-send-aadhaar-otp')) {
-    $('d-send-aadhaar-otp').addEventListener('click', () =>
-      sendOtpRequest({ target: $('d-aadhaar').value, kind: 'aadhaar', hp: $('d-hp').value, otpInputId: 'd-aadhaar-otp' })
-    );
-  }
-
   if ($('form-delivery')) {
     $('form-delivery').addEventListener('submit', async e => {
       e.preventDefault();
+      const phone = $('d-phone').value.trim();
+      const password = $('d-password').value.trim();
+      if (!validateAuthCredentialsClient(phone, password)) return;
       try {
         const res = await api('/api/auth/delivery-login', {
           method: 'POST',
           body: JSON.stringify({
             name: $('d-name').value.trim(),
-            phone: $('d-phone').value.trim(),
-            phoneOtp: $('d-phone-otp').value.trim(),
+            phone,
+            password,
             vehicleType: $('d-vehicle-type').value,
             vehicleNumber: $('d-vehicle-num').value.trim(),
             serviceArea: $('d-area').value.trim(),
-            aadhaar: $('d-aadhaar').value.trim(),
-            aadhaarOtp: $('d-aadhaar-otp').value.trim(),
             website_hp: $('d-hp').value,
             humanAnswer: $('d-human-ans').value,
             humanToken: state.humanToken
@@ -1953,7 +1825,6 @@
               <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 प्राइस एजेंट (${pCount})</button>
               <button type="button" id="adm-tab-mandi" class="btn ${activeTab === 'mandi' ? 'btn-primary' : 'btn-outline'} btn-sm">📊 मंडी भाव (${mandi.length})</button>
               <button type="button" id="adm-tab-store" class="btn ${activeTab === 'store' ? 'btn-primary' : 'btn-outline'} btn-sm">🛒 स्टोर कीमत (${prods.length})</button>
-              <button type="button" id="adm-tab-sms" class="btn ${activeTab === 'sms' ? 'btn-primary' : 'btn-outline'} btn-sm">📱 SMS सेटअप</button>
               <button type="button" id="adm-tab-pin" class="btn ${activeTab === 'pin' ? 'btn-primary' : 'btn-outline'} btn-sm">🔐 PIN</button>
             </div>
           </div>
@@ -1964,7 +1835,6 @@
       $('adm-tab-agent').addEventListener('click', () => { activeTab = 'agent'; draw(); });
       $('adm-tab-mandi').addEventListener('click', () => { activeTab = 'mandi'; draw(); });
       $('adm-tab-store').addEventListener('click', () => { activeTab = 'store'; draw(); });
-      $('adm-tab-sms').addEventListener('click', () => { activeTab = 'sms'; draw(); });
       $('adm-tab-pin').addEventListener('click', () => { activeTab = 'pin'; draw(); });
 
       const body = $('admin-tab-body');
@@ -2289,245 +2159,6 @@
         };
         $('adm-store-q').addEventListener('input', renderS);
         renderS();
-      } else if (activeTab === 'sms') {
-        if (!state.overview.smsConfigStatus) {
-          api('/api/admin/sms-config')
-            .then(r => {
-              if (r && r.smsStatus) {
-                state.overview.smsConfigStatus = r.smsStatus;
-                draw();
-              }
-            })
-            .catch(() => {});
-        }
-        const smsStatus = state.overview.smsConfigStatus || {
-          provider: 'none',
-          phoneLiveReady: false,
-          aadhaarLiveReady: false,
-          twofactorTemplate: '',
-          twilioFrom: '',
-          smsWebhookDisplay: '',
-          aadhaarWebhookDisplay: '',
-          envLocked: {}
-        };
-        const providerNames = {
-          none: 'डेमो मोड (लाइव SMS बंद)',
-          fast2sms_quick: 'Fast2SMS Quick (बिना DLT)',
-          fast2sms_otp: 'Fast2SMS DLT OTP',
-          twofactor: '2Factor.in (AUTOGEN / Template)',
-          twilio: 'Twilio SMS',
-          webhook: 'Custom SMS Webhook'
-        };
-        body.innerHTML = `
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
-            <div class="card">
-              <h3 style="margin-bottom:8px;">📱 लाइव SMS & आधार OTP गेटवे सेटअप</h3>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-                <span style="padding:4px 10px;border-radius:999px;font-size:0.82rem;font-weight:700;background:${smsStatus.phoneLiveReady ? '#e8f5e9' : '#fff8e1'};color:${smsStatus.phoneLiveReady ? '#1b5e20' : '#795548'};border:1px solid ${smsStatus.phoneLiveReady ? '#81c784' : '#f0b429'};">
-                  ${smsStatus.phoneLiveReady ? '🟢 मोबाइल OTP लाइव: ' + escapeHtmlAttr(providerNames[smsStatus.provider] || smsStatus.provider) : '🟡 मोबाइल OTP: डेमो मोड'}
-                </span>
-                <span style="padding:4px 10px;border-radius:999px;font-size:0.82rem;font-weight:700;background:${smsStatus.aadhaarLiveReady ? '#e8f5e9' : '#f5f5f5'};color:${smsStatus.aadhaarLiveReady ? '#1b5e20' : '#555'};border:1px solid ${smsStatus.aadhaarLiveReady ? '#81c784' : '#ccc'};">
-                  ${smsStatus.aadhaarLiveReady ? '🟢 आधार KYC Webhook सक्रिय' : '⚪ आधार OTP: डेमो मोड'}
-                </span>
-              </div>
-              <p style="color:var(--muted);font-size:0.88rem;margin-bottom:12px;">
-                भारत में असली मोबाइल SMS भेजने के लिए <strong>Fast2SMS (Quick SMS - बिना DLT)</strong> या <strong>2Factor.in (AUTOGEN)</strong> की API Key जोड़ें। आपकी API Key सर्वर में सुरक्षित रहती है और कभी ब्राउज़र पर वापस नहीं भेजी जाती।
-              </p>
-              <form id="adm-sms-form" class="form-grid">
-                <div class="form-full">
-                  <label for="adm-sms-provider">SMS प्रदाता चुनें</label>
-                  <select id="adm-sms-provider">
-                    <option value="none" ${smsStatus.provider === 'none' ? 'selected' : ''}>🟡 डेमो मोड (केवल टेस्ट OTP दिखाएं)</option>
-                    <option value="fast2sms_quick" ${smsStatus.provider === 'fast2sms_quick' ? 'selected' : ''}>🚀 Fast2SMS Quick SMS (बिना DLT - सबसे आसान)</option>
-                    <option value="fast2sms_otp" ${smsStatus.provider === 'fast2sms_otp' ? 'selected' : ''}>🏢 Fast2SMS DLT OTP Route</option>
-                    <option value="twofactor" ${smsStatus.provider === 'twofactor' ? 'selected' : ''}>⚡ 2Factor.in (AUTOGEN बिना टेम्पलेट / Custom)</option>
-                    <option value="twilio" ${smsStatus.provider === 'twilio' ? 'selected' : ''}>🌐 Twilio International SMS</option>
-                    <option value="webhook" ${smsStatus.provider === 'webhook' ? 'selected' : ''}>🔗 Custom SMS Webhook URL</option>
-                  </select>
-                </div>
-                <div id="adm-sms-provider-fields" class="form-full form-grid" style="margin:0;padding:0;gap:10px;"></div>
-                <div class="form-full" style="border-top:1px solid #e0e0e0;padding-top:10px;margin-top:4px;">
-                  <label for="adm-aadhaar-hook">🪪 आधार KYC OTP Webhook URL (वैकल्पिक — UIDAI लाइसेंस प्राप्त API जैसे Cashfree/Digio/Sandbox) ${smsStatus.hasAadhaarWebhook ? '✅ (सेव है)' : ''}</label>
-                  <input id="adm-aadhaar-hook" type="url" placeholder="${escapeHtmlAttr(smsStatus.aadhaarWebhookDisplay || 'https://your-kyc-proxy.example/aadhaar-otp')}" />
-                </div>
-                <div class="form-full" style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <button type="submit" id="adm-sms-save-btn" class="btn btn-primary">💾 SMS सेटअप सेव करें</button>
-                  <button type="button" id="adm-sms-clear-btn" class="btn btn-outline btn-sm">🗑️ सेव Keys हटाएं</button>
-                </div>
-              </form>
-            </div>
-            <div class="card">
-              <h3 style="margin-bottom:8px;">🧪 असली SMS टेस्ट करें</h3>
-              <p style="color:var(--muted);font-size:0.88rem;margin-bottom:12px;">
-                API Key सेव करने के बाद अपने 10 अंकों के मोबाइल नंबर पर तुरंत एक लाइव SMS भेजकर जांचें कि गेटवे सही काम कर रहा है।
-              </p>
-              <form id="adm-sms-test-form" class="form-grid">
-                <div class="form-full">
-                  <label for="adm-sms-test-phone">आपका 10 अंकों का भारतीय मोबाइल नंबर</label>
-                  <input id="adm-sms-test-phone" type="tel" maxlength="10" pattern="[6-9][0-9]{9}" placeholder="जैसे: 9876543210" required />
-                </div>
-                <div class="form-full">
-                  <button type="submit" id="adm-sms-test-btn" class="btn btn-gold btn-block">📤 लाइव टेस्ट OTP भेजें</button>
-                </div>
-              </form>
-              <div id="adm-sms-test-result" style="margin-top:12px;"></div>
-              <div style="margin-top:14px;padding:10px;border-radius:8px;background:#f7faf7;border:1px solid #d7e5d7;font-size:0.84rem;color:#2e4a2e;">
-                <strong>ℹ️ Fast2SMS / 2Factor कैसे शुरू करें?</strong>
-                <ol style="margin:6px 0 0 18px;padding:0;line-height:1.5;">
-                  <li><a href="https://www.fast2sms.com/" target="_blank" rel="noopener">fast2sms.com</a> या <a href="https://2factor.in/" target="_blank" rel="noopener">2factor.in</a> पर अकाउंट बनाएं और न्यूनतम SMS बैलेंस जोड़ें।</li>
-                  <li>Dashboard से अपनी <strong>API Key</strong> कॉपी करें और बाएँ बॉक्स में पेस्ट करके <strong>सेव करें</strong>।</li>
-                  <li>ऊपर अपना नंबर डालकर <strong>लाइव टेस्ट OTP भेजें</strong> दबाएं।</li>
-                </ol>
-              </div>
-            </div>
-          </div>
-        `;
-
-        const providerSel = $('adm-sms-provider');
-        const fieldsBox = $('adm-sms-provider-fields');
-        const renderProviderFields = () => {
-          const p = providerSel.value;
-          if (p === 'fast2sms_quick' || p === 'fast2sms_otp') {
-            fieldsBox.innerHTML = `
-              <div class="form-full">
-                <label for="adm-f2s-key">Fast2SMS API Key ${smsStatus.hasFast2smsKey ? '<span style="color:var(--forest);">✅ (सेव है)</span>' : ''}</label>
-                <input id="adm-f2s-key" type="password" autocomplete="off" placeholder="${smsStatus.hasFast2smsKey ? 'सेव है (बदलने के लिए नई Key डालें)' : 'Fast2SMS Dev API Key यहाँ पेस्ट करें'}" />
-              </div>
-            `;
-          } else if (p === 'twofactor') {
-            fieldsBox.innerHTML = `
-              <div class="form-full">
-                <label for="adm-2f-key">2Factor.in API Key ${smsStatus.hasTwofactorKey ? '<span style="color:var(--forest);">✅ (सेव है)</span>' : ''}</label>
-                <input id="adm-2f-key" type="password" autocomplete="off" placeholder="${smsStatus.hasTwofactorKey ? 'सेव है (बदलने के लिए नई Key डालें)' : '2Factor.in API Key यहाँ पेस्ट करें'}" />
-              </div>
-              <div class="form-full">
-                <label for="adm-2f-tpl">Template Name (वैकल्पिक — खाली छोड़ें तो AUTOGEN उपयोग होगा)</label>
-                <input id="adm-2f-tpl" type="text" value="${escapeHtmlAttr(smsStatus.twofactorTemplate || '')}" placeholder="जैसे: MeraKhetOTP (या खाली छोड़ें)" />
-              </div>
-            `;
-          } else if (p === 'twilio') {
-            fieldsBox.innerHTML = `
-              <div class="form-full">
-                <label for="adm-tw-sid">Twilio Account SID ${smsStatus.hasTwilioCredentials ? '<span style="color:var(--forest);">✅ (सेव है)</span>' : ''}</label>
-                <input id="adm-tw-sid" type="password" autocomplete="off" placeholder="${smsStatus.hasTwilioCredentials ? 'सेव है (बदलने के लिए नया SID डालें)' : 'ACxxxxxxxx...'}" />
-              </div>
-              <div class="form-full">
-                <label for="adm-tw-token">Twilio Auth Token</label>
-                <input id="adm-tw-token" type="password" autocomplete="off" placeholder="${smsStatus.hasTwilioCredentials ? 'सेव है (बदलने के लिए नया Token डालें)' : 'Auth Token'}" />
-              </div>
-              <div class="form-full">
-                <label for="adm-tw-from">Twilio From Phone Number</label>
-                <input id="adm-tw-from" type="text" value="${escapeHtmlAttr(smsStatus.twilioFrom || '')}" placeholder="+1234567890" />
-              </div>
-            `;
-          } else if (p === 'webhook') {
-            fieldsBox.innerHTML = `
-              <div class="form-full">
-                <label for="adm-sms-hook">Custom SMS Webhook URL ${smsStatus.hasSmsWebhook ? '<span style="color:var(--forest);">✅ (सेव है)</span>' : ''}</label>
-                <input id="adm-sms-hook" type="url" placeholder="${escapeHtmlAttr(smsStatus.smsWebhookDisplay || 'https://your-gateway.example/send-sms')}" />
-              </div>
-            `;
-          } else {
-            fieldsBox.innerHTML = `
-              <div class="form-full" style="padding:8px 10px;border-radius:8px;background:#fff8e1;border:1px solid #f0b429;font-size:0.85rem;color:#5d4037;">
-                डेमो मोड सक्रिय रहेगा: लॉगिन करते समय किसान/व्यापारी को OTP बॉक्स के ठीक नीचे टेस्ट OTP और "1-क्लिक भरें" बटन दिखेगा।
-              </div>
-            `;
-          }
-        };
-        providerSel.addEventListener('change', renderProviderFields);
-        renderProviderFields();
-
-        $('adm-sms-form').addEventListener('submit', async e => {
-          e.preventDefault();
-          const btn = $('adm-sms-save-btn');
-          btn.disabled = true;
-          try {
-            const p = providerSel.value;
-            const payload = { provider: p };
-            if ((p === 'fast2sms_quick' || p === 'fast2sms_otp') && $('adm-f2s-key')) {
-              const v = $('adm-f2s-key').value.trim();
-              if (v) payload.fast2smsApiKey = v;
-            } else if (p === 'twofactor') {
-              const k = $('adm-2f-key') ? $('adm-2f-key').value.trim() : '';
-              if (k) payload.twofactorApiKey = k;
-              if ($('adm-2f-tpl')) payload.twofactorTemplate = $('adm-2f-tpl').value.trim();
-            } else if (p === 'twilio') {
-              const sid = $('adm-tw-sid') ? $('adm-tw-sid').value.trim() : '';
-              const tok = $('adm-tw-token') ? $('adm-tw-token').value.trim() : '';
-              const frm = $('adm-tw-from') ? $('adm-tw-from').value.trim() : '';
-              if (sid) payload.twilioSid = sid;
-              if (tok) payload.twilioToken = tok;
-              payload.twilioFrom = frm;
-            } else if (p === 'webhook' && $('adm-sms-hook')) {
-              const u = $('adm-sms-hook').value.trim();
-              if (u) payload.smsWebhookUrl = u;
-            }
-            const aadhaarHook = $('adm-aadhaar-hook') ? $('adm-aadhaar-hook').value.trim() : '';
-            if (aadhaarHook) payload.aadhaarWebhookUrl = aadhaarHook;
-
-            const res = await api('/api/admin/sms-config', {
-              method: 'POST',
-              body: JSON.stringify(payload)
-            });
-            state.overview.smsConfigStatus = res.smsStatus;
-            showToast('✅ SMS सेटअप सुरक्षित रूप से सेव हो गया!');
-            draw();
-          } catch (err) {
-            showToast('❌ ' + err.message);
-          } finally {
-            btn.disabled = false;
-          }
-        });
-
-        $('adm-sms-clear-btn').addEventListener('click', async () => {
-          try {
-            const res = await api('/api/admin/sms-config', {
-              method: 'POST',
-              body: JSON.stringify({
-                provider: 'none',
-                clearFast2smsKey: true,
-                clearTwofactorKey: true,
-                twofactorTemplate: '',
-                clearTwilio: true,
-                clearSmsWebhook: true,
-                clearAadhaarWebhook: true
-              })
-            });
-            state.overview.smsConfigStatus = res.smsStatus;
-            showToast('🗑️ सेव की गई SMS Keys हटा दी गईं (डेमो मोड सक्रिय)');
-            draw();
-          } catch (err) {
-            showToast('❌ ' + err.message);
-          }
-        });
-
-        $('adm-sms-test-form').addEventListener('submit', async e => {
-          e.preventDefault();
-          const btn = $('adm-sms-test-btn');
-          const resBox = $('adm-sms-test-result');
-          const phone = ($('adm-sms-test-phone').value || '').replace(/[\s-]/g, '').trim();
-          if (!isValidIndianPhoneClient(phone)) {
-            showToast('❌ कृपया 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।');
-            return;
-          }
-          btn.disabled = true;
-          resBox.innerHTML = '<span style="color:var(--muted);">⏳ लाइव SMS गेटवे से भेजा जा रहा है...</span>';
-          try {
-            const out = await api('/api/admin/sms-test', {
-              method: 'POST',
-              body: JSON.stringify({ kind: 'phone', phone })
-            });
-            resBox.innerHTML = `<div style="padding:8px 10px;border-radius:8px;background:#e8f5e9;border:1px solid #81c784;color:#1b5e20;font-size:0.86rem;"></div>`;
-            resBox.firstChild.textContent = `${out.message} (${out.provider})`;
-            showToast('✅ टेस्ट SMS भेज दिया गया!');
-          } catch (err) {
-            resBox.innerHTML = `<div style="padding:8px 10px;border-radius:8px;background:#ffebee;border:1px solid #ef9a9a;color:#b71c1c;font-size:0.86rem;"></div>`;
-            resBox.firstChild.textContent = `❌ ${err.message}`;
-          } finally {
-            btn.disabled = false;
-          }
-        });
       } else {
         body.innerHTML = `
           <div class="card" style="max-width:480px;">
@@ -2568,7 +2199,7 @@
       <div class="card">
         <h2 style="color:var(--forest);">🚚 डिलीवरी पार्टनर पोर्टल — ${u.name}</h2>
         <p style="color:var(--muted);">
-          📱 ${u.phone} • 🚛 ${u.vehicleType} (${u.vehicleNumber}) • 📍 क्षेत्र: ${u.serviceArea} • 🪪 आधार सत्यापित (${u.aadhaarMasked})
+          📱 ${u.phone} • 🚛 ${u.vehicleType} (${u.vehicleNumber}) • 📍 क्षेत्र: ${u.serviceArea} • ✅ सत्यापित डिलीवरी पार्टनर
         </p>
       </div>
       <div class="card">
@@ -2622,7 +2253,7 @@
     $('vayapari-dashboard').innerHTML = `
       <div class="card">
         <h2 style="color:var(--green-dark);">🏪 व्यापारी पोर्टल — ${u.name}</h2>
-        <p style="color:var(--muted);">📱 ${u.phone} • 🪪 आधार सत्यापित (${u.aadhaarMasked}) • 📍 ${u.address}</p>
+        <p style="color:var(--muted);">📱 ${u.phone} • ✅ सत्यापित व्यापारी • 📍 ${u.address}</p>
       </div>
       <div class="card">
         <h3 style="margin-bottom:10px;">🚜 किसानों के "घर से बेचें" अनुरोध</h3>

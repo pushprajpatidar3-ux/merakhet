@@ -163,7 +163,6 @@ function signSessionToken(user) {
     vehicleType: user.vehicleType,
     vehicleNumber: user.vehicleNumber,
     serviceArea: user.serviceArea,
-    aadhaarMasked: user.aadhaarMasked,
     aiSubscribed: !!user.aiSubscribed,
     createdAt: user.createdAt
   };
@@ -187,6 +186,43 @@ function verifySessionToken(token) {
   }
 }
 
+function isValidPassword(raw) {
+  const pw = String(raw || '').trim();
+  return pw.length >= 6 && pw.length <= 100;
+}
+
+function hashPassword(raw) {
+  const pw = String(raw || '').trim();
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(pw, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(raw, storedHash) {
+  const pw = String(raw || '').trim();
+  if (!pw || typeof storedHash !== 'string' || !storedHash.startsWith('scrypt$')) {
+    return false;
+  }
+  const parts = storedHash.split('$');
+  if (parts.length !== 3) return false;
+  const [, salt, derivedHex] = parts;
+  if (!salt || !derivedHex) return false;
+  try {
+    const derived = crypto.scryptSync(pw, salt, 64);
+    const expected = Buffer.from(derivedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeUser(user) {
+  if (!user || typeof user !== 'object') return null;
+  const { passwordHash, ...safeUser } = user;
+  return safeUser;
+}
+
 module.exports = {
   ipApiHits,
   ipOtpHits,
@@ -194,6 +230,10 @@ module.exports = {
   checkRateLimit,
   isValidIndianPhone,
   isValidAadhaar,
+  isValidPassword,
+  hashPassword,
+  verifyPassword,
+  sanitizeUser,
   cleanText,
   createChallenge,
   verifyHuman,

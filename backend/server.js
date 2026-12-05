@@ -3,12 +3,19 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+// Load project-root .env (no extra package needed). Existing env vars win.
+(function loadDotEnv() {
+  const envPath = path.join(__dirname, '..', '.env');
+  if (!fs.existsSync(envPath)) return;
+  for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (m && !(m[1] in process.env) && m[2] !== '') process.env[m[1]] = m[2];
+  }
+})();
+
 const {
   loadDb,
   saveDb,
-  getEffectiveSmsConfig,
-  isPhoneProviderReady,
-  getPublicSmsStatus,
   applyCustomMandiPrices,
   applyCustomProductPrices,
   createSession,
@@ -22,11 +29,13 @@ const {
 } = require('../database/catalog');
 const {
   ipApiHits,
-  ipOtpHits,
   otpFailures,
   checkRateLimit,
   isValidIndianPhone,
-  isValidAadhaar,
+  isValidPassword,
+  hashPassword,
+  verifyPassword,
+  sanitizeUser,
   cleanText,
   createChallenge,
   verifyHuman,
@@ -39,8 +48,6 @@ const {
   fetchLiveWeather,
   fetchLiveGoogleMandiNews,
   fetchDistrictVillages,
-  sendOtpThroughProvider,
-  verifyTwoFactorAutogenOtp,
   notifyN8nEvent,
   marketState,
   agentGuardState,
@@ -87,45 +94,51 @@ function formatFarmerAddress(user) {
   return user.pincode ? `${parts} - ${user.pincode}` : parts;
 }
 
-function isValidHttpUrl(raw) {
-  try {
-    const parsed = new URL(String(raw || '').trim());
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
+function checkPasswordLock(failKey) {
+  const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
+  return Date.now() < fails.lockedUntil;
 }
 
-function storeOtpEntry(db, kind, target, code, providerRes) {
-  const expiresAt = Date.now() + 10 * 60 * 1000;
-  if (providerRes && providerRes.mode === 'twofactor_autogen' && providerRes.sessionId) {
-    db.otps[`${kind}:${target}`] = {
-      mode: 'twofactor_autogen',
-      sessionId: providerRes.sessionId,
-      expiresAt
+function recordPasswordFailure(failKey) {
+  const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
+  fails.count += 1;
+  if (fails.count >= 5) {
+    fails.lockedUntil = Date.now() + 5 * 60 * 1000;
+    fails.count = 0;
+  }
+  otpFailures.set(failKey, fails);
+}
+
+function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
+  const failKey = `signup:${role}:${phone}`;
+  if (checkPasswordLock(failKey)) {
+    return { status: 429, error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' };
+  }
+  let user = db.users.find(u => u.phone === phone && u.role === role);
+  if (user) {
+    if (user.passwordHash) {
+      if (!verifyPassword(password, user.passwordHash)) {
+        recordPasswordFailure(failKey);
+        return {
+          status: 401,
+          error: 'इस मोबाइल नंबर से खाता पहले से बना है! सही पासवर्ड डालें या "साइन इन" टैब से लॉगिन करें।'
+        };
+      }
+    } else {
+      user.passwordHash = hashPassword(password);
+    }
+  } else {
+    user = {
+      id: `${role}-${crypto.randomBytes(4).toString('hex')}`,
+      role,
+      passwordHash: hashPassword(password),
+      createdAt: new Date().toISOString(),
+      ...(createDefaults || {})
     };
-    return;
+    db.users.push(user);
   }
-  db.otps[`${kind}:${target}`] = {
-    mode: 'code',
-    code,
-    expiresAt
-  };
-}
-
-async function verifyOtpEntry(db, kind, target, enteredOtp) {
-  const otp = String(enteredOtp || '').trim();
-  const entry = db.otps[`${kind}:${target}`];
-  if (!entry || entry.expiresAt < Date.now() || !otp) {
-    return false;
-  }
-  if (entry.mode === 'twofactor_autogen') {
-    if (!entry.sessionId) return false;
-    const smsConfig = getEffectiveSmsConfig(db);
-    const check = await verifyTwoFactorAutogenOtp(entry.sessionId, otp, smsConfig);
-    return Boolean(check && check.ok);
-  }
-  return Boolean(entry.code && entry.code === otp);
+  otpFailures.delete(failKey);
+  return { ok: true, user };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -159,90 +172,44 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, state, district, villages });
     }
 
-    if (urlPath === '/api/auth/send-otp' && req.method === 'POST') {
-      if (!checkRateLimit(ipOtpHits, clientIp, 8, 10 * 60 * 1000)) {
-        return sendJson(res, 429, { error: 'OTP सीमा समाप्त। कृपया 10 मिनट बाद प्रयास करें।' });
-      }
-      const body = await readBody(req);
-      if (body.website_hp && String(body.website_hp).trim() !== '') {
-        return sendJson(res, 403, { error: 'बॉट अनुरोध अस्वीकृत।' });
-      }
-      const target = String(body.target || '').replace(/[\s-]/g, '').trim();
-      const kind = body.kind === 'aadhaar' ? 'aadhaar' : 'phone';
-      if (kind === 'phone' && !isValidIndianPhone(target)) {
-        return sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' });
-      }
-      if (kind === 'aadhaar' && !isValidAadhaar(target)) {
-        return sendJson(res, 400, { error: 'गलत आधार नंबर! कृपया सही 12 अंकों का आधार नंबर डालें (नकली या गलत नंबर पर OTP नहीं भेजा जाता)।' });
-      }
-      const db = await loadDb();
-      const smsConfig = getEffectiveSmsConfig(db);
-      const code = String(Math.floor(100000 + Math.random() * 900000));
-      const providerRes = await sendOtpThroughProvider(kind, target, code, smsConfig).catch(err => ({
-        liveSent: false,
-        error: err && err.message ? err.message : 'OTP सेवा उपलब्ध नहीं है'
-      }));
-      if (providerRes.error) {
-        return sendJson(res, 502, { error: providerRes.error });
-      }
-      storeOtpEntry(db, kind, target, code, providerRes);
-      await saveDb(db);
-      if (providerRes.liveSent) {
-        return sendJson(res, 200, {
-          ok: true,
-          mode: 'live',
-          provider: providerRes.provider || 'sms',
-          message: kind === 'aadhaar'
-            ? '6 अंकों का OTP आपके आधार-लिंक्ड मोबाइल नंबर पर भेज दिया गया है।'
-            : '6 अंकों का OTP आपके मोबाइल नंबर पर SMS द्वारा भेज दिया गया है।'
-        });
-      }
-      return sendJson(res, 200, {
-        ok: true,
-        mode: 'demo',
-        message: kind === 'aadhaar'
-          ? 'असली UIDAI आधार OTP API अभी जुड़ी नहीं है — नीचे दिए टेस्ट OTP का उपयोग करें'
-          : 'लाइव SMS गेटवे अभी सेटअप नहीं है — नीचे दिया गया टेस्ट OTP डालें',
-        demoOtp: code
-      });
-    }
-
     if (urlPath === '/api/auth/signin' && req.method === 'POST') {
       const body = await readBody(req);
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
       const phone = String(body.phone || '').replace(/[\s-]/g, '').trim();
-      const otp = String(body.otp || '').trim();
+      const password = String(body.password || '').trim();
       const role = ['kissan', 'vayapari', 'delivery'].includes(body.role) ? body.role : 'kissan';
       if (!isValidIndianPhone(phone)) {
         return sendJson(res, 400, { error: 'कृपया 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय मोबाइल नंबर डालें।' });
       }
-      const failKey = `signin:${phone}`;
-      const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
-      if (Date.now() < fails.lockedUntil) {
-        return sendJson(res, 429, { error: 'बार-बार गलत OTP डालने के कारण 5 मिनट के लिए लॉक किया गया है।' });
+      if (!isValidPassword(password)) {
+        return sendJson(res, 400, { error: 'कृपया कम से कम 6 अक्षर या अंक का पासवर्ड डालें।' });
+      }
+      const failKey = `signin:${role}:${phone}`;
+      if (checkPasswordLock(failKey)) {
+        return sendJson(res, 429, { error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' });
       }
       const db = await loadDb();
-      if (!(await verifyOtpEntry(db, 'phone', phone, otp))) {
-        fails.count += 1;
-        if (fails.count >= 5) {
-          fails.lockedUntil = Date.now() + 5 * 60 * 1000;
-          fails.count = 0;
-        }
-        otpFailures.set(failKey, fails);
-        return sendJson(res, 401, { error: 'गलत या एक्सपायर OTP। कृपया दोबारा जांचें।' });
-      }
-      otpFailures.delete(failKey);
-
       const user = db.users.find(u => u.phone === phone && u.role === role);
       if (!user) {
-        return sendJson(res, 404, { error: 'इस मोबाइल नंबर से खाता नहीं मिला। कृपया पहले Sign Up (नया खाता बनाएं) करें।' });
+        const otherAccount = db.users.find(u => u.phone === phone && u.role !== 'admin');
+        if (otherAccount) {
+          return sendJson(res, 404, { error: 'यह नंबर अलग खाते (किसान/व्यापारी/डिलीवरी) में पंजीकृत है — ऊपर सही टैब चुनें।' });
+        }
+        return sendJson(res, 404, { error: 'इस मोबाइल नंबर से खाता नहीं मिला। कृपया पहले "नया खाता (Sign Up)" में पासवर्ड बनाकर रजिस्टर करें।' });
       }
-      delete db.otps[`phone:${phone}`];
+      if (!user.passwordHash) {
+        return sendJson(res, 400, { error: 'इस पुराने खाते पर अभी पासवर्ड सेट नहीं है। कृपया "नया खाता (Sign Up)" टैब से 6 अक्षर का पासवर्ड सेट करें।' });
+      }
+      if (!verifyPassword(password, user.passwordHash)) {
+        recordPasswordFailure(failKey);
+        return sendJson(res, 401, { error: 'गलत पासवर्ड! कृपया सही पासवर्ड डालें।' });
+      }
+      otpFailures.delete(failKey);
       const token = createSession(db, user);
       await saveDb(db);
-      return sendJson(res, 200, { ok: true, token, user });
+      return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) });
     }
 
     if (urlPath === '/api/auth/kissan-login' && req.method === 'POST') {
@@ -250,42 +217,33 @@ const server = http.createServer(async (req, res) => {
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const { name, phone: rawPhone, otp, village, tehsil, district, state, pincode } = body;
+      const { name, phone: rawPhone, password: rawPassword, village, tehsil, district, state, pincode } = body;
       const phone = String(rawPhone || '').replace(/[\s-]/g, '').trim();
-      if (!name || !isValidIndianPhone(phone) || !village || !district || !state) {
-        return sendJson(res, 400, { error: 'कृपया नाम, सही 10 अंकों का भारतीय मोबाइल नंबर, राज्य, जिला और गाँव भरें।' });
+      const password = String(rawPassword || '').trim();
+      if (!isValidIndianPhone(phone)) {
+        return sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' });
       }
-      const failKey = `k:${phone}`;
-      const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
-      if (Date.now() < fails.lockedUntil) {
-        return sendJson(res, 429, { error: 'बार-बार गलत OTP डालने के कारण 5 मिनट के लिए लॉक किया गया है।' });
+      if (!isValidPassword(password)) {
+        return sendJson(res, 400, { error: 'पासवर्ड कम से कम 6 अक्षर या अंक का होना चाहिए।' });
+      }
+      if (!name || !village || !district || !state) {
+        return sendJson(res, 400, { error: 'कृपया नाम, राज्य, जिला और गाँव भरें।' });
       }
       const db = await loadDb();
-      if (!(await verifyOtpEntry(db, 'phone', phone, otp))) {
-        fails.count += 1;
-        if (fails.count >= 5) {
-          fails.lockedUntil = Date.now() + 5 * 60 * 1000;
-          fails.count = 0;
-        }
-        otpFailures.set(failKey, fails);
-        return sendJson(res, 401, { error: 'गलत या एक्सपायर OTP। कृपया दोबारा जांचें।' });
-      }
-      otpFailures.delete(failKey);
       const existingRoleConflict = db.users.find(u => u.phone === phone && u.role === 'vayapari');
       if (existingRoleConflict) {
         return sendJson(res, 403, { error: 'यह नंबर व्यापारी के रूप में पंजीकृत है। किसान लॉगिन में केवल किसान ही लॉगिन कर सकते हैं।' });
       }
-      delete db.otps[`phone:${phone}`];
-      let user = db.users.find(u => u.phone === phone && u.role === 'kissan');
-      if (!user) {
-        user = {
-          id: 'kissan-' + crypto.randomBytes(4).toString('hex'),
-          role: 'kissan',
-          aiSubscribed: false,
-          createdAt: new Date().toISOString()
-        };
-        db.users.push(user);
+      const resUser = resolveSignUpUser(db, {
+        role: 'kissan',
+        phone,
+        password,
+        createDefaults: { aiSubscribed: false }
+      });
+      if (!resUser.ok) {
+        return sendJson(res, resUser.status, { error: resUser.error });
       }
+      const user = resUser.user;
       user.name = cleanText(name, 80);
       user.phone = String(phone).trim();
       user.village = cleanText(village, 60);
@@ -300,7 +258,7 @@ const server = http.createServer(async (req, res) => {
 
       const token = createSession(db, user);
       await saveDb(db);
-      return sendJson(res, 200, { ok: true, token, user });
+      return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) });
     }
 
     if (urlPath === '/api/auth/admin-login' && req.method === 'POST') {
@@ -329,7 +287,7 @@ const server = http.createServer(async (req, res) => {
       }
       const token = createSession(db, admin);
       await saveDb(db);
-      return sendJson(res, 200, { ok: true, token, user: admin });
+      return sendJson(res, 200, { ok: true, token, user: sanitizeUser(admin) });
     }
 
     if (urlPath === '/api/admin/change-pin' && req.method === 'POST') {
@@ -348,177 +306,34 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    if (urlPath === '/api/admin/sms-config' && req.method === 'GET') {
-      const db = await loadDb();
-      const user = getSessionUser(req, db);
-      if (!user || user.role !== 'admin') {
-        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही SMS सेटिंग देख सकते हैं।' });
-      }
-      return sendJson(res, 200, { ok: true, smsStatus: getPublicSmsStatus(db) });
-    }
-
-    if (urlPath === '/api/admin/sms-config' && req.method === 'POST') {
-      const db = await loadDb();
-      const user = getSessionUser(req, db);
-      if (!user || user.role !== 'admin') {
-        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही SMS सेटअप बदल सकते हैं।' });
-      }
-      const body = await readBody(req);
-      const validProviders = new Set(['none', 'fast2sms_quick', 'fast2sms_otp', 'twofactor', 'twilio', 'webhook']);
-      const provider = String(body.provider || 'none').trim();
-      if (!validProviders.has(provider)) {
-        return sendJson(res, 400, { error: 'अमान्य SMS प्रदाता चुना गया है।' });
-      }
-
-      const next = { ...(db.smsConfig || {}) };
-      next.provider = provider;
-      next.fast2smsRoute = provider === 'fast2sms_otp' ? 'otp' : 'q';
-
-      if (typeof body.fast2smsApiKey === 'string' && body.fast2smsApiKey.trim()) {
-        next.fast2smsApiKey = body.fast2smsApiKey.trim();
-      } else if (body.clearFast2smsKey === true) {
-        next.fast2smsApiKey = '';
-      }
-
-      if (typeof body.twofactorApiKey === 'string' && body.twofactorApiKey.trim()) {
-        next.twofactorApiKey = body.twofactorApiKey.trim();
-      } else if (body.clearTwofactorKey === true) {
-        next.twofactorApiKey = '';
-      }
-      if ('twofactorTemplate' in body) {
-        next.twofactorTemplate = cleanText(String(body.twofactorTemplate || ''), 60);
-      }
-
-      if (typeof body.twilioSid === 'string' && body.twilioSid.trim()) {
-        next.twilioSid = body.twilioSid.trim();
-      }
-      if (typeof body.twilioToken === 'string' && body.twilioToken.trim()) {
-        next.twilioToken = body.twilioToken.trim();
-      }
-      if ('twilioFrom' in body) {
-        next.twilioFrom = cleanText(String(body.twilioFrom || ''), 30);
-      }
-      if (body.clearTwilio === true) {
-        next.twilioSid = '';
-        next.twilioToken = '';
-        next.twilioFrom = '';
-      }
-
-      if (typeof body.smsWebhookUrl === 'string' && body.smsWebhookUrl.trim()) {
-        const val = body.smsWebhookUrl.trim();
-        if (!isValidHttpUrl(val)) return sendJson(res, 400, { error: 'अमान्य SMS Webhook URL (https:// से शुरू होना चाहिए)।' });
-        next.smsWebhookUrl = val;
-      } else if (body.clearSmsWebhook === true) {
-        next.smsWebhookUrl = '';
-      }
-
-      if (typeof body.aadhaarWebhookUrl === 'string' && body.aadhaarWebhookUrl.trim()) {
-        const val = body.aadhaarWebhookUrl.trim();
-        if (!isValidHttpUrl(val)) return sendJson(res, 400, { error: 'अमान्य आधार KYC Webhook URL (https:// से शुरू होना चाहिए)।' });
-        next.aadhaarWebhookUrl = val;
-      } else if (body.clearAadhaarWebhook === true) {
-        next.aadhaarWebhookUrl = '';
-      }
-
-      const effective = getEffectiveSmsConfig({ smsConfig: next });
-      if ((provider === 'fast2sms_quick' || provider === 'fast2sms_otp') && !effective.fast2smsApiKey) {
-        return sendJson(res, 400, { error: 'कृपया Fast2SMS की API Key डालें।' });
-      }
-      if (provider === 'twofactor' && !effective.twofactorApiKey) {
-        return sendJson(res, 400, { error: 'कृपया 2Factor.in की API Key डालें।' });
-      }
-      if (provider === 'twilio' && !(effective.twilioSid && effective.twilioToken && effective.twilioFrom)) {
-        return sendJson(res, 400, { error: 'कृपया Twilio Account SID, Auth Token और From Number तीनों भरें।' });
-      }
-      if (provider === 'webhook' && !effective.smsWebhookUrl) {
-        return sendJson(res, 400, { error: 'कृपया Custom SMS Webhook URL डालें।' });
-      }
-
-      db.smsConfig = next;
-      await saveDb(db);
-      return sendJson(res, 200, { ok: true, smsStatus: getPublicSmsStatus(db) });
-    }
-
-    if (urlPath === '/api/admin/sms-test' && req.method === 'POST') {
-      const db = await loadDb();
-      const user = getSessionUser(req, db);
-      if (!user || user.role !== 'admin') {
-        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही टेस्ट SMS भेज सकते हैं।' });
-      }
-      if (!checkRateLimit(ipOtpHits, `admin-sms-test:${clientIp}`, 10, 10 * 60 * 1000)) {
-        return sendJson(res, 429, { error: 'टेस्ट SMS सीमा समाप्त। कृपया कुछ मिनट बाद प्रयास करें।' });
-      }
-      const body = await readBody(req);
-      const kind = body.kind === 'aadhaar' ? 'aadhaar' : 'phone';
-      const target = String(body.target || body.phone || '').replace(/[\s-]/g, '').trim();
-      if (kind === 'phone' && !isValidIndianPhone(target)) {
-        return sendJson(res, 400, { error: 'कृपया परीक्षण के लिए 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' });
-      }
-      if (kind === 'aadhaar' && !isValidAadhaar(target)) {
-        return sendJson(res, 400, { error: 'कृपया परीक्षण के लिए सही 12 अंकों का आधार नंबर डालें।' });
-      }
-      const smsConfig = getEffectiveSmsConfig(db);
-      if (kind === 'phone' && !isPhoneProviderReady(smsConfig)) {
-        return sendJson(res, 400, { error: 'पहले लाइव SMS गेटवे (Fast2SMS / 2Factor / Twilio / Webhook) चुनें और API Key सेव करें।' });
-      }
-      if (kind === 'aadhaar' && !smsConfig.aadhaarWebhookUrl) {
-        return sendJson(res, 400, { error: 'पहले आधार KYC OTP Webhook URL सेव करें।' });
-      }
-      const code = String(Math.floor(100000 + Math.random() * 900000));
-      const providerRes = await sendOtpThroughProvider(kind, target, code, smsConfig).catch(err => ({
-        liveSent: false,
-        error: err && err.message ? err.message : 'SMS गेटवे त्रुटि'
-      }));
-      if (providerRes.error) {
-        return sendJson(res, 502, { error: providerRes.error });
-      }
-      if (!providerRes.liveSent) {
-        return sendJson(res, 502, { error: 'SMS गेटवे से संदेश भेजा नहीं जा सका।' });
-      }
-      storeOtpEntry(db, kind, target, code, providerRes);
-      await saveDb(db);
-      return sendJson(res, 200, {
-        ok: true,
-        provider: providerRes.provider || smsConfig.provider,
-        message: '✅ असली टेस्ट OTP सफलतापूर्वक भेज दिया गया है! अपना मोबाइल जांचें।'
-      });
-    }
-
     if (urlPath === '/api/auth/vayapari-login' && req.method === 'POST') {
       const body = await readBody(req);
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const { name, phone: rawPhone, phoneOtp, address, aadhaar: rawAadhaar, aadhaarOtp, village } = body;
+      const { name, phone: rawPhone, password: rawPassword, address, village } = body;
       const phone = String(rawPhone || '').replace(/[\s-]/g, '').trim();
-      const aadhaar = String(rawAadhaar || '').replace(/[\s-]/g, '').trim();
-      if (!name || !isValidIndianPhone(phone) || !address || !isValidAadhaar(aadhaar)) {
-        return sendJson(res, 400, { error: 'कृपया नाम, सही 10 अंकों का भारतीय फोन, पूरा पता और सही 12 अंकों का आधार नंबर भरें।' });
+      const password = String(rawPassword || '').trim();
+      if (!isValidIndianPhone(phone)) {
+        return sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' });
+      }
+      if (!isValidPassword(password)) {
+        return sendJson(res, 400, { error: 'पासवर्ड कम से कम 6 अक्षर या अंक का होना चाहिए।' });
+      }
+      if (!name || !address) {
+        return sendJson(res, 400, { error: 'कृपया नाम और पूरा पता भरें।' });
       }
       const db = await loadDb();
-      if (!(await verifyOtpEntry(db, 'phone', phone, phoneOtp))) {
-        return sendJson(res, 401, { error: 'फोन OTP गलत है।' });
+      const resUser = resolveSignUpUser(db, { role: 'vayapari', phone, password });
+      if (!resUser.ok) {
+        return sendJson(res, resUser.status, { error: resUser.error });
       }
-      if (!(await verifyOtpEntry(db, 'aadhaar', aadhaar, aadhaarOtp))) {
-        return sendJson(res, 401, { error: 'आधार OTP गलत है।' });
-      }
-      delete db.otps[`phone:${phone}`];
-      delete db.otps[`aadhaar:${aadhaar}`];
-
-      let user = db.users.find(u => u.phone === phone && u.role === 'vayapari');
-      if (!user) {
-        user = {
-          id: 'vayapari-' + crypto.randomBytes(4).toString('hex'),
-          role: 'vayapari',
-          createdAt: new Date().toISOString()
-        };
-        db.users.push(user);
-      }
+      const user = resUser.user;
       user.name = cleanText(name, 80);
       user.phone = String(phone).trim();
       user.village = cleanText(village || 'मुख्य मंडी', 60);
       user.address = cleanText(address, 200);
-      user.aadhaarMasked = 'XXXX-XXXX-' + String(aadhaar).slice(-4);
+      delete user.aadhaarMasked;
 
       const dirIdx = db.vayapariDirectory.findIndex(v => v.phone === user.phone);
       const dirItem = {
@@ -528,14 +343,14 @@ const server = http.createServer(async (req, res) => {
         village: user.village,
         address: user.address,
         cropsBuying: ['गेहूँ', 'धान', 'सरसों', 'चना', 'सोयाबीन'],
-        rateNote: 'सत्यापित व्यापारी (आधार वेरिफाइड) - घर से फसल खरीद'
+        rateNote: 'सत्यापित व्यापारी - घर से फसल खरीद'
       };
       if (dirIdx >= 0) db.vayapariDirectory[dirIdx] = dirItem;
       else db.vayapariDirectory.unshift(dirItem);
 
       const token = createSession(db, user);
       await saveDb(db);
-      return sendJson(res, 200, { ok: true, token, user });
+      return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) });
     }
 
     if (urlPath === '/api/auth/delivery-login' && req.method === 'POST') {
@@ -543,41 +358,34 @@ const server = http.createServer(async (req, res) => {
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const { name, phone: rawPhone, phoneOtp, vehicleType, vehicleNumber, serviceArea, aadhaar: rawAadhaar, aadhaarOtp } = body;
+      const { name, phone: rawPhone, password: rawPassword, vehicleType, vehicleNumber, serviceArea } = body;
       const phone = String(rawPhone || '').replace(/[\s-]/g, '').trim();
-      const aadhaar = String(rawAadhaar || '').replace(/[\s-]/g, '').trim();
-      if (!name || !isValidIndianPhone(phone) || !serviceArea || !isValidAadhaar(aadhaar)) {
-        return sendJson(res, 400, { error: 'कृपया नाम, सही 10 अंकों का भारतीय फोन, डिलीवरी क्षेत्र और सही 12 अंकों का आधार नंबर भरें।' });
+      const password = String(rawPassword || '').trim();
+      if (!isValidIndianPhone(phone)) {
+        return sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' });
+      }
+      if (!isValidPassword(password)) {
+        return sendJson(res, 400, { error: 'पासवर्ड कम से कम 6 अक्षर या अंक का होना चाहिए।' });
+      }
+      if (!name || !serviceArea) {
+        return sendJson(res, 400, { error: 'कृपया नाम और डिलीवरी क्षेत्र भरें।' });
       }
       const db = await loadDb();
-      if (!(await verifyOtpEntry(db, 'phone', phone, phoneOtp))) {
-        return sendJson(res, 401, { error: 'फोन OTP गलत है।' });
+      const resUser = resolveSignUpUser(db, { role: 'delivery', phone, password });
+      if (!resUser.ok) {
+        return sendJson(res, resUser.status, { error: resUser.error });
       }
-      if (!(await verifyOtpEntry(db, 'aadhaar', aadhaar, aadhaarOtp))) {
-        return sendJson(res, 401, { error: 'आधार OTP गलत है।' });
-      }
-      delete db.otps[`phone:${phone}`];
-      delete db.otps[`aadhaar:${aadhaar}`];
-
-      let user = db.users.find(u => u.phone === phone && u.role === 'delivery');
-      if (!user) {
-        user = {
-          id: 'delivery-' + crypto.randomBytes(4).toString('hex'),
-          role: 'delivery',
-          createdAt: new Date().toISOString()
-        };
-        db.users.push(user);
-      }
+      const user = resUser.user;
       user.name = cleanText(name, 80);
       user.phone = String(phone).trim();
       user.vehicleType = cleanText(vehicleType || 'लोडिंग ऑटो / पिकअप', 50);
       user.vehicleNumber = cleanText(vehicleNumber || 'उपलब्ध', 30);
       user.serviceArea = cleanText(serviceArea, 100);
-      user.aadhaarMasked = 'XXXX-XXXX-' + String(aadhaar).slice(-4);
+      delete user.aadhaarMasked;
 
       const token = createSession(db, user);
       await saveDb(db);
-      return sendJson(res, 200, { ok: true, token, user });
+      return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) });
     }
 
     if (urlPath === '/api/delivery/update-status' && req.method === 'POST') {
@@ -600,7 +408,7 @@ const server = http.createServer(async (req, res) => {
       const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user) return sendJson(res, 401, { error: 'Not logged in' });
-      return sendJson(res, 200, { ok: true, user });
+      return sendJson(res, 200, { ok: true, user: sanitizeUser(user) });
     }
 
     if (urlPath === '/api/data/overview' && req.method === 'GET') {
@@ -613,7 +421,8 @@ const server = http.createServer(async (req, res) => {
       for (const b of [...db.vayapariDirectory, ...VAYAPARI_BUYERS]) {
         if (!seenPhones.has(b.phone)) {
           seenPhones.add(b.phone);
-          allBuyers.push(b);
+          const note = String(b.rateNote || '').replace(/\s*\(आधार वेरिफाइड\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+          allBuyers.push({ ...b, rateNote: note });
         }
       }
       return sendJson(res, 200, {
@@ -625,7 +434,6 @@ const server = http.createServer(async (req, res) => {
         pendingAgentPrices: user && user.role === 'admin' ? db.pendingAgentPrices : undefined,
         agentAutoApply: user && user.role === 'admin' ? !!db.agentAutoApply : undefined,
         agentAuditLog: user && user.role === 'admin' ? (db.agentAuditLog || []).slice(0, 20) : undefined,
-        smsConfigStatus: user && user.role === 'admin' ? getPublicSmsStatus(db) : undefined,
         agentGuard: agentGuardState,
         marketTick: marketState.tickId,
         marketUpdatedAt: marketState.lastUpdated,
