@@ -211,10 +211,8 @@
           phone: $('k-phone').value.trim(),
           otp: $('k-otp').value.trim(),
           village: $('k-village').value.trim(),
-          tehsil: $('k-tehsil').value.trim(),
           district: $('k-district').value.trim(),
           state: $('k-state').value.trim(),
-          pincode: $('k-pincode').value.trim(),
           website_hp: $('k-hp').value,
           humanAnswer: $('k-human-ans').value,
           humanToken: state.humanToken
@@ -584,6 +582,17 @@
     }
   });
 
+  function formatUserAddress(u, boldVillage = false) {
+    const T = k => window.t(k, state.lang);
+    const parts = [
+      u.village ? `${T('villageLbl')}: ${boldVillage ? `<strong>${u.village}</strong>` : u.village}` : '',
+      u.tehsil ? `${T('tehsilLbl')}: ${u.tehsil}` : '',
+      u.district ? `${T('districtLbl')}: ${u.district}` : '',
+      u.state || ''
+    ].filter(Boolean).join(', ');
+    return u.pincode ? `${parts} (${u.pincode})` : parts;
+  }
+
   function renderHomeFeed(root) {
     const u = state.user;
     const w = state.overview.weather;
@@ -597,7 +606,7 @@
             <span class="badge">${u.aiSubscribed ? '✅ ' + T('aiActiveBadge') : '🌾 ' + T('farmerAccount')}</span>
             <h2 style="color:var(--forest);font-size:24px;margin-top:8px;">🙏 ${T('namaste')}, ${u.name} ${T('ji')}</h2>
             <p style="color:var(--muted);font-size:14px;margin-top:4px;">
-              📍 ${T('villageLbl')}: <strong>${u.village}</strong>, ${T('tehsilLbl')}: ${u.tehsil}, ${T('districtLbl')}: ${u.district}, ${u.state} (${u.pincode})
+              📍 ${formatUserAddress(u, true)}
             </p>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
@@ -986,7 +995,7 @@
           </div>
           <div>
             <label>${T('tehsilLbl')}</label>
-            <input id="acc-tehsil" type="text" value="${u.tehsil || ''}" required />
+            <input id="acc-tehsil" type="text" value="${u.tehsil || ''}" />
           </div>
           <div>
             <label>${T('districtLbl')}</label>
@@ -998,7 +1007,7 @@
           </div>
           <div class="form-full">
             <label>${T('pincode')}</label>
-            <input id="acc-pincode" type="tel" maxlength="6" value="${u.pincode || ''}" required />
+            <input id="acc-pincode" type="tel" maxlength="6" value="${u.pincode || ''}" />
           </div>
           <div class="form-full" style="display:flex;gap:10px;flex-wrap:wrap;">
             <button type="submit" class="btn btn-primary" style="flex:1;">💾 ${T('saveProfileBtn')}</button>
@@ -1349,7 +1358,7 @@
     root.innerHTML = `
       <div class="card">
         ${backHeader(`🛒 ${T('storeTitle')} (${products.length}+)`)}
-        <div class="notice-badge">🚚 ${T('deliveryAddr')}: ${u.village}, ${T('tehsilLbl')} ${u.tehsil}, ${T('districtLbl')} ${u.district}, ${u.state} (${u.pincode})</div>
+        <div class="notice-badge">🚚 ${T('deliveryAddr')}: ${formatUserAddress(u)}</div>
         <div class="form-grid" style="margin-bottom:14px;">
           <input id="store-search" type="text" placeholder="🔍 ${T('storeSearchPh')}" />
           <select id="store-cat">

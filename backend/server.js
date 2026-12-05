@@ -58,6 +58,16 @@ const MIME_TYPES = {
 
 startBackgroundWatchers();
 
+function formatFarmerAddress(user) {
+  const parts = [
+    user.village,
+    user.tehsil ? `तहसील ${user.tehsil}` : '',
+    user.district ? `जिला ${user.district}` : '',
+    user.state
+  ].filter(Boolean).join(', ');
+  return user.pincode ? `${parts} - ${user.pincode}` : parts;
+}
+
 const server = http.createServer(async (req, res) => {
   const urlPath = req.url.split('?')[0];
   const forwardedFor = req.headers['x-forwarded-for'];
@@ -149,8 +159,8 @@ const server = http.createServer(async (req, res) => {
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
       const { name, phone, otp, village, tehsil, district, state, pincode } = body;
-      if (!name || !/^\d{10}$/.test(String(phone || '')) || !village || !tehsil || !district || !state || !/^\d{6}$/.test(String(pincode || ''))) {
-        return sendJson(res, 400, { error: 'कृपया नाम, 10 अंकों का फोन नंबर, गाँव, तहसील, जिला, राज्य और 6 अंकों का पिन कोड भरें।' });
+      if (!name || !/^\d{10}$/.test(String(phone || '')) || !village || !district || !state) {
+        return sendJson(res, 400, { error: 'कृपया नाम, 10 अंकों का फोन नंबर, गाँव, जिला और राज्य भरें।' });
       }
       const failKey = `k:${phone}`;
       const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
@@ -187,10 +197,14 @@ const server = http.createServer(async (req, res) => {
       user.name = cleanText(name, 80);
       user.phone = String(phone).trim();
       user.village = cleanText(village, 60);
-      user.tehsil = cleanText(tehsil, 60);
+      user.tehsil = tehsil ? cleanText(tehsil, 60) : (user.tehsil || '');
       user.district = cleanText(district, 60);
       user.state = cleanText(state, 60);
-      user.pincode = String(pincode).trim();
+      if (pincode && /^\d{6}$/.test(String(pincode).trim())) {
+        user.pincode = String(pincode).trim();
+      } else if (!user.pincode) {
+        user.pincode = '';
+      }
 
       const token = createSession(db, user);
       await saveDb(db);
@@ -695,7 +709,7 @@ const server = http.createServer(async (req, res) => {
         vayapariPhone: body.vayapariPhone,
         farmerName: user.name,
         farmerPhone: user.phone,
-        farmerAddress: `${user.village}, तहसील ${user.tehsil}, जिला ${user.district}, ${user.state} - ${user.pincode}`,
+        farmerAddress: formatFarmerAddress(user),
         crop: cleanText(body.crop, 100),
         quantityQuintal: Number(body.quantityQuintal || 1),
         status: 'व्यापारी को अनुरोध भेजा गया',
@@ -726,7 +740,7 @@ const server = http.createServer(async (req, res) => {
         id: 'ORD-' + Math.floor(100000 + Math.random() * 900000),
         farmerName: user.name,
         phone: user.phone,
-        deliveryAddress: `${user.village}, तहसील ${user.tehsil}, जिला ${user.district}, ${user.state} - ${user.pincode}`,
+        deliveryAddress: formatFarmerAddress(user),
         paymentMode: body.paymentMode || 'कैश ऑन डिलीवरी (COD)',
         items: verifiedItems,
         total,
@@ -758,7 +772,7 @@ const server = http.createServer(async (req, res) => {
         subsidyName: sub.name,
         farmerName: user.name,
         phone: user.phone,
-        address: `${user.village}, तहसील ${user.tehsil}, जिला ${user.district}, ${user.state} - ${user.pincode}`,
+        address: formatFarmerAddress(user),
         farmerCategory: isSmall ? 'छोटे/सीमांत/SC/ST/महिला' : 'सामान्य किसान',
         itemCost: cost,
         subsidyPercent: pct,
@@ -780,10 +794,11 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       if (body.name) user.name = cleanText(body.name, 80);
       if (body.village) user.village = cleanText(body.village, 60);
-      if (body.tehsil) user.tehsil = cleanText(body.tehsil, 60);
+      if (body.tehsil !== undefined) user.tehsil = cleanText(body.tehsil, 60);
       if (body.district) user.district = cleanText(body.district, 60);
       if (body.state) user.state = cleanText(body.state, 60);
-      if (body.pincode && /^\d{6}$/.test(String(body.pincode).trim())) {
+      if (body.pincode === '') user.pincode = '';
+      else if (body.pincode && /^\d{6}$/.test(String(body.pincode).trim())) {
         user.pincode = String(body.pincode).trim();
       }
       await saveDb(db);
