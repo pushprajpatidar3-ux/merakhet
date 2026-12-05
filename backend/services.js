@@ -359,6 +359,8 @@ function runOneSecondRateGuard() {
 }
 
 function startBackgroundWatchers() {
+  runOneSecondRateGuard();
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) return;
   setInterval(runOneSecondRateGuard, 1000);
   setInterval(() => { marketState.tickId += 1; }, 10000);
 }

@@ -1,8 +1,13 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { signSessionToken, verifySessionToken } = require('../backend/security');
 
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const DB_DIR = __dirname;
-const DB_PATH = path.join(DB_DIR, 'db.json');
+const BUNDLED_DB_PATH = path.join(DB_DIR, 'db.json');
+const DB_PATH = IS_SERVERLESS ? path.join(os.tmpdir(), 'merakhet-db.json') : BUNDLED_DB_PATH;
+let memoryDb = null;
 
 const DEFAULT_DB = {
   users: [],
@@ -82,29 +87,51 @@ const DEFAULT_DB = {
   adminPin: process.env.ADMIN_PIN || '2026'
 };
 
+function normalizeDbShape(parsed) {
+  if (!parsed.customPrices) parsed.customPrices = { mandi: {}, products: {} };
+  if (!parsed.customPrices.mandi) parsed.customPrices.mandi = {};
+  if (!parsed.customPrices.products) parsed.customPrices.products = {};
+  if (!parsed.pendingAgentPrices) parsed.pendingAgentPrices = { mandi: [], products: [], generatedAt: null };
+  if (typeof parsed.agentAutoApply !== 'boolean') parsed.agentAutoApply = false;
+  if (!Array.isArray(parsed.agentAuditLog)) parsed.agentAuditLog = [];
+  if (!parsed.adminPin) parsed.adminPin = process.env.ADMIN_PIN || '2026';
+  return parsed;
+}
+
 function loadDb() {
   try {
     if (!fs.existsSync(DB_PATH)) {
-      fs.writeFileSync(DB_PATH, JSON.stringify(DEFAULT_DB, null, 2), 'utf8');
-      return JSON.parse(JSON.stringify(DEFAULT_DB));
+      let initialData = JSON.parse(JSON.stringify(DEFAULT_DB));
+      if (IS_SERVERLESS && fs.existsSync(BUNDLED_DB_PATH)) {
+        try {
+          initialData = JSON.parse(fs.readFileSync(BUNDLED_DB_PATH, 'utf8'));
+        } catch {}
+      }
+      const normalized = normalizeDbShape(initialData);
+      memoryDb = normalized;
+      try {
+        fs.writeFileSync(DB_PATH, JSON.stringify(normalized, null, 2), 'utf8');
+      } catch {}
+      return normalized;
     }
     const raw = fs.readFileSync(DB_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (!parsed.customPrices) parsed.customPrices = { mandi: {}, products: {} };
-    if (!parsed.customPrices.mandi) parsed.customPrices.mandi = {};
-    if (!parsed.customPrices.products) parsed.customPrices.products = {};
-    if (!parsed.pendingAgentPrices) parsed.pendingAgentPrices = { mandi: [], products: [], generatedAt: null };
-    if (typeof parsed.agentAutoApply !== 'boolean') parsed.agentAutoApply = false;
-    if (!Array.isArray(parsed.agentAuditLog)) parsed.agentAuditLog = [];
-    if (!parsed.adminPin) parsed.adminPin = process.env.ADMIN_PIN || '2026';
+    const parsed = normalizeDbShape(JSON.parse(raw));
+    memoryDb = parsed;
     return parsed;
   } catch {
-    return JSON.parse(JSON.stringify(DEFAULT_DB));
+    if (memoryDb) return memoryDb;
+    memoryDb = JSON.parse(JSON.stringify(DEFAULT_DB));
+    return memoryDb;
   }
 }
 
 function saveDb(db) {
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+  memoryDb = db;
+  try {
+    fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+  } catch (err) {
+    if (!IS_SERVERLESS) throw err;
+  }
 }
 
 function applyCustomMandiPrices(items, db) {
@@ -131,11 +158,29 @@ function applyCustomProductPrices(products, db) {
   });
 }
 
+function createSession(db, user) {
+  const token = signSessionToken(user);
+  db.sessions[token] = user.id;
+  return token;
+}
+
 function getSessionUser(req, db) {
   const token = req.headers['x-auth-token'];
-  if (!token || !db.sessions[token]) return null;
+  if (!token) return null;
   const userId = db.sessions[token];
-  return db.users.find(u => u.id === userId) || null;
+  if (userId) {
+    const existing = db.users.find(u => u.id === userId);
+    if (existing) return existing;
+  }
+  const tokenUser = verifySessionToken(token);
+  if (!tokenUser || !tokenUser.id) return null;
+  let user = db.users.find(u => u.id === tokenUser.id);
+  if (!user) {
+    user = tokenUser;
+    db.users.push(user);
+  }
+  db.sessions[token] = user.id;
+  return user;
 }
 
 module.exports = {
@@ -145,5 +190,6 @@ module.exports = {
   saveDb,
   applyCustomMandiPrices,
   applyCustomProductPrices,
+  createSession,
   getSessionUser
 };

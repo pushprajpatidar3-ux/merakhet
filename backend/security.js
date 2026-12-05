@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const CHALLENGE_SECRET = crypto.randomBytes(24).toString('hex');
+const CHALLENGE_SECRET = process.env.CHALLENGE_SECRET || process.env.ADMIN_PIN || 'merakhet-stable-secret-2026';
 
 const ipApiHits = new Map();
 const ipOtpHits = new Map();
@@ -100,6 +100,45 @@ function readBody(req) {
   });
 }
 
+function signSessionToken(user) {
+  const safeUser = {
+    id: user.id,
+    role: user.role,
+    name: user.name,
+    phone: user.phone,
+    village: user.village,
+    tehsil: user.tehsil,
+    district: user.district,
+    state: user.state,
+    pincode: user.pincode,
+    address: user.address,
+    vehicleType: user.vehicleType,
+    vehicleNumber: user.vehicleNumber,
+    serviceArea: user.serviceArea,
+    aadhaarMasked: user.aadhaarMasked,
+    aiSubscribed: !!user.aiSubscribed,
+    createdAt: user.createdAt
+  };
+  const payload = Buffer.from(JSON.stringify(safeUser), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', CHALLENGE_SECRET).update(payload).digest('hex');
+  return `mk1.${payload}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (typeof token !== 'string' || !token.startsWith('mk1.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, payload, sig] = parts;
+  const expected = crypto.createHmac('sha256', CHALLENGE_SECRET).update(payload).digest('hex');
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig, 'utf8'), Buffer.from(expected, 'utf8'))) return null;
+  try {
+    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
   ipApiHits,
   ipOtpHits,
@@ -110,5 +149,7 @@ module.exports = {
   verifyHuman,
   applySecurityHeaders,
   sendJson,
-  readBody
+  readBody,
+  signSessionToken,
+  verifySessionToken
 };

@@ -8,6 +8,7 @@ const {
   saveDb,
   applyCustomMandiPrices,
   applyCustomProductPrices,
+  createSession,
   getSessionUser
 } = require('../database/db');
 const {
@@ -59,7 +60,8 @@ startBackgroundWatchers();
 
 const server = http.createServer(async (req, res) => {
   const urlPath = req.url.split('?')[0];
-  const clientIp = req.socket.remoteAddress || 'unknown';
+  const forwardedFor = req.headers['x-forwarded-for'];
+  const clientIp = (typeof forwardedFor === 'string' && forwardedFor.split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
   applySecurityHeaders(res);
 
   try {
@@ -136,8 +138,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 404, { error: 'इस मोबाइल नंबर से खाता नहीं मिला। कृपया पहले Sign Up (नया खाता बनाएं) करें।' });
       }
       delete db.otps[`phone:${phone}`];
-      const token = crypto.randomBytes(16).toString('hex');
-      db.sessions[token] = user.id;
+      const token = createSession(db, user);
       saveDb(db);
       return sendJson(res, 200, { ok: true, token, user });
     }
@@ -191,8 +192,7 @@ const server = http.createServer(async (req, res) => {
       user.state = cleanText(state, 60);
       user.pincode = String(pincode).trim();
 
-      const token = crypto.randomBytes(16).toString('hex');
-      db.sessions[token] = user.id;
+      const token = createSession(db, user);
       saveDb(db);
       return sendJson(res, 200, { ok: true, token, user });
     }
@@ -221,8 +221,7 @@ const server = http.createServer(async (req, res) => {
       } else if (body.name) {
         admin.name = name;
       }
-      const token = crypto.randomBytes(16).toString('hex');
-      db.sessions[token] = admin.id;
+      const token = createSession(db, admin);
       saveDb(db);
       return sendJson(res, 200, { ok: true, token, user: admin });
     }
@@ -292,8 +291,7 @@ const server = http.createServer(async (req, res) => {
       if (dirIdx >= 0) db.vayapariDirectory[dirIdx] = dirItem;
       else db.vayapariDirectory.unshift(dirItem);
 
-      const token = crypto.randomBytes(16).toString('hex');
-      db.sessions[token] = user.id;
+      const token = createSession(db, user);
       saveDb(db);
       return sendJson(res, 200, { ok: true, token, user });
     }
@@ -335,8 +333,7 @@ const server = http.createServer(async (req, res) => {
       user.serviceArea = cleanText(serviceArea, 100);
       user.aadhaarMasked = 'XXXX-XXXX-' + String(aadhaar).slice(-4);
 
-      const token = crypto.randomBytes(16).toString('hex');
-      db.sessions[token] = user.id;
+      const token = createSession(db, user);
       saveDb(db);
       return sendJson(res, 200, { ok: true, token, user });
     }
