@@ -1,6 +1,7 @@
 const { loadDb, saveDb } = require('../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../database/catalog');
 const { cleanText } = require('./security');
+const INDIA_LOCATIONS = require('../frontend/india-locations');
 
 const STATIC_CATALOG = {
   helpline: '1800-180-1551',
@@ -140,7 +141,9 @@ const DISTRICT_EN_MAP = {
 async function fetchLiveWeather(place) {
   const fallback = { ...STATIC_CATALOG.weather, source: 'स्थानीय मौसम संदर्भ' };
   if (!place) return fallback;
-  const queryPlace = DISTRICT_EN_MAP[String(place).trim()] || place;
+  const cleanPlace = String(place).trim();
+  const mapped = INDIA_LOCATIONS.findEnglishNames('', cleanPlace);
+  const queryPlace = DISTRICT_EN_MAP[cleanPlace] || mapped.districtEn || cleanPlace;
   try {
     const geoRes = await fetch(
       `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(queryPlace)}&count=1&language=en&format=json`,
@@ -432,10 +435,131 @@ function buildChatbotReply(rawQuestion, user) {
   );
 }
 
+const villageCache = new Map();
+
+async function fetchDistrictVillages(stateInput, districtInput, db) {
+  const { stateEn, districtEn } = INDIA_LOCATIONS.findEnglishNames(stateInput, districtInput);
+  const seedList = INDIA_LOCATIONS.popularVillages[districtEn] || [];
+  const merged = new Set(seedList);
+
+  if (db) {
+    const dtLower = String(districtInput || '').trim().toLowerCase();
+    for (const u of db.users || []) {
+      if (u.village && u.district && u.district.toLowerCase() === dtLower) {
+        merged.add(u.village);
+      }
+    }
+    for (const l of db.cropListings || []) {
+      if (l.village && l.district && l.district.toLowerCase() === dtLower) {
+        merged.add(l.village);
+      }
+    }
+  }
+
+  const cacheKey = `${stateEn.toLowerCase()}::${districtEn.toLowerCase()}`;
+  const cached = villageCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) {
+    for (const v of cached.items) merged.add(v);
+    return [...merged];
+  }
+
+  if (districtEn) {
+    try {
+      const r = await fetch(`https://api.postalpincode.in/postoffice/${encodeURIComponent(districtEn)}`, {
+        signal: AbortSignal.timeout(3000)
+      });
+      if (r.ok) {
+        const json = await r.json().catch(() => null);
+        const list = Array.isArray(json) && json[0] && Array.isArray(json[0].PostOffice) ? json[0].PostOffice : [];
+        const dtNorm = districtEn.toLowerCase();
+        const stNorm = stateEn.toLowerCase();
+        const remote = [];
+        for (const po of list) {
+          const poDist = String(po.District || '').trim().toLowerCase();
+          const poState = String(po.State || '').trim().toLowerCase();
+          if (poDist !== dtNorm && !poDist.includes(dtNorm)) continue;
+          if (stNorm && poState && poState !== stNorm && !poState.includes(stNorm)) continue;
+          const cleanName = String(po.Name || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
+          if (cleanName) remote.push(cleanName);
+        }
+        const uniqueRemote = [...new Set(remote)].sort((a, b) => a.localeCompare(b, 'en'));
+        villageCache.set(cacheKey, { items: uniqueRemote, at: Date.now() });
+        for (const v of uniqueRemote) merged.add(v);
+      }
+    } catch {}
+  }
+
+  return [...merged];
+}
+
+async function sendOtpThroughProvider(kind, target, code) {
+  if (kind === 'phone') {
+    if (process.env.FAST2SMS_API_KEY) {
+      const r = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+        method: 'POST',
+        headers: {
+          authorization: process.env.FAST2SMS_API_KEY,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          route: 'otp',
+          variables_values: code,
+          numbers: target
+        }),
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!r.ok) return { liveSent: false, error: `SMS सेवा त्रुटि (HTTP ${r.status})` };
+      return { liveSent: true, provider: 'fast2sms' };
+    }
+    if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) {
+      const auth = Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64');
+      const form = new URLSearchParams({
+        To: `+91${target}`,
+        From: process.env.TWILIO_FROM_NUMBER,
+        Body: `MeraKhet OTP: ${code}. Valid for 10 minutes.`
+      });
+      const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+        method: 'POST',
+        headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form.toString(),
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!r.ok) return { liveSent: false, error: `Twilio SMS त्रुटि (HTTP ${r.status})` };
+      return { liveSent: true, provider: 'twilio' };
+    }
+    if (process.env.SMS_WEBHOOK_URL) {
+      const r = await fetch(process.env.SMS_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'phone', phone: target, code, message: `MeraKhet OTP: ${code}` }),
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!r.ok) return { liveSent: false, error: `SMS Webhook त्रुटि (HTTP ${r.status})` };
+      return { liveSent: true, provider: 'webhook' };
+    }
+    return { liveSent: false };
+  }
+
+  if (kind === 'aadhaar' && process.env.AADHAAR_OTP_WEBHOOK_URL) {
+    const r = await fetch(process.env.AADHAAR_OTP_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'aadhaar', aadhaar: target, code }),
+      signal: AbortSignal.timeout(6000)
+    });
+    if (!r.ok) return { liveSent: false, error: `आधार OTP सेवा त्रुटि (HTTP ${r.status})` };
+    return { liveSent: true, provider: 'aadhaar_kyc' };
+  }
+
+  return { liveSent: false };
+}
+
 module.exports = {
   STATIC_CATALOG,
   fetchLiveWeather,
   fetchLiveGoogleMandiNews,
+  fetchDistrictVillages,
+  sendOtpThroughProvider,
   notifyN8nEvent,
   marketState,
   agentGuardState,

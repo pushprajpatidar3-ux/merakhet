@@ -191,6 +191,13 @@ img {
   border: 1px solid var(--line);
   box-shadow: var(--shadow-sm);
   margin-bottom: 18px;
+  min-width: 0;
+}
+
+.topbar > *,
+.form-grid > *,
+.menu-tile > div {
+  min-width: 0;
 }
 
 .auth-wrapper {
@@ -272,6 +279,8 @@ label {
 
 input, select, textarea {
   width: 100%;
+  max-width: 100%;
+  min-height: 48px;
   padding: 12px 14px;
   border: 1.5px solid #d6cfc2;
   border-radius: 11px;
@@ -279,6 +288,10 @@ input, select, textarea {
   background: #fffefb;
   color: var(--ink);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+select {
+  text-overflow: ellipsis;
 }
 
 input:focus, select:focus, textarea:focus {
@@ -458,6 +471,8 @@ input:focus, select:focus, textarea:focus {
   flex-direction: column;
   gap: 8px;
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .price-big {
@@ -876,6 +891,18 @@ body.high-contrast {
   --muted: #1c1917;
 }
 
+@media (min-width: 601px) and (max-width: 1024px) {
+  .container {
+    padding: 16px 18px 80px;
+  }
+  .mandi-filter-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mandi-filter-grid > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 720px) {
   .sticky-back-bar {
     position: static;
@@ -967,10 +994,12 @@ body.high-contrast {
     bottom: 72px;
     width: auto;
     max-width: none;
+    max-height: 74vh;
     max-height: 74dvh;
   }
   .chat-messages {
     min-height: 170px;
+    max-height: 40vh;
     max-height: 40dvh;
   }
 }
@@ -981,5 +1010,9 @@ body.high-contrast {
   }
   .otp-row .btn {
     width: 100%;
+  }
+  .role-tab {
+    font-size: 12.5px;
+    padding: 9px 4px;
   }
 }

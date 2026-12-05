@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>मेरा खेत (MeraKhet) - किसान का डिजिटल साथी</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23124727' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22V8'/%3E%3Cpath d='M12 8C12 4.5 9 2 5 2c0 4 2.5 6 7 6Z'/%3E%3Cpath d='M12 12c0-3.5 3-6 7-6 0 4-2.5 6-7 6Z'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -67,12 +68,12 @@
     <section id="auth-section" class="auth-wrapper">
       <div class="card">
         <!-- SIGN IN / SIGN UP MODE SWITCH -->
-        <div class="role-tabs mode-tabs">
+        <div id="auth-mode-tabs" class="role-tabs mode-tabs">
           <button type="button" id="mode-signup" class="role-tab active">📝 <span data-i18n="signUpTab">नया खाता (Sign Up)</span></button>
           <button type="button" id="mode-signin" class="role-tab">🔐 <span data-i18n="signInTab">साइन इन (Sign In)</span></button>
         </div>
 
-        <div class="role-tabs">
+        <div id="auth-role-tabs" class="role-tabs">
           <button type="button" id="tab-kissan" class="role-tab active">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             <span data-i18n="kissanLoginTab">किसान</span>
@@ -94,13 +95,13 @@
             <div class="form-full">
               <label for="si-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
               <div class="otp-row">
-                <input id="si-phone" type="tel" maxlength="10" placeholder="9876543210" required />
+                <input id="si-phone" type="tel" maxlength="10" placeholder="जैसे: 9826011223" required />
                 <button type="button" id="si-send-otp" class="btn btn-gold" data-i18n="sendOtp">OTP भेजें</button>
               </div>
             </div>
             <div class="form-full">
               <label for="si-otp" data-i18n="enterOtp">OTP डालें</label>
-              <input id="si-otp" type="text" maxlength="6" placeholder="4 अंकों का OTP" required />
+              <input id="si-otp" type="text" maxlength="6" placeholder="6 अंकों का OTP" required />
             </div>
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
               <input id="si-hp" type="text" tabindex="-1" autocomplete="off" />
@@ -130,29 +131,30 @@
             <div class="form-full">
               <label for="k-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
               <div class="otp-row">
-                <input id="k-phone" type="tel" maxlength="10" placeholder="9876543210" required />
+                <input id="k-phone" type="tel" maxlength="10" placeholder="जैसे: 9826011223" required />
                 <button type="button" id="k-send-otp" class="btn btn-gold" data-i18n="sendOtp">OTP भेजें</button>
               </div>
             </div>
 
             <div class="form-full">
               <label for="k-otp" data-i18n="enterOtp">OTP डालें</label>
-              <input id="k-otp" type="text" maxlength="6" placeholder="4 अंकों का OTP" required />
+              <input id="k-otp" type="text" maxlength="6" placeholder="6 अंकों का OTP" required />
             </div>
 
             <div>
-              <label for="k-village" data-i18n="village">आप कौन से गाँव से हैं?</label>
-              <input id="k-village" type="text" placeholder="गाँव का नाम" required />
+              <label for="k-state" data-i18n="state">आपका राज्य कौन सा है?</label>
+              <select id="k-state" required></select>
             </div>
 
             <div>
               <label for="k-district" data-i18n="district">आपका जिला कौन सा है?</label>
-              <input id="k-district" type="text" placeholder="जिला का नाम" required />
+              <select id="k-district" required></select>
             </div>
 
             <div class="form-full">
-              <label for="k-state" data-i18n="state">आपका राज्य कौन सा है?</label>
-              <input id="k-state" type="text" placeholder="जैसे: मध्य प्रदेश" required />
+              <label for="k-village-select" data-i18n="village">आप कौन से गाँव से हैं?</label>
+              <select id="k-village-select" required></select>
+              <input id="k-village" class="hidden" type="text" placeholder="अपने गाँव का नाम लिखें" style="margin-top:8px;" />
             </div>
 
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
@@ -185,14 +187,14 @@
             <div class="form-full">
               <label for="v-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
               <div class="otp-row">
-                <input id="v-phone" type="tel" maxlength="10" placeholder="9826543210" required />
+                <input id="v-phone" type="tel" maxlength="10" placeholder="जैसे: 9826543210" required />
                 <button type="button" id="v-send-phone-otp" class="btn btn-gold" data-i18n="sendOtp">OTP भेजें</button>
               </div>
             </div>
 
             <div class="form-full">
               <label for="v-phone-otp" data-i18n="enterOtp">फोन OTP डालें</label>
-              <input id="v-phone-otp" type="text" maxlength="6" placeholder="फोन पर आया OTP" required />
+              <input id="v-phone-otp" type="text" maxlength="6" placeholder="फोन पर आया 6 अंकों का OTP" required />
             </div>
 
             <div>
@@ -208,7 +210,7 @@
             <div class="form-full">
               <label for="v-aadhaar" data-i18n="aadhaar">आधार नंबर (12 अंक)</label>
               <div class="otp-row">
-                <input id="v-aadhaar" type="tel" maxlength="12" placeholder="123456789012" required />
+                <input id="v-aadhaar" type="tel" maxlength="12" placeholder="12 अंकों का सही आधार नंबर" required />
                 <button type="button" id="v-send-aadhaar-otp" class="btn btn-gold">आधार OTP भेजें</button>
               </div>
             </div>
@@ -248,14 +250,14 @@
             <div class="form-full">
               <label for="d-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
               <div class="otp-row">
-                <input id="d-phone" type="tel" maxlength="10" placeholder="9826099887" required />
+                <input id="d-phone" type="tel" maxlength="10" placeholder="जैसे: 9826099887" required />
                 <button type="button" id="d-send-phone-otp" class="btn btn-gold" data-i18n="sendOtp">OTP भेजें</button>
               </div>
             </div>
 
             <div class="form-full">
               <label for="d-phone-otp" data-i18n="enterOtp">फोन OTP डालें</label>
-              <input id="d-phone-otp" type="text" maxlength="6" placeholder="फोन पर आया OTP" required />
+              <input id="d-phone-otp" type="text" maxlength="6" placeholder="फोन पर आया 6 अंकों का OTP" required />
             </div>
 
             <div>
@@ -280,7 +282,7 @@
             <div class="form-full">
               <label for="d-aadhaar" data-i18n="aadhaar">आधार नंबर (12 अंक)</label>
               <div class="otp-row">
-                <input id="d-aadhaar" type="tel" maxlength="12" placeholder="123456789012" required />
+                <input id="d-aadhaar" type="tel" maxlength="12" placeholder="12 अंकों का सही आधार नंबर" required />
                 <button type="button" id="d-send-aadhaar-otp" class="btn btn-gold" data-i18n="sendAadhaarOtp">आधार OTP भेजें</button>
               </div>
             </div>
@@ -308,7 +310,7 @@
           </div>
         </form>
 
-        <!-- OWNER / ADMIN LOGIN FORM (ONLY WEBSITE OWNER) -->
+        <!-- OWNER / ADMIN LOGIN FORM (HIDDEN FROM NORMAL USERS — ACCESS VIA /#admin ONLY) -->
         <form id="form-admin" class="hidden">
           <div class="notice-badge" style="background:#fef2f2;color:#991b1b;border-left-color:#dc2626;">👑 केवल वेबसाइट मालिक (Admin) लॉगिन — मंडी भाव व स्टोर कीमतें केवल मालिक ही बदल सकते हैं</div>
           <div class="form-grid">
@@ -317,7 +319,7 @@
               <input id="a-name" type="text" value="पुष्पराज पाटीदार (मालिक)" required />
             </div>
             <div class="form-full">
-              <label for="a-pin">गुप्त एडमिन PIN (डिफ़ॉल्ट: 2026)</label>
+              <label for="a-pin">गुप्त एडमिन PIN</label>
               <input id="a-pin" type="password" placeholder="गुप्त PIN डालें" required />
             </div>
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
@@ -330,15 +332,12 @@
                 <button type="button" id="a-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
               </div>
             </div>
-            <div class="form-full">
-              <button type="submit" class="btn btn-danger btn-block">🔐 मालिक पोर्टल खोलें</button>
+            <div class="form-full" style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="submit" class="btn btn-danger" style="flex:1;">🔐 मालिक पोर्टल खोलें</button>
+              <button type="button" id="btn-admin-back" class="btn btn-outline" style="flex:1;">← किसान लॉगिन पर वापस</button>
             </div>
           </div>
         </form>
-
-        <div style="text-align:center;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);">
-          <button type="button" id="btn-show-admin-login" class="btn btn-outline btn-sm">👑 वेबसाइट मालिक (Admin) लॉगिन</button>
-        </div>
       </div>
     </section>
 
@@ -406,6 +405,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
+  <script src="/india-locations.js"></script>
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
 </body>

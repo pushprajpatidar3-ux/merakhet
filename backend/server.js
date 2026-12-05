@@ -22,6 +22,8 @@ const {
   ipOtpHits,
   otpFailures,
   checkRateLimit,
+  isValidIndianPhone,
+  isValidAadhaar,
   cleanText,
   createChallenge,
   verifyHuman,
@@ -33,6 +35,8 @@ const {
   STATIC_CATALOG,
   fetchLiveWeather,
   fetchLiveGoogleMandiNews,
+  fetchDistrictVillages,
+  sendOtpThroughProvider,
   notifyN8nEvent,
   marketState,
   agentGuardState,
@@ -87,6 +91,18 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, createChallenge());
     }
 
+    if (urlPath === '/api/locations/villages' && req.method === 'GET') {
+      const fullUrl = new URL(req.url, `http://localhost:${PORT}`);
+      const state = cleanText(fullUrl.searchParams.get('state') || '', 80);
+      const district = cleanText(fullUrl.searchParams.get('district') || '', 80);
+      if (!district) {
+        return sendJson(res, 200, { ok: true, state, district, villages: [] });
+      }
+      const db = await loadDb({ maxAgeMs: 10000 });
+      const villages = await fetchDistrictVillages(state, district, db);
+      return sendJson(res, 200, { ok: true, state, district, villages });
+    }
+
     if (urlPath === '/api/auth/send-otp' && req.method === 'POST') {
       if (!checkRateLimit(ipOtpHits, clientIp, 8, 10 * 60 * 1000)) {
         return sendJson(res, 429, { error: 'OTP सीमा समाप्त। कृपया 10 मिनट बाद प्रयास करें।' });
@@ -95,21 +111,38 @@ const server = http.createServer(async (req, res) => {
       if (body.website_hp && String(body.website_hp).trim() !== '') {
         return sendJson(res, 403, { error: 'बॉट अनुरोध अस्वीकृत।' });
       }
-      const target = String(body.target || '').trim();
+      const target = String(body.target || '').replace(/[\s-]/g, '').trim();
       const kind = body.kind === 'aadhaar' ? 'aadhaar' : 'phone';
-      if (kind === 'phone' && !/^\d{10}$/.test(target)) {
-        return sendJson(res, 400, { error: 'कृपया 10 अंकों का सही मोबाइल नंबर डालें।' });
+      if (kind === 'phone' && !isValidIndianPhone(target)) {
+        return sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' });
       }
-      if (kind === 'aadhaar' && !/^\d{12}$/.test(target)) {
-        return sendJson(res, 400, { error: 'कृपया 12 अंकों का सही आधार नंबर डालें।' });
+      if (kind === 'aadhaar' && !isValidAadhaar(target)) {
+        return sendJson(res, 400, { error: 'गलत आधार नंबर! कृपया सही 12 अंकों का आधार नंबर डालें (नकली या गलत नंबर पर OTP नहीं भेजा जाता)।' });
       }
       const db = await loadDb();
-      const code = String(Math.floor(1000 + Math.random() * 9000));
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const providerRes = await sendOtpThroughProvider(kind, target, code).catch(err => ({
+        liveSent: false,
+        error: err && err.message ? err.message : 'OTP सेवा उपलब्ध नहीं है'
+      }));
+      if (providerRes.error) {
+        return sendJson(res, 502, { error: providerRes.error });
+      }
       db.otps[`${kind}:${target}`] = { code, expiresAt: Date.now() + 10 * 60 * 1000 };
       await saveDb(db);
+      if (providerRes.liveSent) {
+        return sendJson(res, 200, {
+          ok: true,
+          mode: 'live',
+          message: `OTP सीधे आपके ${kind === 'aadhaar' ? 'आधार लिंक मोबाइल नंबर' : 'मोबाइल नंबर'} पर भेज दिया गया है।`
+        });
+      }
       return sendJson(res, 200, {
         ok: true,
-        message: `OTP भेज दिया गया है (${kind === 'aadhaar' ? 'आधार लिंक मोबाइल' : 'मोबाइल'} पर)`,
+        mode: 'demo',
+        message: kind === 'aadhaar'
+          ? 'डेमो मोड: असली आधार OTP के लिए UIDAI-अधिकृत KYC API (AADHAAR_OTP_WEBHOOK_URL) जोड़ें'
+          : 'डेमो मोड: मोबाइल पर असली SMS के लिए SMS API (FAST2SMS_API_KEY / TWILIO) जोड़ें',
         demoOtp: code
       });
     }
@@ -119,11 +152,11 @@ const server = http.createServer(async (req, res) => {
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const phone = String(body.phone || '').trim();
+      const phone = String(body.phone || '').replace(/[\s-]/g, '').trim();
       const otp = String(body.otp || '').trim();
       const role = ['kissan', 'vayapari', 'delivery'].includes(body.role) ? body.role : 'kissan';
-      if (!/^\d{10}$/.test(phone)) {
-        return sendJson(res, 400, { error: 'कृपया 10 अंकों का सही मोबाइल नंबर डालें।' });
+      if (!isValidIndianPhone(phone)) {
+        return sendJson(res, 400, { error: 'कृपया 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय मोबाइल नंबर डालें।' });
       }
       const failKey = `signin:${phone}`;
       const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
@@ -158,9 +191,10 @@ const server = http.createServer(async (req, res) => {
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const { name, phone, otp, village, tehsil, district, state, pincode } = body;
-      if (!name || !/^\d{10}$/.test(String(phone || '')) || !village || !district || !state) {
-        return sendJson(res, 400, { error: 'कृपया नाम, 10 अंकों का फोन नंबर, गाँव, जिला और राज्य भरें।' });
+      const { name, phone: rawPhone, otp, village, tehsil, district, state, pincode } = body;
+      const phone = String(rawPhone || '').replace(/[\s-]/g, '').trim();
+      if (!name || !isValidIndianPhone(phone) || !village || !district || !state) {
+        return sendJson(res, 400, { error: 'कृपया नाम, सही 10 अंकों का भारतीय मोबाइल नंबर, राज्य, जिला और गाँव भरें।' });
       }
       const failKey = `k:${phone}`;
       const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
@@ -261,9 +295,11 @@ const server = http.createServer(async (req, res) => {
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const { name, phone, phoneOtp, address, aadhaar, aadhaarOtp, village } = body;
-      if (!name || !/^\d{10}$/.test(String(phone || '')) || !address || !/^\d{12}$/.test(String(aadhaar || ''))) {
-        return sendJson(res, 400, { error: 'कृपया नाम, फोन, पूरा पता और 12 अंकों का आधार नंबर भरें।' });
+      const { name, phone: rawPhone, phoneOtp, address, aadhaar: rawAadhaar, aadhaarOtp, village } = body;
+      const phone = String(rawPhone || '').replace(/[\s-]/g, '').trim();
+      const aadhaar = String(rawAadhaar || '').replace(/[\s-]/g, '').trim();
+      if (!name || !isValidIndianPhone(phone) || !address || !isValidAadhaar(aadhaar)) {
+        return sendJson(res, 400, { error: 'कृपया नाम, सही 10 अंकों का भारतीय फोन, पूरा पता और सही 12 अंकों का आधार नंबर भरें।' });
       }
       const db = await loadDb();
       const pOtp = db.otps[`phone:${phone}`];
@@ -315,9 +351,11 @@ const server = http.createServer(async (req, res) => {
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const { name, phone, phoneOtp, vehicleType, vehicleNumber, serviceArea, aadhaar, aadhaarOtp } = body;
-      if (!name || !/^\d{10}$/.test(String(phone || '')) || !serviceArea || !/^\d{12}$/.test(String(aadhaar || ''))) {
-        return sendJson(res, 400, { error: 'कृपया नाम, 10 अंकों का फोन, डिलीवरी क्षेत्र और 12 अंकों का आधार नंबर भरें।' });
+      const { name, phone: rawPhone, phoneOtp, vehicleType, vehicleNumber, serviceArea, aadhaar: rawAadhaar, aadhaarOtp } = body;
+      const phone = String(rawPhone || '').replace(/[\s-]/g, '').trim();
+      const aadhaar = String(rawAadhaar || '').replace(/[\s-]/g, '').trim();
+      if (!name || !isValidIndianPhone(phone) || !serviceArea || !isValidAadhaar(aadhaar)) {
+        return sendJson(res, 400, { error: 'कृपया नाम, सही 10 अंकों का भारतीय फोन, डिलीवरी क्षेत्र और सही 12 अंकों का आधार नंबर भरें।' });
       }
       const db = await loadDb();
       const pOtp = db.otps[`phone:${phone}`];

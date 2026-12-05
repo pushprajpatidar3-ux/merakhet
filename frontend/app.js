@@ -41,6 +41,221 @@
     return data;
   }
 
+  const VERHOEFF_D = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
+    [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
+    [3, 4, 0, 1, 2, 8, 9, 5, 6, 7],
+    [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
+    [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
+    [6, 5, 9, 8, 7, 1, 0, 4, 3, 2],
+    [7, 6, 5, 9, 8, 2, 1, 0, 4, 3],
+    [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
+    [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+  ];
+  const VERHOEFF_P = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    [1, 5, 7, 6, 2, 8, 3, 0, 9, 4],
+    [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
+    [8, 9, 1, 6, 0, 4, 3, 5, 2, 7],
+    [9, 4, 5, 3, 1, 2, 6, 8, 7, 0],
+    [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
+    [2, 7, 9, 3, 8, 0, 6, 4, 1, 5],
+    [7, 0, 4, 6, 9, 1, 3, 2, 5, 8]
+  ];
+  const BLOCKED_FAKE_PHONES = new Set([
+    '9876543210', '9876543211', '6789012345', '7890123456',
+    '8901234567', '9012345678', '1234567890', '0123456789'
+  ]);
+
+  function isValidIndianPhoneClient(raw) {
+    const phone = String(raw || '').replace(/[\s-]/g, '').trim();
+    if (!/^[6-9]\d{9}$/.test(phone)) return false;
+    if (/^(\d)\1{9}$/.test(phone)) return false;
+    return !BLOCKED_FAKE_PHONES.has(phone);
+  }
+
+  function isValidAadhaarClient(raw) {
+    const num = String(raw || '').replace(/[\s-]/g, '').trim();
+    if (!/^[2-9]\d{11}$/.test(num)) return false;
+    if (/^(\d)\1{11}$/.test(num)) return false;
+    let c = 0;
+    const digits = num.split('').map(Number).reverse();
+    for (let i = 0; i < digits.length; i += 1) {
+      c = VERHOEFF_D[c][VERHOEFF_P[i % 8][digits[i]]];
+    }
+    return c === 0;
+  }
+
+  async function sendOtpRequest({ target, kind, hp }) {
+    const cleaned = String(target || '').replace(/[\s-]/g, '').trim();
+    if (kind === 'phone' && !isValidIndianPhoneClient(cleaned)) {
+      showToast('❌ गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।');
+      return;
+    }
+    if (kind === 'aadhaar' && !isValidAadhaarClient(cleaned)) {
+      showToast('❌ गलत आधार नंबर! कृपया सही 12 अंकों का आधार नंबर डालें।');
+      return;
+    }
+    try {
+      const res = await api('/api/auth/send-otp', {
+        method: 'POST',
+        body: JSON.stringify({ target: cleaned, kind, website_hp: hp || '' })
+      });
+      if (res.mode === 'live' && !res.demoOtp) {
+        showToast(`✅ ${res.message}`, 7000);
+      } else {
+        showToast(`⚠️ ${res.message} | OTP: ${res.demoOtp}`, 8500);
+      }
+    } catch (e) {
+      showToast('❌ ' + e.message);
+    }
+  }
+
+  const activeLocationRefreshers = [];
+  function setupLocationPicker({ stateSel, districtSel, villageSel, villageCustomInput, initialState, initialDistrict, initialVillage }) {
+    const locData = window.MK_INDIA_LOCATIONS || { states: [], popularVillages: {}, parseDistrictEntry: x => ({ en: x, hi: x }) };
+    let villageFetchSeq = 0;
+
+    const getLabel = (hi, en) => (state.lang === 'en' ? en : (hi === en ? hi : `${hi} (${en})`));
+
+    const populateStates = preserveValue => {
+      const prev = preserveValue !== undefined ? preserveValue : stateSel.value;
+      const placeholder = state.lang === 'en' ? '-- Select State / UT --' : '-- अपना राज्य चुनें --';
+      stateSel.innerHTML = `<option value="">${placeholder}</option>` +
+        locData.states.map(s => `<option value="${s.hi}" data-en="${s.en}">${getLabel(s.hi, s.en)}</option>`).join('');
+      if (prev) {
+        const match = [...stateSel.options].find(o => o.value === prev || o.dataset.en === prev);
+        if (match) stateSel.value = match.value;
+      }
+    };
+
+    const setCustomVillageVisible = show => {
+      if (!villageCustomInput) return;
+      villageCustomInput.classList.toggle('hidden', !show);
+      villageCustomInput.required = !!show;
+    };
+
+    const populateVillages = async (selectedVal) => {
+      const stOpt = stateSel.selectedOptions[0];
+      const dtOpt = districtSel.selectedOptions[0];
+      const stateEn = (stOpt && stOpt.dataset.en) || '';
+      const districtEn = (dtOpt && dtOpt.dataset.en) || '';
+      const districtVal = districtSel.value;
+
+      const choosePh = state.lang === 'en' ? '-- Select Village / Town --' : '-- अपना गाँव चुनें --';
+      const customLbl = state.lang === 'en' ? '✍️ Other Village (Type Name)' : '✍️ अन्य गाँव (खुद लिखें)';
+      const loadingLbl = state.lang === 'en' ? 'Loading villages...' : 'गाँवों की सूची आ रही है...';
+
+      if (!districtVal) {
+        villageSel.innerHTML = `<option value="">${choosePh}</option><option value="__custom__">${customLbl}</option>`;
+        setCustomVillageVisible(false);
+        return;
+      }
+
+      const seed = locData.popularVillages[districtEn] || [];
+      const renderOptions = (items, currentChoice, isLoading) => {
+        const unique = [...new Set(items.filter(Boolean))];
+        let html = `<option value="">${isLoading && !unique.length ? loadingLbl : choosePh}</option>`;
+        html += unique.map(v => `<option value="${v}">${v}</option>`).join('');
+        html += `<option value="__custom__">${customLbl}</option>`;
+        villageSel.innerHTML = html;
+
+        if (currentChoice === '__custom__') {
+          villageSel.value = '__custom__';
+          setCustomVillageVisible(true);
+        } else if (currentChoice) {
+          const optMatch = [...villageSel.options].find(o => o.value === currentChoice);
+          if (optMatch) {
+            villageSel.value = optMatch.value;
+            setCustomVillageVisible(false);
+          } else if (!isLoading) {
+            villageSel.value = '__custom__';
+            if (villageCustomInput) villageCustomInput.value = currentChoice;
+            setCustomVillageVisible(true);
+          }
+        } else {
+          setCustomVillageVisible(false);
+        }
+      };
+
+      const wantVal = selectedVal !== undefined ? selectedVal : villageSel.value;
+      renderOptions(seed, wantVal, true);
+
+      const seq = ++villageFetchSeq;
+      try {
+        const res = await api(`/api/locations/villages?state=${encodeURIComponent(stateEn)}&district=${encodeURIComponent(districtEn)}`);
+        if (seq !== villageFetchSeq) return;
+        const merged = [...new Set([...(res.villages || []), ...seed])];
+        const curNow = selectedVal !== undefined ? selectedVal : (villageSel.value || '');
+        renderOptions(merged, curNow, false);
+      } catch {
+        if (seq !== villageFetchSeq) return;
+        renderOptions(seed, wantVal, false);
+      }
+    };
+
+    const populateDistricts = (preserveDistrict, preserveVillage) => {
+      const prevD = preserveDistrict !== undefined ? preserveDistrict : districtSel.value;
+      const stObj = locData.states.find(s => s.hi === stateSel.value || s.en === stateSel.value);
+      const placeholder = state.lang === 'en' ? '-- Select District --' : '-- अपना जिला चुनें --';
+      const districts = stObj ? stObj.districts.map(locData.parseDistrictEntry) : [];
+      districtSel.innerHTML = `<option value="">${placeholder}</option>` +
+        districts.map(d => `<option value="${d.hi}" data-en="${d.en}">${getLabel(d.hi, d.en)}</option>`).join('');
+      if (prevD) {
+        const match = [...districtSel.options].find(o => o.value === prevD || o.dataset.en === prevD);
+        if (match) {
+          districtSel.value = match.value;
+        } else if (prevD) {
+          const extra = document.createElement('option');
+          extra.value = prevD;
+          extra.dataset.en = prevD;
+          extra.textContent = prevD;
+          districtSel.appendChild(extra);
+          districtSel.value = prevD;
+        }
+      }
+      populateVillages(preserveVillage);
+    };
+
+    stateSel.addEventListener('change', () => {
+      if (villageCustomInput) villageCustomInput.value = '';
+      populateDistricts('', '');
+    });
+    districtSel.addEventListener('change', () => {
+      if (villageCustomInput) villageCustomInput.value = '';
+      populateVillages('');
+    });
+    villageSel.addEventListener('change', () => {
+      const isCustom = villageSel.value === '__custom__';
+      setCustomVillageVisible(isCustom);
+      if (isCustom && villageCustomInput) villageCustomInput.focus();
+    });
+
+    populateStates(initialState || '');
+    populateDistricts(initialDistrict || '', initialVillage || '');
+
+    const refresher = () => {
+      if (!stateSel.isConnected) return;
+      const curS = stateSel.value;
+      const curD = districtSel.value;
+      const curV = villageSel.value === '__custom__' && villageCustomInput ? villageCustomInput.value.trim() : villageSel.value;
+      populateStates(curS);
+      populateDistricts(curD, curV || (villageSel.value === '__custom__' ? '__custom__' : ''));
+    };
+    activeLocationRefreshers.push(refresher);
+
+    return {
+      getValues: () => ({
+        state: stateSel.value.trim(),
+        district: districtSel.value.trim(),
+        village: villageSel.value === '__custom__'
+          ? (villageCustomInput ? villageCustomInput.value.trim() : '')
+          : villageSel.value.trim()
+      })
+    };
+  }
+
   function applyLanguage(lang) {
     state.lang = lang;
     localStorage.setItem('mk_lang', lang);
@@ -60,6 +275,10 @@
     document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
       const key = el.getAttribute('data-i18n-placeholder');
       el.setAttribute('placeholder', window.t(key, lang));
+    });
+
+    activeLocationRefreshers.forEach(fn => {
+      try { fn(); } catch {}
     });
 
     if (state.user && state.overview) {
@@ -87,14 +306,23 @@
   let authMode = 'signup';
   let authRole = 'kissan';
 
+  function isAdminRoute() {
+    return window.location.hash === '#admin' || new URLSearchParams(window.location.search).get('admin') === '1';
+  }
+
   function renderAuthForms() {
+    const isAdmin = authRole === 'admin' && isAdminRoute();
+    if (authRole === 'admin' && !isAdminRoute()) authRole = 'kissan';
+
+    if ($('auth-mode-tabs')) $('auth-mode-tabs').classList.toggle('hidden', isAdmin);
+    if ($('auth-role-tabs')) $('auth-role-tabs').classList.toggle('hidden', isAdmin);
+
     if ($('mode-signup')) $('mode-signup').classList.toggle('active', authMode === 'signup');
     if ($('mode-signin')) $('mode-signin').classList.toggle('active', authMode === 'signin');
     $('tab-kissan').classList.toggle('active', authRole === 'kissan');
     $('tab-vayapari').classList.toggle('active', authRole === 'vayapari');
     $('tab-delivery').classList.toggle('active', authRole === 'delivery');
 
-    const isAdmin = authRole === 'admin';
     $('form-kissan').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'kissan');
     $('form-vayapari').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'vayapari');
     $('form-delivery').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'delivery');
@@ -102,8 +330,14 @@
     if ($('form-admin')) $('form-admin').classList.toggle('hidden', !isAdmin);
   }
 
+  function syncAdminRoute() {
+    authRole = isAdminRoute() ? 'admin' : (authRole === 'admin' ? 'kissan' : authRole);
+    renderAuthForms();
+  }
+  window.addEventListener('hashchange', syncAdminRoute);
+
   function switchAuthTab(role) {
-    authRole = role;
+    authRole = role === 'admin' && !isAdminRoute() ? 'kissan' : role;
     renderAuthForms();
   }
   if ($('mode-signup')) $('mode-signup').addEventListener('click', () => { authMode = 'signup'; if (authRole === 'admin') authRole = 'kissan'; renderAuthForms(); });
@@ -111,7 +345,26 @@
   $('tab-kissan').addEventListener('click', () => switchAuthTab('kissan'));
   $('tab-vayapari').addEventListener('click', () => switchAuthTab('vayapari'));
   if ($('tab-delivery')) $('tab-delivery').addEventListener('click', () => switchAuthTab('delivery'));
-  if ($('btn-show-admin-login')) $('btn-show-admin-login').addEventListener('click', () => switchAuthTab('admin'));
+  if ($('btn-admin-back')) {
+    $('btn-admin-back').addEventListener('click', () => {
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname);
+      } else {
+        window.location.hash = '';
+      }
+      authRole = 'kissan';
+      renderAuthForms();
+    });
+  }
+
+  const kissanPicker = ($('k-state') && $('k-district') && $('k-village-select'))
+    ? setupLocationPicker({
+        stateSel: $('k-state'),
+        districtSel: $('k-district'),
+        villageSel: $('k-village-select'),
+        villageCustomInput: $('k-village')
+      })
+    : null;
 
   // Send OTP buttons
   if ($('k-refresh-challenge')) $('k-refresh-challenge').addEventListener('click', loadHumanChallenge);
@@ -121,18 +374,9 @@
   if ($('si-refresh-challenge')) $('si-refresh-challenge').addEventListener('click', loadHumanChallenge);
 
   if ($('si-send-otp')) {
-    $('si-send-otp').addEventListener('click', async () => {
-      const phone = $('si-phone').value.trim();
-      try {
-        const res = await api('/api/auth/send-otp', {
-          method: 'POST',
-          body: JSON.stringify({ target: phone, kind: 'phone', website_hp: $('si-hp').value })
-        });
-        showToast(`✅ ${res.message} | Demo OTP: ${res.demoOtp}`, 7000);
-      } catch (e) {
-        showToast('❌ ' + e.message);
-      }
-    });
+    $('si-send-otp').addEventListener('click', () =>
+      sendOtpRequest({ target: $('si-phone').value, kind: 'phone', hp: $('si-hp').value })
+    );
   }
 
   if ($('form-signin')) {
@@ -161,48 +405,28 @@
     });
   }
 
-  $('k-send-otp').addEventListener('click', async () => {
-    const phone = $('k-phone').value.trim();
-    try {
-      const res = await api('/api/auth/send-otp', {
-        method: 'POST',
-        body: JSON.stringify({ target: phone, kind: 'phone', website_hp: $('k-hp').value })
-      });
-      showToast(`✅ ${res.message} | Demo OTP: ${res.demoOtp}`, 7000);
-    } catch (e) {
-      showToast('❌ ' + e.message);
-    }
-  });
+  $('k-send-otp').addEventListener('click', () =>
+    sendOtpRequest({ target: $('k-phone').value, kind: 'phone', hp: $('k-hp').value })
+  );
 
-  $('v-send-phone-otp').addEventListener('click', async () => {
-    const phone = $('v-phone').value.trim();
-    try {
-      const res = await api('/api/auth/send-otp', {
-        method: 'POST',
-        body: JSON.stringify({ target: phone, kind: 'phone' })
-      });
-      showToast(`✅ फोन OTP: ${res.demoOtp}`, 7000);
-    } catch (e) {
-      showToast('❌ ' + e.message);
-    }
-  });
+  $('v-send-phone-otp').addEventListener('click', () =>
+    sendOtpRequest({ target: $('v-phone').value, kind: 'phone', hp: $('v-hp').value })
+  );
 
-  $('v-send-aadhaar-otp').addEventListener('click', async () => {
-    const aadhaar = $('v-aadhaar').value.trim();
-    try {
-      const res = await api('/api/auth/send-otp', {
-        method: 'POST',
-        body: JSON.stringify({ target: aadhaar, kind: 'aadhaar' })
-      });
-      showToast(`✅ आधार OTP: ${res.demoOtp}`, 7000);
-    } catch (e) {
-      showToast('❌ ' + e.message);
-    }
-  });
+  $('v-send-aadhaar-otp').addEventListener('click', () =>
+    sendOtpRequest({ target: $('v-aadhaar').value, kind: 'aadhaar', hp: $('v-hp').value })
+  );
 
   // Kissan Login submit
   $('form-kissan').addEventListener('submit', async e => {
     e.preventDefault();
+    const loc = kissanPicker
+      ? kissanPicker.getValues()
+      : {
+          village: $('k-village') ? $('k-village').value.trim() : '',
+          district: $('k-district') ? $('k-district').value.trim() : '',
+          state: $('k-state') ? $('k-state').value.trim() : ''
+        };
     try {
       const res = await api('/api/auth/kissan-login', {
         method: 'POST',
@@ -210,9 +434,9 @@
           name: $('k-name').value.trim(),
           phone: $('k-phone').value.trim(),
           otp: $('k-otp').value.trim(),
-          village: $('k-village').value.trim(),
-          district: $('k-district').value.trim(),
-          state: $('k-state').value.trim(),
+          village: loc.village,
+          district: loc.district,
+          state: loc.state,
           website_hp: $('k-hp').value,
           humanAnswer: $('k-human-ans').value,
           humanToken: state.humanToken
@@ -258,33 +482,15 @@
   });
 
   if ($('d-send-phone-otp')) {
-    $('d-send-phone-otp').addEventListener('click', async () => {
-      const phone = $('d-phone').value.trim();
-      try {
-        const res = await api('/api/auth/send-otp', {
-          method: 'POST',
-          body: JSON.stringify({ target: phone, kind: 'phone', website_hp: $('d-hp').value })
-        });
-        showToast(`✅ फोन OTP: ${res.demoOtp}`, 7000);
-      } catch (e) {
-        showToast('❌ ' + e.message);
-      }
-    });
+    $('d-send-phone-otp').addEventListener('click', () =>
+      sendOtpRequest({ target: $('d-phone').value, kind: 'phone', hp: $('d-hp').value })
+    );
   }
 
   if ($('d-send-aadhaar-otp')) {
-    $('d-send-aadhaar-otp').addEventListener('click', async () => {
-      const aadhaar = $('d-aadhaar').value.trim();
-      try {
-        const res = await api('/api/auth/send-otp', {
-          method: 'POST',
-          body: JSON.stringify({ target: aadhaar, kind: 'aadhaar', website_hp: $('d-hp').value })
-        });
-        showToast(`✅ आधार OTP: ${res.demoOtp}`, 7000);
-      } catch (e) {
-        showToast('❌ ' + e.message);
-      }
-    });
+    $('d-send-aadhaar-otp').addEventListener('click', () =>
+      sendOtpRequest({ target: $('d-aadhaar').value, kind: 'aadhaar', hp: $('d-hp').value })
+    );
   }
 
   if ($('form-delivery')) {
@@ -364,6 +570,12 @@
     if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
     if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
     $('auth-section').classList.remove('hidden');
+    if (window.history && window.history.replaceState && window.location.hash === '#admin') {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    authRole = 'kissan';
+    authMode = 'signup';
+    renderAuthForms();
   });
 
   async function enterApp() {
@@ -990,22 +1202,23 @@
             <input id="acc-name" type="text" value="${u.name}" required />
           </div>
           <div>
+            <label>${T('state')}</label>
+            <select id="acc-state" required></select>
+          </div>
+          <div>
+            <label>${T('districtLbl')}</label>
+            <select id="acc-district" required></select>
+          </div>
+          <div class="form-full">
             <label>${T('villageLbl')}</label>
-            <input id="acc-village" type="text" value="${u.village || ''}" required />
+            <select id="acc-village-select" required></select>
+            <input id="acc-village" class="hidden" type="text" placeholder="अपने गाँव का नाम लिखें" style="margin-top:8px;" />
           </div>
           <div>
             <label>${T('tehsilLbl')}</label>
             <input id="acc-tehsil" type="text" value="${u.tehsil || ''}" />
           </div>
           <div>
-            <label>${T('districtLbl')}</label>
-            <input id="acc-district" type="text" value="${u.district || ''}" required />
-          </div>
-          <div>
-            <label>${T('state')}</label>
-            <input id="acc-state" type="text" value="${u.state || ''}" required />
-          </div>
-          <div class="form-full">
             <label>${T('pincode')}</label>
             <input id="acc-pincode" type="tel" maxlength="6" value="${u.pincode || ''}" />
           </div>
@@ -1033,18 +1246,29 @@
     `;
     bindBack();
 
+    const accPicker = setupLocationPicker({
+      stateSel: $('acc-state'),
+      districtSel: $('acc-district'),
+      villageSel: $('acc-village-select'),
+      villageCustomInput: $('acc-village'),
+      initialState: u.state || '',
+      initialDistrict: u.district || '',
+      initialVillage: u.village || ''
+    });
+
     $('acc-logout-btn').addEventListener('click', () => $('btn-logout').click());
     $('account-form').addEventListener('submit', async e => {
       e.preventDefault();
+      const loc = accPicker.getValues();
       try {
         const res = await api('/api/account/update', {
           method: 'POST',
           body: JSON.stringify({
             name: $('acc-name').value.trim(),
-            village: $('acc-village').value.trim(),
+            village: loc.village,
             tehsil: $('acc-tehsil').value.trim(),
-            district: $('acc-district').value.trim(),
-            state: $('acc-state').value.trim(),
+            district: loc.district,
+            state: loc.state,
             pincode: $('acc-pincode').value.trim()
           })
         });
@@ -2167,6 +2391,7 @@
   async function boot() {
     applyWebsiteSettings();
     initLanguages();
+    syncAdminRoute();
     loadHumanChallenge();
     if (state.token) {
       try {
