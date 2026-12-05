@@ -23,12 +23,22 @@
   padding: 0;
 }
 
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Devanagari', sans-serif;
   background: var(--cream);
   color: var(--ink);
   line-height: 1.5;
   font-size: 16px;
+}
+
+img {
+  max-width: 100%;
 }
 
 /* Top Navigation */
@@ -199,6 +209,12 @@ body {
   border: 1px solid var(--line);
 }
 
+.mode-tabs {
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 12px;
+  background: #ecfdf5;
+}
+
 .role-tab {
   padding: 13px 10px;
   border: none;
@@ -238,6 +254,10 @@ body {
   gap: 14px;
 }
 
+.mandi-filter-grid {
+  grid-template-columns: 2fr 1fr 1fr;
+}
+
 .form-full {
   grid-column: 1 / -1;
 }
@@ -272,6 +292,16 @@ input:focus, select:focus, textarea:focus {
   display: flex;
   gap: 8px;
   align-items: stretch;
+}
+
+.otp-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.otp-row .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .btn {
@@ -415,7 +445,7 @@ input:focus, select:focus, textarea:focus {
 
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr));
   gap: 14px;
 }
 
@@ -846,11 +876,110 @@ body.high-contrast {
   --muted: #1c1917;
 }
 
+@media (max-width: 720px) {
+  .sticky-back-bar {
+    position: static;
+  }
+  .topbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .topbar-actions {
+    width: 100%;
+    gap: 6px;
+  }
+  .lang-select {
+    max-width: 100%;
+    flex: 1 1 150px;
+    min-height: 40px;
+  }
+  .helpline-pill {
+    font-size: 13px;
+    padding: 8px 12px;
+  }
+}
+
 @media (max-width: 600px) {
-  .form-grid {
-    grid-template-columns: 1fr;
+  .container {
+    padding: 12px 10px 88px;
+  }
+  .card {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .brand-logo {
+    width: 40px;
+    height: 40px;
+  }
+  .brand h1 {
+    font-size: 18px;
+  }
+  .hero-banner {
+    min-height: 148px;
+  }
+  .hero-overlay {
+    padding: 16px;
   }
   .hero-overlay h2 {
-    font-size: 20px;
+    font-size: 19px;
+  }
+  .form-grid,
+  .mandi-filter-grid {
+    grid-template-columns: 1fr;
+  }
+  .role-tabs {
+    gap: 5px;
+    padding: 5px;
+  }
+  .role-tab {
+    padding: 10px 6px;
+    font-size: 13.5px;
+    gap: 5px;
+    flex-wrap: wrap;
+    text-align: center;
+  }
+  .mode-tabs .role-tab {
+    font-size: 14px;
+    padding: 11px 8px;
+  }
+  .menu-tile {
+    padding: 12px 14px;
+    gap: 12px;
+    min-height: 68px;
+  }
+  .tile-icon-box {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+  .tile-title {
+    font-size: 16px;
+  }
+  .chat-fab {
+    bottom: 14px;
+    right: 12px;
+    padding: 11px 16px;
+    font-size: 14px;
+  }
+  .chat-window {
+    left: 10px;
+    right: 10px;
+    bottom: 72px;
+    width: auto;
+    max-width: none;
+    max-height: 74dvh;
+  }
+  .chat-messages {
+    min-height: 170px;
+    max-height: 40dvh;
+  }
+}
+
+@media (max-width: 420px) {
+  .otp-row {
+    flex-direction: column;
+  }
+  .otp-row .btn {
+    width: 100%;
   }
 }

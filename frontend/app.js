@@ -719,7 +719,7 @@
     root.innerHTML = `
       <div class="card">
         ${backHeader(`📊 ${T('mandiTitle')} (${meta.totalCrops}+ / ${meta.totalMandis}+ ${T('mandisWord')})`)}
-        <div class="form-grid" style="margin-bottom:14px;grid-template-columns:2fr 1fr 1fr;">
+        <div class="form-grid mandi-filter-grid" style="margin-bottom:14px;">
           <input id="mandi-search" type="text" placeholder="🔍 ${T('mandiSearchPh')}" />
           <select id="mandi-category">
             <option value="">${T('allCategories')}</option>
