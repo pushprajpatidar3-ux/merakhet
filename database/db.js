@@ -1,13 +1,25 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { put, get, BlobNotFoundError } = require('@vercel/blob');
 const { signSessionToken, verifySessionToken } = require('../backend/security');
 
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const DB_DIR = __dirname;
 const BUNDLED_DB_PATH = path.join(DB_DIR, 'db.json');
 const DB_PATH = IS_SERVERLESS ? path.join(os.tmpdir(), 'merakhet-db.json') : BUNDLED_DB_PATH;
+const BLOB_PATHNAME = 'merakhet/db.json';
 let memoryDb = null;
+let lastBlobEtag = null;
+let lastBlobReadAt = 0;
+let writeChain = Promise.resolve();
+
+function hasBlobStorage() {
+  return Boolean(
+    process.env.BLOB_READ_WRITE_TOKEN ||
+    (process.env.VERCEL_OIDC_TOKEN && process.env.BLOB_STORE_ID)
+  );
+}
 
 const DEFAULT_DB = {
   users: [],
@@ -98,16 +110,20 @@ function normalizeDbShape(parsed) {
   return parsed;
 }
 
-function loadDb() {
+function loadSeedDb() {
+  let initialData = JSON.parse(JSON.stringify(DEFAULT_DB));
+  if (fs.existsSync(BUNDLED_DB_PATH)) {
+    try {
+      initialData = JSON.parse(fs.readFileSync(BUNDLED_DB_PATH, 'utf8'));
+    } catch {}
+  }
+  return normalizeDbShape(initialData);
+}
+
+function loadLocalDb() {
   try {
     if (!fs.existsSync(DB_PATH)) {
-      let initialData = JSON.parse(JSON.stringify(DEFAULT_DB));
-      if (IS_SERVERLESS && fs.existsSync(BUNDLED_DB_PATH)) {
-        try {
-          initialData = JSON.parse(fs.readFileSync(BUNDLED_DB_PATH, 'utf8'));
-        } catch {}
-      }
-      const normalized = normalizeDbShape(initialData);
+      const normalized = IS_SERVERLESS ? loadSeedDb() : normalizeDbShape(JSON.parse(JSON.stringify(DEFAULT_DB)));
       memoryDb = normalized;
       try {
         fs.writeFileSync(DB_PATH, JSON.stringify(normalized, null, 2), 'utf8');
@@ -125,13 +141,73 @@ function loadDb() {
   }
 }
 
-function saveDb(db) {
-  memoryDb = db;
+function saveLocalDb(db) {
   try {
     fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
   } catch (err) {
     if (!IS_SERVERLESS) throw err;
   }
+}
+
+async function loadDb(options = {}) {
+  const maxAgeMs = Number(options.maxAgeMs || 0);
+  if (hasBlobStorage()) {
+    if (maxAgeMs > 0 && memoryDb && Date.now() - lastBlobReadAt < maxAgeMs) {
+      return memoryDb;
+    }
+    try {
+      const res = await get(BLOB_PATHNAME, {
+        access: 'private',
+        useCache: false,
+        ifNoneMatch: memoryDb && lastBlobEtag ? lastBlobEtag : undefined
+      });
+      if (!res) {
+        const seeded = loadSeedDb();
+        await saveDb(seeded);
+        return seeded;
+      }
+      if (res.statusCode === 304 && memoryDb) {
+        lastBlobReadAt = Date.now();
+        return memoryDb;
+      }
+      if (res.statusCode === 200 && res.stream) {
+        const raw = await new Response(res.stream).text();
+        const parsed = normalizeDbShape(JSON.parse(raw));
+        memoryDb = parsed;
+        lastBlobEtag = res.blob.etag;
+        lastBlobReadAt = Date.now();
+        return parsed;
+      }
+    } catch (err) {
+      if (err instanceof BlobNotFoundError || (err && err.name === 'BlobNotFoundError')) {
+        const seeded = loadSeedDb();
+        await saveDb(seeded);
+        return seeded;
+      }
+      console.error('Blob loadDb fallback:', err && err.message ? err.message : err);
+    }
+  }
+  return loadLocalDb();
+}
+
+async function saveDb(db) {
+  const normalized = normalizeDbShape(db);
+  memoryDb = normalized;
+  lastBlobReadAt = Date.now();
+  if (hasBlobStorage()) {
+    const writeOp = async () => {
+      const result = await put(BLOB_PATHNAME, JSON.stringify(normalized, null, 2), {
+        access: 'private',
+        allowOverwrite: true,
+        contentType: 'application/json'
+      });
+      if (result && result.etag) lastBlobEtag = result.etag;
+    };
+    writeChain = writeChain.then(writeOp, writeOp);
+    await writeChain;
+    return;
+  }
+  saveLocalDb(normalized);
 }
 
 function applyCustomMandiPrices(items, db) {

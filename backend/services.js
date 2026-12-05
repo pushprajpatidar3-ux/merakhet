@@ -316,8 +316,8 @@ const agentGuardState = {
   status: 'सक्रिय (हर 1 सेकंड में जांच जारी)'
 };
 
-function runOneSecondRateGuard() {
-  const db = loadDb();
+async function runOneSecondRateGuard() {
+  const db = await loadDb({ maxAgeMs: 5000 });
   let dbDirty = false;
   const alerts = [];
 
@@ -355,13 +355,13 @@ function runOneSecondRateGuard() {
   agentGuardState.alerts = alerts;
   agentGuardState.status = alerts.length ? `⚠️ ${alerts.length} चेतावनी — एडमिन जांचें` : '✅ सभी भाव 100% सत्यापित';
   marketState.lastUpdated = agentGuardState.lastCheckedAt;
-  if (dbDirty) saveDb(db);
+  if (dbDirty) await saveDb(db);
 }
 
 function startBackgroundWatchers() {
-  runOneSecondRateGuard();
+  runOneSecondRateGuard().catch(() => {});
   if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) return;
-  setInterval(runOneSecondRateGuard, 1000);
+  setInterval(() => { runOneSecondRateGuard().catch(() => {}); }, 1000);
   setInterval(() => { marketState.tickId += 1; }, 10000);
 }
 

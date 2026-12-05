@@ -93,10 +93,10 @@ const server = http.createServer(async (req, res) => {
       if (kind === 'aadhaar' && !/^\d{12}$/.test(target)) {
         return sendJson(res, 400, { error: 'कृपया 12 अंकों का सही आधार नंबर डालें।' });
       }
-      const db = loadDb();
+      const db = await loadDb();
       const code = String(Math.floor(1000 + Math.random() * 9000));
       db.otps[`${kind}:${target}`] = { code, expiresAt: Date.now() + 10 * 60 * 1000 };
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, {
         ok: true,
         message: `OTP भेज दिया गया है (${kind === 'aadhaar' ? 'आधार लिंक मोबाइल' : 'मोबाइल'} पर)`,
@@ -120,7 +120,7 @@ const server = http.createServer(async (req, res) => {
       if (Date.now() < fails.lockedUntil) {
         return sendJson(res, 429, { error: 'बार-बार गलत OTP डालने के कारण 5 मिनट के लिए लॉक किया गया है।' });
       }
-      const db = loadDb();
+      const db = await loadDb();
       const otpEntry = db.otps[`phone:${phone}`];
       if (!otpEntry || otpEntry.code !== otp || otpEntry.expiresAt < Date.now()) {
         fails.count += 1;
@@ -139,7 +139,7 @@ const server = http.createServer(async (req, res) => {
       }
       delete db.otps[`phone:${phone}`];
       const token = createSession(db, user);
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, token, user });
     }
 
@@ -157,7 +157,7 @@ const server = http.createServer(async (req, res) => {
       if (Date.now() < fails.lockedUntil) {
         return sendJson(res, 429, { error: 'बार-बार गलत OTP डालने के कारण 5 मिनट के लिए लॉक किया गया है।' });
       }
-      const db = loadDb();
+      const db = await loadDb();
       const otpEntry = db.otps[`phone:${phone}`];
       if (!otpEntry || otpEntry.code !== String(otp || '').trim() || otpEntry.expiresAt < Date.now()) {
         fails.count += 1;
@@ -193,7 +193,7 @@ const server = http.createServer(async (req, res) => {
       user.pincode = String(pincode).trim();
 
       const token = createSession(db, user);
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, token, user });
     }
 
@@ -202,7 +202,7 @@ const server = http.createServer(async (req, res) => {
       const human = verifyHuman(body);
       if (!human.ok) return sendJson(res, 403, { error: human.reason });
 
-      const db = loadDb();
+      const db = await loadDb();
       const pin = String(body.pin || '').trim();
       const name = cleanText(body.name || 'वेबसाइट मालिक', 80);
       if (!pin || pin !== String(db.adminPin || '2026')) {
@@ -222,12 +222,12 @@ const server = http.createServer(async (req, res) => {
         admin.name = name;
       }
       const token = createSession(db, admin);
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, token, user: admin });
     }
 
     if (urlPath === '/api/admin/change-pin' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'admin') {
         return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही PIN बदल सकते हैं।' });
@@ -238,7 +238,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'नया PIN कम से कम 4 अक्षर/अंक का होना चाहिए।' });
       }
       db.adminPin = newPin;
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -251,7 +251,7 @@ const server = http.createServer(async (req, res) => {
       if (!name || !/^\d{10}$/.test(String(phone || '')) || !address || !/^\d{12}$/.test(String(aadhaar || ''))) {
         return sendJson(res, 400, { error: 'कृपया नाम, फोन, पूरा पता और 12 अंकों का आधार नंबर भरें।' });
       }
-      const db = loadDb();
+      const db = await loadDb();
       const pOtp = db.otps[`phone:${phone}`];
       const aOtp = db.otps[`aadhaar:${aadhaar}`];
       if (!pOtp || pOtp.code !== String(phoneOtp || '').trim() || pOtp.expiresAt < Date.now()) {
@@ -292,7 +292,7 @@ const server = http.createServer(async (req, res) => {
       else db.vayapariDirectory.unshift(dirItem);
 
       const token = createSession(db, user);
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, token, user });
     }
 
@@ -305,7 +305,7 @@ const server = http.createServer(async (req, res) => {
       if (!name || !/^\d{10}$/.test(String(phone || '')) || !serviceArea || !/^\d{12}$/.test(String(aadhaar || ''))) {
         return sendJson(res, 400, { error: 'कृपया नाम, 10 अंकों का फोन, डिलीवरी क्षेत्र और 12 अंकों का आधार नंबर भरें।' });
       }
-      const db = loadDb();
+      const db = await loadDb();
       const pOtp = db.otps[`phone:${phone}`];
       const aOtp = db.otps[`aadhaar:${aadhaar}`];
       if (!pOtp || pOtp.code !== String(phoneOtp || '').trim() || pOtp.expiresAt < Date.now()) {
@@ -334,12 +334,12 @@ const server = http.createServer(async (req, res) => {
       user.aadhaarMasked = 'XXXX-XXXX-' + String(aadhaar).slice(-4);
 
       const token = createSession(db, user);
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, token, user });
     }
 
     if (urlPath === '/api/delivery/update-status' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'delivery') {
         return sendJson(res, 403, { error: 'कृपया डिलीवरी पार्टनर खाते से लॉगिन करें।' });
@@ -350,19 +350,19 @@ const server = http.createServer(async (req, res) => {
       order.status = cleanText(body.status || 'डिलीवर हो गया', 60);
       order.deliveryPartner = `${user.name} (${user.phone})`;
       order.updatedAt = new Date().toISOString();
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, order });
     }
 
     if (urlPath === '/api/auth/me' && req.method === 'GET') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user) return sendJson(res, 401, { error: 'Not logged in' });
       return sendJson(res, 200, { ok: true, user });
     }
 
     if (urlPath === '/api/data/overview' && req.method === 'GET') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
       const liveWeather = await fetchLiveWeather(user ? (user.district || user.village) : '');
@@ -402,7 +402,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/mandi/search' && req.method === 'GET') {
-      const db = loadDb();
+      const db = await loadDb();
       const fullUrl = new URL(req.url, `http://localhost:${PORT}`);
       const q = fullUrl.searchParams.get('q') || '';
       const st = fullUrl.searchParams.get('state') || '';
@@ -413,7 +413,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/market/live' && req.method === 'GET') {
-      const db = loadDb();
+      const db = await loadDb({ maxAgeMs: 4000 });
       const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
       return sendJson(res, 200, {
         ok: true,
@@ -425,9 +425,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/market/refresh' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       marketState.tickId += 1;
-      runOneSecondRateGuard();
+      await runOneSecondRateGuard();
       const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
       return sendJson(res, 200, {
         ok: true,
@@ -439,19 +439,19 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/admin/agent-auto-mode' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'admin') {
         return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही यह सेटिंग बदल सकते हैं।' });
       }
       const body = await readBody(req);
       db.agentAutoApply = !!body.enabled;
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, agentAutoApply: db.agentAutoApply });
     }
 
     if (urlPath === '/api/admin/agent-suggest' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'admin') {
         return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही प्राइस एजेंट चला सकते हैं।' });
@@ -579,7 +579,7 @@ const server = http.createServer(async (req, res) => {
         liveHeadlines: liveGoogle.headlines || [],
         generatedAt: nowStr
       };
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, {
         ok: true,
         autoAppliedCount,
@@ -591,7 +591,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/admin/agent-approve' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'admin') {
         return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही भाव मंज़ूर कर सकते हैं।' });
@@ -605,7 +605,7 @@ const server = http.createServer(async (req, res) => {
         if (!crop || Number.isNaN(modal) || modal < 0) return sendJson(res, 400, { error: 'अमान्य मंडी भाव।' });
         if (body.action !== 'reject') db.customPrices.mandi[crop] = { min, max, modal };
         db.pendingAgentPrices.mandi = (db.pendingAgentPrices.mandi || []).filter(x => x.crop !== crop);
-        saveDb(db);
+        await saveDb(db);
         return sendJson(res, 200, { ok: true, pendingAgentPrices: db.pendingAgentPrices });
       }
       if (body.kind === 'product') {
@@ -614,14 +614,14 @@ const server = http.createServer(async (req, res) => {
         if (!id || Number.isNaN(price) || price < 0) return sendJson(res, 400, { error: 'अमान्य उत्पाद कीमत।' });
         if (body.action !== 'reject') db.customPrices.products[id] = price;
         db.pendingAgentPrices.products = (db.pendingAgentPrices.products || []).filter(x => x.id !== id);
-        saveDb(db);
+        await saveDb(db);
         return sendJson(res, 200, { ok: true, pendingAgentPrices: db.pendingAgentPrices });
       }
       return sendJson(res, 400, { error: 'अमान्य अनुरोध।' });
     }
 
     if (urlPath === '/api/prices/update-mandi' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'admin') {
         return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही मंडी भाव बदल सकते हैं।' });
@@ -635,12 +635,12 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'कृपया सही फसल और भाव (₹) डालें।' });
       }
       db.customPrices.mandi[crop] = { min, max, modal };
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, crop, prices: db.customPrices.mandi[crop] });
     }
 
     if (urlPath === '/api/prices/update-product' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'admin') {
         return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही स्टोर की कीमतें बदल सकते हैं।' });
@@ -652,12 +652,12 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'कृपया सही सामान और कीमत (₹) डालें।' });
       }
       db.customPrices.products[id] = price;
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, id, price });
     }
 
     if (urlPath === '/api/crops/sell' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
       const body = await readBody(req);
@@ -679,12 +679,12 @@ const server = http.createServer(async (req, res) => {
         createdAt: new Date().toISOString()
       };
       db.cropListings.unshift(listing);
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, listing });
     }
 
     if (urlPath === '/api/vayapari/request' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
       const body = await readBody(req);
@@ -702,12 +702,12 @@ const server = http.createServer(async (req, res) => {
         createdAt: new Date().toISOString()
       };
       db.vayapariRequests.unshift(reqItem);
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, request: reqItem });
     }
 
     if (urlPath === '/api/store/order' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
       const body = await readBody(req);
@@ -734,13 +734,13 @@ const server = http.createServer(async (req, res) => {
         createdAt: new Date().toISOString()
       };
       db.storeOrders.unshift(order);
-      saveDb(db);
+      await saveDb(db);
       notifyN8nEvent(db, 'store_order_created', order);
       return sendJson(res, 200, { ok: true, order });
     }
 
     if (urlPath === '/api/subsidy/apply' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
       const body = await readBody(req);
@@ -768,13 +768,13 @@ const server = http.createServer(async (req, res) => {
         createdAt: new Date().toISOString()
       };
       db.subsidyApplications.unshift(app);
-      saveDb(db);
+      await saveDb(db);
       notifyN8nEvent(db, 'subsidy_applied', app);
       return sendJson(res, 200, { ok: true, application: app });
     }
 
     if (urlPath === '/api/account/update' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
       const body = await readBody(req);
@@ -786,12 +786,12 @@ const server = http.createServer(async (req, res) => {
       if (body.pincode && /^\d{6}$/.test(String(body.pincode).trim())) {
         user.pincode = String(body.pincode).trim();
       }
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, user });
     }
 
     if (urlPath === '/api/feedback' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
       const body = await readBody(req);
@@ -808,12 +808,12 @@ const server = http.createServer(async (req, res) => {
         createdAt: new Date().toISOString()
       };
       db.feedbacks.unshift(fb);
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, feedback: fb });
     }
 
     if (urlPath === '/api/n8n/config' && req.method === 'GET') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
       return sendJson(res, 200, {
@@ -824,7 +824,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/n8n/config' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
       const body = await readBody(req);
@@ -834,12 +834,12 @@ const server = http.createServer(async (req, res) => {
       if (evUrl && !/^https?:\/\/.+/.test(evUrl)) return sendJson(res, 400, { error: 'कृपया सही http/https n8n Events Webhook URL डालें।' });
       db.n8nWebhookUrl = url;
       db.n8nEventsWebhookUrl = evUrl;
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, webhookUrl: db.n8nWebhookUrl, eventsWebhookUrl: db.n8nEventsWebhookUrl });
     }
 
     if (urlPath === '/api/n8n/test' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
       const body = await readBody(req);
@@ -861,7 +861,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/chat/ask' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
       const body = await readBody(req);
@@ -896,18 +896,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/subscription/activate' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
       user.aiSubscribed = true;
       user.subscriptionAmount = 200;
       user.subscribedAt = new Date().toISOString();
-      saveDb(db);
+      await saveDb(db);
       return sendJson(res, 200, { ok: true, user });
     }
 
     if (urlPath === '/api/ai/analyze-crop' && req.method === 'POST') {
-      const db = loadDb();
+      const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
       if (!user.aiSubscribed) return sendJson(res, 402, { error: 'कृपया पहले ₹200 का सब्सक्रिप्शन लें।' });
