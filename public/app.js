@@ -17,6 +17,7 @@
       if ($('k-human-q')) $('k-human-q').textContent = c.question;
       if ($('v-human-q')) $('v-human-q').textContent = c.question;
       if ($('d-human-q')) $('d-human-q').textContent = c.question;
+      if ($('a-human-q')) $('a-human-q').textContent = c.question;
     } catch {}
   }
 
@@ -88,15 +89,18 @@
     $('form-kissan').classList.toggle('hidden', role !== 'kissan');
     $('form-vayapari').classList.toggle('hidden', role !== 'vayapari');
     $('form-delivery').classList.toggle('hidden', role !== 'delivery');
+    if ($('form-admin')) $('form-admin').classList.toggle('hidden', role !== 'admin');
   }
   $('tab-kissan').addEventListener('click', () => switchAuthTab('kissan'));
   $('tab-vayapari').addEventListener('click', () => switchAuthTab('vayapari'));
   if ($('tab-delivery')) $('tab-delivery').addEventListener('click', () => switchAuthTab('delivery'));
+  if ($('btn-show-admin-login')) $('btn-show-admin-login').addEventListener('click', () => switchAuthTab('admin'));
 
   // Send OTP buttons
   if ($('k-refresh-challenge')) $('k-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('v-refresh-challenge')) $('v-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('d-refresh-challenge')) $('d-refresh-challenge').addEventListener('click', loadHumanChallenge);
+  if ($('a-refresh-challenge')) $('a-refresh-challenge').addEventListener('click', loadHumanChallenge);
 
   $('k-send-otp').addEventListener('click', async () => {
     const phone = $('k-phone').value.trim();
@@ -257,6 +261,31 @@
     });
   }
 
+  if ($('form-admin')) {
+    $('form-admin').addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        const res = await api('/api/auth/admin-login', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: $('a-name').value.trim(),
+            pin: $('a-pin').value.trim(),
+            website_hp: $('a-hp').value,
+            humanAnswer: $('a-human-ans').value,
+            humanToken: state.humanToken
+          })
+        });
+        state.token = res.token;
+        state.user = res.user;
+        localStorage.setItem('mk_token', res.token);
+        showToast('👑 वेबसाइट मालिक लॉगिन सफल!');
+        await enterApp();
+      } catch (err) {
+        showToast('❌ ' + err.message);
+      }
+    });
+  }
+
   $('btn-logout').addEventListener('click', () => {
     localStorage.removeItem('mk_token');
     state.token = '';
@@ -276,6 +305,7 @@
     $('kissan-dashboard').classList.add('hidden');
     $('vayapari-dashboard').classList.add('hidden');
     if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
+    if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
     $('auth-section').classList.remove('hidden');
   });
 
@@ -295,15 +325,25 @@
       if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.remove('hidden');
       $('vayapari-dashboard').classList.add('hidden');
       if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
+      if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
       $('kissan-dashboard').classList.remove('hidden');
       updateCartBadge();
       renderLiveTicker();
       startMarketPolling();
       openView('home');
+    } else if (state.user.role === 'admin') {
+      if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
+      $('kissan-dashboard').classList.add('hidden');
+      $('vayapari-dashboard').classList.add('hidden');
+      if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
+      if ($('admin-dashboard')) $('admin-dashboard').classList.remove('hidden');
+      renderLiveTicker();
+      renderAdminPortal();
     } else if (state.user.role === 'delivery') {
       if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
       $('kissan-dashboard').classList.add('hidden');
       $('vayapari-dashboard').classList.add('hidden');
+      if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
       $('delivery-dashboard').classList.remove('hidden');
       renderLiveTicker();
       startMarketPolling();
@@ -312,6 +352,7 @@
       if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
       $('kissan-dashboard').classList.add('hidden');
       if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
+      if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
       $('vayapari-dashboard').classList.remove('hidden');
       renderLiveTicker();
       startMarketPolling();
@@ -595,18 +636,9 @@
     const meta = state.overview.mandiMeta || { totalCrops: 78, totalMandis: 72, categories: [], states: [] };
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
-    let editMode = false;
     root.innerHTML = `
       <div class="card">
         ${backHeader(`📊 ${T('mandiTitle')} (${meta.totalCrops}+ / ${meta.totalMandis}+ ${T('mandisWord')})`)}
-        <div class="notice-badge" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <span>🏛️ सरकारी MSP व मंडी संदर्भ डेटा • आधिकारिक पोर्टल पर भी जांचें:</span>
-          <span style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="btn-toggle-mandi-edit" class="btn btn-gold btn-sm">✏️ खुद के भाव डालें</button>
-            <a href="https://agmarknet.gov.in/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Agmarknet.gov.in</a>
-            <a href="https://enam.gov.in/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">e-NAM.gov.in</a>
-          </span>
-        </div>
         <div class="form-grid" style="margin-bottom:14px;grid-template-columns:2fr 1fr 1fr;">
           <input id="mandi-search" type="text" placeholder="🔍 ${T('mandiSearchPh')}" />
           <select id="mandi-category">
@@ -631,52 +663,11 @@
             <span class="badge">${item.trend}</span>
           </div>
           <div style="font-size:12px;color:var(--muted);">${D(item.category || '')}</div>
-          ${editMode ? `
-            <div style="background:var(--gold-soft);padding:10px;border-radius:10px;display:flex;flex-direction:column;gap:6px;">
-              <label style="font-size:12px;">मुख्य भाव (₹/क्विंटल)</label>
-              <input type="number" class="edit-m-modal" value="${item.modal}" style="padding:8px;" />
-              <div style="display:flex;gap:6px;">
-                <input type="number" class="edit-m-min" value="${item.min}" placeholder="Min" style="padding:8px;" />
-                <input type="number" class="edit-m-max" value="${item.max}" placeholder="Max" style="padding:8px;" />
-              </div>
-              <button type="button" class="btn btn-primary btn-sm save-mandi-price" data-crop="${item.crop}">💾 भाव सेव करें</button>
-            </div>
-          ` : `
-            <div class="price-big">₹${item.modal} <span style="font-size:13px;font-weight:600;">${D(item.unit)}</span></div>
-            <div style="font-size:14px;color:var(--muted);">${T('minLbl')}: ₹${item.min} | ${T('maxLbl')}: ₹${item.max}</div>
-          `}
+          <div class="price-big">₹${item.modal} <span style="font-size:13px;font-weight:600;">${D(item.unit)}</span></div>
+          <div style="font-size:14px;color:var(--muted);">${T('minLbl')}: ₹${item.min} | ${T('maxLbl')}: ₹${item.max}</div>
           <div style="font-size:14px;">📍 ${D(item.mandi)} (${D(item.state)})</div>
         </div>
       `).join('') || '<p>No results.</p>';
-
-      if (editMode) {
-        $('mandi-cards').querySelectorAll('.save-mandi-price').forEach(btn => {
-          btn.addEventListener('click', async () => {
-            const card = btn.closest('.item-card');
-            const modal = Number(card.querySelector('.edit-m-modal').value);
-            const min = Number(card.querySelector('.edit-m-min').value);
-            const max = Number(card.querySelector('.edit-m-max').value);
-            try {
-              const res = await api('/api/prices/update-mandi', {
-                method: 'POST',
-                body: JSON.stringify({ crop: btn.dataset.crop, min, max, modal })
-              });
-              state.overview.mandiBhav.forEach(m => {
-                if (m.crop === res.crop) {
-                  m.min = res.prices.min;
-                  m.max = res.prices.max;
-                  m.modal = res.prices.modal;
-                  m.trend = 'कस्टम रेट ✓';
-                }
-              });
-              renderLiveTicker();
-              showToast(`✅ ${res.crop} का नया भाव ₹${res.prices.modal} सेव हो गया!`);
-            } catch (err) {
-              showToast('❌ ' + err.message);
-            }
-          });
-        });
-      }
     };
 
     const fetchAndDraw = async () => {
@@ -691,11 +682,6 @@
       }
     };
 
-    $('btn-toggle-mandi-edit').addEventListener('click', () => {
-      editMode = !editMode;
-      $('btn-toggle-mandi-edit').textContent = editMode ? '✅ सामान्य व्यू देखें' : '✏️ खुद के भाव डालें';
-      fetchAndDraw();
-    });
     $('mandi-search').addEventListener('input', fetchAndDraw);
     $('mandi-state').addEventListener('change', fetchAndDraw);
     $('mandi-category').addEventListener('change', fetchAndDraw);
@@ -1052,20 +1038,10 @@
               प्रोजेक्ट में तैयार वर्कफ़्लो फ़ाइल: <code>n8n/merakhet-kissan-chatbot.json</code> — इसे n8n में Import करके Active करें और Webhook URL यहाँ सेव करें।
             </div>
           </div>
-          <div class="form-full card" style="margin-bottom:0;background:var(--gold-soft);border-color:var(--gold);">
-            <strong>✏️ खुद के रेट / कीमत सेट करें (Price Manager)</strong>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
-              <button type="button" id="set-edit-mandi" class="btn btn-primary btn-sm" style="flex:1;">📊 मंडी भाव बदलें</button>
-              <button type="button" id="set-edit-store" class="btn btn-gold btn-sm" style="flex:1;">🛒 स्टोर कीमत बदलें</button>
-            </div>
-          </div>
         </div>
       </div>
     `;
     bindBack();
-
-    $('set-edit-mandi').addEventListener('click', () => openView('mandi'));
-    $('set-edit-store').addEventListener('click', () => openView('store'));
 
     api('/api/n8n/config').then(cfg => {
       if ($('set-n8n-url') && cfg.webhookUrl) $('set-n8n-url').value = cfg.webhookUrl;
@@ -1298,15 +1274,11 @@
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
     const categories = [...new Set(products.map(p => p.category))];
-    let editPrices = false;
 
     root.innerHTML = `
       <div class="card">
         ${backHeader(`🛒 ${T('storeTitle')} (${products.length}+)`)}
-        <div class="notice-badge" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <span>🚚 ${T('deliveryAddr')}: ${u.village}, ${T('tehsilLbl')} ${u.tehsil}, ${T('districtLbl')} ${u.district}, ${u.state} (${u.pincode})</span>
-          <button type="button" id="btn-toggle-store-edit" class="btn btn-gold btn-sm">✏️ खुद की कीमत डालें</button>
-        </div>
+        <div class="notice-badge">🚚 ${T('deliveryAddr')}: ${u.village}, ${T('tehsilLbl')} ${u.tehsil}, ${T('districtLbl')} ${u.district}, ${u.state} (${u.pincode})</div>
         <div class="form-grid" style="margin-bottom:14px;">
           <input id="store-search" type="text" placeholder="🔍 ${T('storeSearchPh')}" />
           <select id="store-cat">
@@ -1357,58 +1329,24 @@
           </div>
           <strong style="font-size:16px;">${D(p.name)}</strong>
           ${p.use ? `<div style="font-size:13px;color:var(--forest);">🌱 ${D(p.use)}</div>` : ''}
-          ${editPrices ? `
-            <div style="background:var(--gold-soft);padding:10px;border-radius:10px;display:flex;gap:8px;align-items:center;">
-              <input type="number" class="edit-p-price" value="${p.price}" style="padding:8px;" />
-              <button type="button" class="btn btn-primary btn-sm save-prod-price" data-id="${p.id}">💾 सेव</button>
-            </div>
-          ` : `
-            <div class="price-big">₹${p.price}</div>
-            <div style="font-size:13px;color:var(--muted);">🚚 ${D(p.delivery)}</div>
-            <button class="btn btn-primary btn-sm add-cart-btn" data-id="${p.id}">➕ ${T('addToCart')}</button>
-          `}
+          <div class="price-big">₹${p.price}</div>
+          <div style="font-size:13px;color:var(--muted);">🚚 ${D(p.delivery)}</div>
+          <button class="btn btn-primary btn-sm add-cart-btn" data-id="${p.id}">➕ ${T('addToCart')}</button>
         </div>
       `).join('') || '<p>कोई सामान नहीं मिला।</p>';
 
-      if (editPrices) {
-        $('store-cards').querySelectorAll('.save-prod-price').forEach(btn => {
-          btn.addEventListener('click', async () => {
-            const card = btn.closest('.item-card');
-            const newPrice = Number(card.querySelector('.edit-p-price').value);
-            try {
-              const res = await api('/api/prices/update-product', {
-                method: 'POST',
-                body: JSON.stringify({ id: btn.dataset.id, price: newPrice })
-              });
-              const targetProd = products.find(x => x.id === res.id);
-              if (targetProd) targetProd.price = res.price;
-              state.cart.forEach(c => { if (c.id === res.id) c.price = res.price; });
-              drawCart();
-              showToast(`✅ नई कीमत ₹${res.price} सेव हो गई!`);
-            } catch (err) {
-              showToast('❌ ' + err.message);
-            }
-          });
+      $('store-cards').querySelectorAll('.add-cart-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          const prod = products.find(p => p.id === b.dataset.id);
+          const ex = state.cart.find(c => c.id === prod.id);
+          if (ex) ex.qty += 1;
+          else state.cart.push({ ...prod, qty: 1 });
+          drawCart();
+          showToast('🛒 कार्ट में जोड़ा गया: ' + prod.name);
         });
-      } else {
-        $('store-cards').querySelectorAll('.add-cart-btn').forEach(b => {
-          b.addEventListener('click', () => {
-            const prod = products.find(p => p.id === b.dataset.id);
-            const ex = state.cart.find(c => c.id === prod.id);
-            if (ex) ex.qty += 1;
-            else state.cart.push({ ...prod, qty: 1 });
-            drawCart();
-            showToast('🛒 कार्ट में जोड़ा गया: ' + prod.name);
-          });
-        });
-      }
+      });
     };
 
-    $('btn-toggle-store-edit').addEventListener('click', () => {
-      editPrices = !editPrices;
-      $('btn-toggle-store-edit').textContent = editPrices ? '✅ सामान्य स्टोर देखें' : '✏️ खुद की कीमत डालें';
-      drawProducts();
-    });
     $('store-search').addEventListener('input', drawProducts);
     $('store-cat').addEventListener('change', drawProducts);
     drawProducts();
@@ -1616,6 +1554,155 @@
         showToast('❌ ' + err.message);
       }
     });
+  }
+
+  function renderAdminPortal() {
+    const u = state.user;
+    const mandi = state.overview.mandiBhav || [];
+    const prods = state.overview.products || [];
+    let activeTab = 'mandi';
+
+    const draw = () => {
+      $('admin-dashboard').innerHTML = `
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h2 style="color:var(--danger);">👑 वेबसाइट मालिक (Admin) प्राइस कंट्रोल — ${u.name}</h2>
+              <p style="color:var(--muted);font-size:14px;">केवल आप ही सभी मंडी भाव और स्टोर कीमतें बदल सकते हैं — किसान, व्यापारी व डिलीवरी पार्टनर सिर्फ देख सकते हैं।</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="adm-tab-mandi" class="btn ${activeTab === 'mandi' ? 'btn-primary' : 'btn-outline'} btn-sm">📊 मंडी भाव बदलें (${mandi.length})</button>
+              <button type="button" id="adm-tab-store" class="btn ${activeTab === 'store' ? 'btn-primary' : 'btn-outline'} btn-sm">🛒 स्टोर कीमत बदलें (${prods.length})</button>
+              <button type="button" id="adm-tab-pin" class="btn ${activeTab === 'pin' ? 'btn-primary' : 'btn-outline'} btn-sm">🔐 मालिक PIN बदलें</button>
+            </div>
+          </div>
+        </div>
+        <div id="admin-tab-body"></div>
+      `;
+
+      $('adm-tab-mandi').addEventListener('click', () => { activeTab = 'mandi'; draw(); });
+      $('adm-tab-store').addEventListener('click', () => { activeTab = 'store'; draw(); });
+      $('adm-tab-pin').addEventListener('click', () => { activeTab = 'pin'; draw(); });
+
+      const body = $('admin-tab-body');
+      if (activeTab === 'mandi') {
+        body.innerHTML = `
+          <div class="card">
+            <input id="adm-mandi-q" type="text" placeholder="🔍 फसल या मंडी खोजें..." style="margin-bottom:14px;" />
+            <div id="adm-mandi-list" class="cards-grid"></div>
+          </div>
+        `;
+        const renderM = () => {
+          const q = $('adm-mandi-q').value.trim().toLowerCase();
+          const list = mandi.filter(m => !q || m.crop.toLowerCase().includes(q) || m.mandi.toLowerCase().includes(q));
+          $('adm-mandi-list').innerHTML = list.map(m => `
+            <div class="item-card">
+              <strong>${m.crop}</strong>
+              <div style="font-size:12px;color:var(--muted);">📍 ${m.mandi} (${m.state})</div>
+              <label style="font-size:12px;">मुख्य मंडी भाव (₹/क्विंटल)</label>
+              <input type="number" class="adm-m-modal" value="${m.modal}" />
+              <div style="display:flex;gap:6px;">
+                <input type="number" class="adm-m-min" value="${m.min}" placeholder="Min" />
+                <input type="number" class="adm-m-max" value="${m.max}" placeholder="Max" />
+              </div>
+              <button type="button" class="btn btn-primary btn-sm adm-save-m" data-crop="${m.crop}">💾 भाव सेव करें</button>
+            </div>
+          `).join('');
+          $('adm-mandi-list').querySelectorAll('.adm-save-m').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const card = btn.closest('.item-card');
+              const modal = Number(card.querySelector('.adm-m-modal').value);
+              const min = Number(card.querySelector('.adm-m-min').value);
+              const max = Number(card.querySelector('.adm-m-max').value);
+              try {
+                const res = await api('/api/prices/update-mandi', {
+                  method: 'POST',
+                  body: JSON.stringify({ crop: btn.dataset.crop, min, max, modal })
+                });
+                const item = mandi.find(x => x.crop === res.crop);
+                if (item) { item.min = res.prices.min; item.max = res.prices.max; item.modal = res.prices.modal; item.trend = 'मालिक रेट ✓'; }
+                renderLiveTicker();
+                showToast(`✅ ${res.crop} का भाव ₹${res.prices.modal} अपडेट हो गया!`);
+              } catch (err) {
+                showToast('❌ ' + err.message);
+              }
+            });
+          });
+        };
+        $('adm-mandi-q').addEventListener('input', renderM);
+        renderM();
+      } else if (activeTab === 'store') {
+        body.innerHTML = `
+          <div class="card">
+            <input id="adm-store-q" type="text" placeholder="🔍 खाद, दवाई या सामान खोजें..." style="margin-bottom:14px;" />
+            <div id="adm-store-list" class="cards-grid"></div>
+          </div>
+        `;
+        const renderS = () => {
+          const q = $('adm-store-q').value.trim().toLowerCase();
+          const list = prods.filter(p => !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
+          $('adm-store-list').innerHTML = list.map(p => `
+            <div class="item-card">
+              <span class="badge">${p.category}</span>
+              <strong>${p.emoji} ${p.name}</strong>
+              <label style="font-size:12px;">कीमत (₹)</label>
+              <div class="otp-row">
+                <input type="number" class="adm-p-price" value="${p.price}" />
+                <button type="button" class="btn btn-primary btn-sm adm-save-p" data-id="${p.id}">💾 सेव</button>
+              </div>
+            </div>
+          `).join('');
+          $('adm-store-list').querySelectorAll('.adm-save-p').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const card = btn.closest('.item-card');
+              const price = Number(card.querySelector('.adm-p-price').value);
+              try {
+                const res = await api('/api/prices/update-product', {
+                  method: 'POST',
+                  body: JSON.stringify({ id: btn.dataset.id, price })
+                });
+                const p = prods.find(x => x.id === res.id);
+                if (p) p.price = res.price;
+                showToast(`✅ नई कीमत ₹${res.price} सेव हो गई!`);
+              } catch (err) {
+                showToast('❌ ' + err.message);
+              }
+            });
+          });
+        };
+        $('adm-store-q').addEventListener('input', renderS);
+        renderS();
+      } else {
+        body.innerHTML = `
+          <div class="card" style="max-width:480px;">
+            <h3 style="margin-bottom:10px;">🔐 अपना गुप्त एडमिन PIN बदलें</h3>
+            <form id="adm-pin-form" class="form-grid">
+              <div class="form-full">
+                <label>नया एडमिन PIN (कम से कम 4 अंक/अक्षर)</label>
+                <input id="adm-new-pin" type="password" minlength="4" placeholder="नया गुप्त PIN" required />
+              </div>
+              <div class="form-full">
+                <button type="submit" class="btn btn-danger btn-block">🔐 नया PIN सेव करें</button>
+              </div>
+            </form>
+          </div>
+        `;
+        $('adm-pin-form').addEventListener('submit', async e => {
+          e.preventDefault();
+          try {
+            await api('/api/admin/change-pin', {
+              method: 'POST',
+              body: JSON.stringify({ newPin: $('adm-new-pin').value.trim() })
+            });
+            e.target.reset();
+            showToast('✅ नया एडमिन PIN सेव हो गया!');
+          } catch (err) {
+            showToast('❌ ' + err.message);
+          }
+        });
+      }
+    };
+    draw();
   }
 
   function renderDeliveryPortal() {

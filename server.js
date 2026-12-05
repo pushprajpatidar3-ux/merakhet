@@ -152,7 +152,8 @@ const DEFAULT_DB = {
   customPrices: {
     mandi: {},
     products: {}
-  }
+  },
+  adminPin: process.env.ADMIN_PIN || '2026'
 };
 
 const DISTRICT_EN_MAP = {
@@ -258,6 +259,7 @@ function loadDb() {
     if (!parsed.customPrices) parsed.customPrices = { mandi: {}, products: {} };
     if (!parsed.customPrices.mandi) parsed.customPrices.mandi = {};
     if (!parsed.customPrices.products) parsed.customPrices.products = {};
+    if (!parsed.adminPin) parsed.adminPin = process.env.ADMIN_PIN || '2026';
     return parsed;
   } catch (err) {
     return JSON.parse(JSON.stringify(DEFAULT_DB));
@@ -274,7 +276,7 @@ function applyCustomMandiPrices(items, db) {
       min: Number(ov.min ?? it.min),
       max: Number(ov.max ?? it.max),
       modal: Number(ov.modal ?? it.modal),
-      trend: 'कस्टम रेट ✓'
+      trend: 'मालिक रेट ✓'
     };
   });
 }
@@ -590,6 +592,52 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, token, user });
     }
 
+    if (urlPath === '/api/auth/admin-login' && req.method === 'POST') {
+      const body = await readBody(req);
+      const human = verifyHuman(body);
+      if (!human.ok) return sendJson(res, 403, { error: human.reason });
+
+      const db = loadDb();
+      const pin = String(body.pin || '').trim();
+      const name = cleanText(body.name || 'वेबसाइट मालिक', 80);
+      if (!pin || pin !== String(db.adminPin || '2026')) {
+        return sendJson(res, 401, { error: 'एडमिन PIN गलत है। केवल वेबसाइट मालिक ही लॉगिन कर सकते हैं।' });
+      }
+      let admin = db.users.find(u => u.role === 'admin');
+      if (!admin) {
+        admin = {
+          id: 'admin-owner',
+          role: 'admin',
+          name,
+          phone: 'OWNER',
+          createdAt: new Date().toISOString()
+        };
+        db.users.push(admin);
+      } else if (body.name) {
+        admin.name = name;
+      }
+      const token = crypto.randomBytes(16).toString('hex');
+      db.sessions[token] = admin.id;
+      saveDb(db);
+      return sendJson(res, 200, { ok: true, token, user: admin });
+    }
+
+    if (urlPath === '/api/admin/change-pin' && req.method === 'POST') {
+      const db = loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही PIN बदल सकते हैं।' });
+      }
+      const body = await readBody(req);
+      const newPin = String(body.newPin || '').trim();
+      if (newPin.length < 4) {
+        return sendJson(res, 400, { error: 'नया PIN कम से कम 4 अक्षर/अंक का होना चाहिए।' });
+      }
+      db.adminPin = newPin;
+      saveDb(db);
+      return sendJson(res, 200, { ok: true });
+    }
+
     if (urlPath === '/api/auth/vayapari-login' && req.method === 'POST') {
       const body = await readBody(req);
       const human = verifyHuman(body);
@@ -785,7 +833,9 @@ const server = http.createServer(async (req, res) => {
     if (urlPath === '/api/prices/update-mandi' && req.method === 'POST') {
       const db = loadDb();
       const user = getSessionUser(req, db);
-      if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही मंडी भाव बदल सकते हैं।' });
+      }
       const body = await readBody(req);
       const crop = String(body.crop || '').trim();
       const modal = Number(body.modal);
@@ -802,7 +852,9 @@ const server = http.createServer(async (req, res) => {
     if (urlPath === '/api/prices/update-product' && req.method === 'POST') {
       const db = loadDb();
       const user = getSessionUser(req, db);
-      if (!user) return sendJson(res, 401, { error: 'कृपया पहले लॉगिन करें।' });
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक (Admin) ही स्टोर की कीमतें बदल सकते हैं।' });
+      }
       const body = await readBody(req);
       const id = String(body.id || '').trim();
       const price = Number(body.price);

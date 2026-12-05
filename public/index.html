@@ -280,6 +280,38 @@
             </div>
           </div>
         </form>
+
+        <!-- OWNER / ADMIN LOGIN FORM (ONLY WEBSITE OWNER) -->
+        <form id="form-admin" class="hidden">
+          <div class="notice-badge" style="background:#fef2f2;color:#991b1b;border-left-color:#dc2626;">👑 केवल वेबसाइट मालिक (Admin) लॉगिन — मंडी भाव व स्टोर कीमतें केवल मालिक ही बदल सकते हैं</div>
+          <div class="form-grid">
+            <div class="form-full">
+              <label for="a-name">मालिक का नाम</label>
+              <input id="a-name" type="text" value="पुष्पराज पाटीदार (मालिक)" required />
+            </div>
+            <div class="form-full">
+              <label for="a-pin">गुप्त एडमिन PIN (डिफ़ॉल्ट: 2026)</label>
+              <input id="a-pin" type="password" placeholder="गुप्त PIN डालें" required />
+            </div>
+            <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
+              <input id="a-hp" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+            <div class="form-full" style="background:#fef2f2;padding:12px;border-radius:12px;border:1.5px solid #dc2626;">
+              <label for="a-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <strong id="a-human-q">...</strong></label>
+              <div class="otp-row">
+                <input id="a-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
+                <button type="button" id="a-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+              </div>
+            </div>
+            <div class="form-full">
+              <button type="submit" class="btn btn-danger btn-block">🔐 मालिक पोर्टल खोलें</button>
+            </div>
+          </div>
+        </form>
+
+        <div style="text-align:center;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);">
+          <button type="button" id="btn-show-admin-login" class="btn btn-outline btn-sm">👑 वेबसाइट मालिक (Admin) लॉगिन</button>
+        </div>
       </div>
     </section>
 
@@ -311,6 +343,9 @@
 
     <!-- DELIVERY PARTNER PORTAL -->
     <section id="delivery-dashboard" class="hidden"></section>
+
+    <!-- WEBSITE OWNER ADMIN PORTAL -->
+    <section id="admin-dashboard" class="hidden"></section>
   </main>
 
   <footer id="main-footer" class="footer-help hidden" data-i18n="footerText">
