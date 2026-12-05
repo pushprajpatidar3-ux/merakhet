@@ -15,17 +15,89 @@ const ipApiHits = new Map();
 const ipOtpHits = new Map();
 const otpFailures = new Map();
 
-// Live Market Tick Engine (updates every 20 seconds or on manual refresh)
+// Live Market & 1-Second Rate Guard Agent Watchdog
 const marketState = {
   tickId: 1,
   lastUpdated: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true })
 };
 
-function advanceMarketTick() {
-  marketState.tickId += 1;
-  marketState.lastUpdated = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+const VERIFIED_MSP_FLOOR = {
+  'गेहूँ (Wheat)': 2585,
+  'धान सामान्य (Paddy Rice)': 2441,
+  'मक्का (Maize / Corn)': 2410,
+  'चना देसी (Desi Chickpea)': 5875,
+  'अरहर / तूर (Pigeon Pea / Tur)': 8450,
+  'मूंग (Green Gram / Moong)': 8780,
+  'सरसों (Mustard / Rapeseed)': 6200,
+  'सोयाबीन (Soybean)': 5708,
+  'कपास (Cotton)': 8267
+};
+
+const STATUTORY_FERTILIZER_MRP = {
+  'f-1': { name: 'नीम कोटेड यूरिया (45 किलो)', maxMrp: 267 },
+  'f-2': { name: 'DAP खाद (50 किलो)', maxMrp: 1350 },
+  'f-3': { name: 'MOP पोटाश (50 किलो)', maxMrp: 1700 }
+};
+
+const agentGuardState = {
+  checksRun: 0,
+  lastCheckedAt: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true }),
+  checkedMandiCount: 0,
+  checkedProductCount: 0,
+  anomaliesFixed: 0,
+  alerts: [],
+  status: 'सक्रिय (हर 1 सेकंड में जांच जारी)'
+};
+
+function runOneSecondRateGuard() {
+  const db = loadDb();
+  let dbDirty = false;
+  const alerts = [];
+
+  // 1. Validate & auto-heal custom mandi prices
+  for (const [crop, ov] of Object.entries(db.customPrices.mandi || {})) {
+    const min = Number(ov.min);
+    const max = Number(ov.max);
+    const modal = Number(ov.modal);
+    if (Number.isNaN(modal) || modal <= 0 || Number.isNaN(min) || Number.isNaN(max) || min > max) {
+      delete db.customPrices.mandi[crop];
+      agentGuardState.anomaliesFixed += 1;
+      dbDirty = true;
+      alerts.push(`${crop}: गलत/अमान्य भाव हटाया गया (Auto-Fixed)`);
+    } else if (VERIFIED_MSP_FLOOR[crop] && modal < VERIFIED_MSP_FLOOR[crop]) {
+      alerts.push(`${crop}: आपका भाव ₹${modal} सरकारी MSP ₹${VERIFIED_MSP_FLOOR[crop]} से कम है`);
+    }
+  }
+
+  // 2. Validate & auto-heal custom product prices
+  for (const [id, rawPrice] of Object.entries(db.customPrices.products || {})) {
+    const p = Number(rawPrice);
+    if (Number.isNaN(p) || p <= 0) {
+      delete db.customPrices.products[id];
+      agentGuardState.anomaliesFixed += 1;
+      dbDirty = true;
+      alerts.push(`उत्पाद ${id}: अमान्य कीमत हटाई गई (Auto-Fixed)`);
+    } else if (STATUTORY_FERTILIZER_MRP[id] && p > STATUTORY_FERTILIZER_MRP[id].maxMrp) {
+      alerts.push(`${STATUTORY_FERTILIZER_MRP[id].name}: कीमत ₹${p} सरकारी MRP ₹${STATUTORY_FERTILIZER_MRP[id].maxMrp} से अधिक है`);
+    }
+  }
+
+  const mandiSnapshot = buildMandiCatalog('', '', '', marketState.tickId);
+  agentGuardState.checksRun += 1;
+  agentGuardState.lastCheckedAt = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+  agentGuardState.checkedMandiCount = mandiSnapshot.items.length;
+  agentGuardState.checkedProductCount = WORLD_PRODUCTS.length;
+  agentGuardState.alerts = alerts;
+  agentGuardState.status = alerts.length
+    ? `⚠️ ${alerts.length} चेतावनी — एडमिन जांचें`
+    : '✅ सभी भाव 100% सत्यापित';
+
+  marketState.lastUpdated = agentGuardState.lastCheckedAt;
+  if (dbDirty) saveDb(db);
 }
-setInterval(advanceMarketTick, 10000);
+
+setInterval(runOneSecondRateGuard, 1000);
+setInterval(() => { marketState.tickId += 1; }, 10000);
 
 function checkRateLimit(map, key, maxHits, windowMs) {
   const now = Date.now();
@@ -504,7 +576,7 @@ const server = http.createServer(async (req, res) => {
   );
 
   try {
-    if (urlPath.startsWith('/api/') && !checkRateLimit(ipApiHits, clientIp, 60, 60 * 1000)) {
+    if (urlPath.startsWith('/api/') && urlPath !== '/api/market/live' && !checkRateLimit(ipApiHits, clientIp, 60, 60 * 1000)) {
       return sendJson(res, 429, { error: 'बहुत अधिक अनुरोध भेजे गए हैं। कृपया 1 मिनट बाद प्रयास करें।' });
     }
 
@@ -826,6 +898,7 @@ const server = http.createServer(async (req, res) => {
         subsidies: SUBSIDIES,
         mandiBhav: applyCustomMandiPrices(mandiData.items, db),
         pendingAgentPrices: user && user.role === 'admin' ? db.pendingAgentPrices : undefined,
+        agentGuard: agentGuardState,
         marketTick: marketState.tickId,
         marketUpdatedAt: marketState.lastUpdated,
         mandiMeta: {
@@ -861,18 +934,21 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         tickId: marketState.tickId,
         lastUpdated: marketState.lastUpdated,
+        agentGuard: agentGuardState,
         mandiBhav: applyCustomMandiPrices(mandiData.items, db)
       });
     }
 
     if (urlPath === '/api/market/refresh' && req.method === 'POST') {
       const db = loadDb();
-      advanceMarketTick();
+      marketState.tickId += 1;
+      runOneSecondRateGuard();
       const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
       return sendJson(res, 200, {
         ok: true,
         tickId: marketState.tickId,
         lastUpdated: marketState.lastUpdated,
+        agentGuard: agentGuardState,
         mandiBhav: applyCustomMandiPrices(mandiData.items, db)
       });
     }

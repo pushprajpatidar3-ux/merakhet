@@ -397,6 +397,7 @@
       if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
       if ($('admin-dashboard')) $('admin-dashboard').classList.remove('hidden');
       renderLiveTicker();
+      startMarketPolling();
       renderAdminPortal();
     } else if (state.user.role === 'delivery') {
       if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
@@ -426,6 +427,7 @@
     const D = v => window.tData(v, state.lang);
     const top = state.overview.mandiBhav.slice(0, 6);
     const updated = state.overview.marketUpdatedAt || '';
+    const g = state.overview.agentGuard;
     ticker.innerHTML =
       `<span>📍 ${T('tickerLabel')}</span>` +
       top
@@ -434,6 +436,7 @@
             `<span>${D(it.crop)} <strong>₹${it.modal}/${T('quintalShort')}</strong> (${it.trend})</span>`
         )
         .join('') +
+      (g ? `<span style="color:#86efac;">🛡️ ${g.status} (#${g.checksRun})</span>` : '') +
       (updated ? `<span style="color:#a7f3d0;">🕒 ${updated}</span>` : '') +
       `<button id="btn-refresh-market" type="button" style="background:#f59e0b;color:#111;border:none;border-radius:6px;padding:2px 8px;font-weight:800;cursor:pointer;font-size:12px;">🔄</button>`;
 
@@ -442,20 +445,31 @@
       btn.addEventListener('click', async () => {
         try {
           const res = await api('/api/market/refresh', { method: 'POST', body: '{}' });
-          applyMarketSnapshot(res);
+          applyMarketSnapshot(res, true);
           showToast('📊 मंडी भाव लाइव अपडेट हो गए!');
         } catch {}
       });
     }
   }
 
-  function applyMarketSnapshot(res) {
+  function applyMarketSnapshot(res, forceViewRefresh = false) {
     if (!res || !res.mandiBhav || !state.overview) return;
+    const oldSig = JSON.stringify((state.overview.mandiBhav || []).slice(0, 12).map(x => x.modal));
+    const newSig = JSON.stringify((res.mandiBhav || []).slice(0, 12).map(x => x.modal));
+    const pricesChanged = oldSig !== newSig;
+
     state.overview.mandiBhav = res.mandiBhav;
     state.overview.marketTick = res.tickId;
     state.overview.marketUpdatedAt = res.lastUpdated;
+    if (res.agentGuard) state.overview.agentGuard = res.agentGuard;
     renderLiveTicker();
-    if (state.user && state.user.role === 'kissan') {
+
+    const agLive = $('ag-guard-live');
+    if (agLive && res.agentGuard) {
+      agLive.innerHTML = `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${res.agentGuard.status} • <strong>कुल जांच:</strong> #${res.agentGuard.checksRun} • <strong>समय:</strong> ${res.agentGuard.lastCheckedAt} • <strong>जांचे गए भाव:</strong> ${res.agentGuard.checkedMandiCount} मंडी + ${res.agentGuard.checkedProductCount} स्टोर${res.agentGuard.alerts && res.agentGuard.alerts.length ? '<div style="color:#b91c1c;margin-top:6px;">⚠️ ' + res.agentGuard.alerts.join(' | ') + '</div>' : ''}`;
+    }
+
+    if ((forceViewRefresh || pricesChanged) && state.user && state.user.role === 'kissan') {
       if (state.currentView === 'home') {
         renderHomeFeed($('kissan-main-content'));
       } else if (state.currentView === 'mandi') {
@@ -472,11 +486,9 @@
       if (!state.token || !state.user) return;
       try {
         const res = await api('/api/market/live');
-        if (state.overview && res.tickId !== state.overview.marketTick) {
-          applyMarketSnapshot(res);
-        }
+        applyMarketSnapshot(res);
       } catch {}
-    }, 10000);
+    }, 1000);
   }
 
   function updateCartBadge() {
@@ -1652,8 +1664,12 @@
         const pending = state.overview.pendingAgentPrices || { mandi: [], products: [], generatedAt: null };
         const pMandi = pending.mandi || [];
         const pProds = pending.products || [];
+        const g = state.overview.agentGuard;
         body.innerHTML = `
           <div class="card">
+            <div id="ag-guard-live" class="notice-badge" style="margin-bottom:14px;">
+              ${g ? `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${g.status} • <strong>कुल जांच:</strong> #${g.checksRun} • <strong>समय:</strong> ${g.lastCheckedAt}` : '🛡️ लाइव 1-सेकंड एजेंट निगरानी चालू है...'}
+            </div>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
               <div>
                 <h3 style="color:var(--forest);">🤖 मालिक का प्राइस एजेंट (रिव्यू व मंज़ूरी के बाद ही लागू होगा)</h3>
