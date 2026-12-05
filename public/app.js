@@ -646,7 +646,6 @@
             <div style="font-size:14px;color:var(--muted);">${T('minLbl')}: ₹${item.min} | ${T('maxLbl')}: ₹${item.max}</div>
           `}
           <div style="font-size:14px;">📍 ${D(item.mandi)} (${D(item.state)})</div>
-          <a href="https://www.google.com/search?q=${encodeURIComponent(item.crop + ' ' + item.mandi + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="margin-top:4px;">🔍 Google पर आज का भाव देखें</a>
         </div>
       `).join('') || '<p>No results.</p>';
 
