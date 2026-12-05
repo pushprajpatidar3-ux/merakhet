@@ -1,4 +1,5 @@
 node_modules/
+database/db.json
 data/db.json
 rough/
 .env

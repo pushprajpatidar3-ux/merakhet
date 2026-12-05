@@ -19,8 +19,14 @@ A fast, lightweight, farmer-friendly Indian AgriTech web platform built with zer
 - **Anti-Bot Security**: Rate limiting, OTP brute-force lockout, honeypot traps, CSP/security headers, and farmer-friendly human math challenge.
 - **Kisan Helpline**: Always-accessible `1800-180-1551`.
 
+## Project Structure
+- `frontend/` — HTML5, CSS3, Vanilla JS, 23-language i18n dictionary, and agricultural images (`index.html`, `styles.css`, `app.js`, `i18n.js`, `images/`)
+- `backend/` — Node.js HTTP server (`server.js`), anti-bot security & rate limiting (`security.js`), and live weather / Google News RSS / 1-second Rate Guard Agent / AI chatbot services (`services.js`)
+- `database/` — JSON database layer (`db.js`, `db.json` auto-generated at runtime) and global crops, mandis, farm supplies & subsidies catalog (`catalog.js`)
+- `n8n/` — Ready-to-import n8n Kissan Mitra workflow (`merakhet-kissan-chatbot.json`)
+
 ## Run Locally
 ```bash
-node server.js
+node backend/server.js
 ```
-Then open **http://localhost:3000** in your browser.
+(Or `node server.js` / `npm start`) — then open **http://localhost:3000** in your browser.
