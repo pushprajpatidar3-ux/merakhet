@@ -46,6 +46,17 @@ const {
   buildChatbotReply
 } = require('./services');
 
+const INDIA_LOCATIONS = require('../database/india-locations');
+
+const INDIA_LOCATIONS_SCRIPT = `(function(){
+  var data = ${JSON.stringify({ states: INDIA_LOCATIONS.states, popularVillages: INDIA_LOCATIONS.popularVillages })};
+  data.parseDistrictEntry = function(entry) {
+    var parts = String(entry || '').split('|');
+    return { en: parts[0], hi: parts[1] || parts[0] };
+  };
+  window.MK_INDIA_LOCATIONS = data;
+})();`;
+
 const PORT = process.env.PORT || 3000;
 const FRONTEND_DIR = path.join(__dirname, '..', 'frontend');
 
@@ -998,6 +1009,14 @@ const server = http.createServer(async (req, res) => {
       }
 
       return sendJson(res, 200, { ok: true, cropName, healthyPct, damagedPct, issue, steps });
+    }
+
+    if (urlPath === '/india-locations.js' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600'
+      });
+      return res.end(INDIA_LOCATIONS_SCRIPT);
     }
 
     // Serve static frontend files from frontend/

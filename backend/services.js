@@ -1,7 +1,7 @@
 const { loadDb, saveDb } = require('../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../database/catalog');
 const { cleanText } = require('./security');
-const INDIA_LOCATIONS = require('../frontend/india-locations');
+const INDIA_LOCATIONS = require('../database/india-locations');
 
 const STATIC_CATALOG = {
   helpline: '1800-180-1551',
