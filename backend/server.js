@@ -93,7 +93,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (fs.existsSync(resolved.filePath) && fs.statSync(resolved.filePath).isFile()) {
       const ext = path.extname(resolved.filePath).toLowerCase();
-      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      const cacheHdr = /\.(html|js|css)$/i.test(ext) ? 'no-cache, must-revalidate' : 'public, max-age=3600';
+      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream', 'Cache-Control': cacheHdr });
       return fs.createReadStream(resolved.filePath).pipe(res);
     }
 

@@ -132,6 +132,10 @@ async function handleAdminRoutes(req, res, { urlPath }) {
       aiRefined
     });
     await saveDb(db);
+    const updatedCatalog = buildMandiCatalog('', '', '', marketState.tickId, {
+      customMandiPrices: db.customPrices && db.customPrices.mandi,
+      limit: 24
+    });
     return sendJson(res, 200, {
       ok: true,
       autoAppliedCount,
@@ -140,7 +144,16 @@ async function handleAdminRoutes(req, res, { urlPath }) {
       agentGuard: agentGuardState,
       pendingAgentPrices: db.pendingAgentPrices,
       agentAuditLog: db.agentAuditLog.slice(0, 24),
-      mandiBhav: applyCustomMandiPrices(mandiData.items, db),
+      mandiBhav: applyCustomMandiPrices(updatedCatalog.items, db),
+      mandisDirectory: updatedCatalog.mandis || [],
+      mandiMeta: {
+        totalCrops: updatedCatalog.totalCrops,
+        totalMandis: updatedCatalog.totalMandis,
+        totalStates: updatedCatalog.totalStates,
+        totalDistricts: updatedCatalog.totalDistricts,
+        categories: updatedCatalog.categories,
+        states: updatedCatalog.states
+      },
       products: applyCustomProductPrices(WORLD_PRODUCTS, db)
     }), true;
   }

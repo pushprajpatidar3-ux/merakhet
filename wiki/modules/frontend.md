@@ -19,7 +19,7 @@ Served directly as static files (`index.html`, `styles.css`, `app.js`, `i18n.js`
   - `account` (name/state/district/village edit only) & `settings` (direct live AI Chatbot without webhook URLs)
 - **Vayapari Portal (`vayapari-dashboard`):** Live trader profile form (`#vap-profile-form`) + incoming farmer pickup requests.
 - **Delivery Portal (`delivery-dashboard`):** Real store order status updates unlocked only after Admin verification (`verifiedByAdmin: true`).
-- **Admin Portal (`admin-dashboard`):** `🤖 AI प्राइस एजेंट` (100% autonomous AI pricing — review mode removed), `🎛️ रखें / हटाएं कंट्रोल`, `👥 उपयोगकर्ता / सत्यापन` (verify Delivery/Traders & delete/suspend accounts), `💳 पेमेंट गेटवे` (Razorpay/Cashfree keys + order ledger), `📸 AI विज़न` (Gemini/OpenAI keys + test button), `📊 मंडी भाव`, `🛒 स्टोर कीमत`, `🔐 PIN`.
+- **Admin Portal (`admin-dashboard`):** `🤖 AI प्राइस एजेंट` (100% autonomous AI pricing — review mode removed), `🎛️ रखें / हटाएं कंट्रोल`, `👥 उपयोगकर्ता / सत्यापन` (verify Delivery/Traders & delete/suspend accounts), `💳 पेमेंट गेटवे` (Razorpay/Cashfree keys + order ledger), `📸 AI विज़न` (Gemini/OpenAI keys + test button), `📊 मंडी व भाव` (shared All-India 36 States × 782 Districts × 935+ Mandis Explorer + direct crop rate overrides), `🛒 स्टोर कीमत`, `🔐 PIN`.
 
 ## 3. Multilingual Engine (`frontend/i18n.js`)
 Provides `window.t(key, lang)` and `window.tData(val, lang)` across **23 languages** (`hi`, `en`, `pa`, `mr`, `gu`, `bn`, `ta`, `te`, `kn`, `ml`, `or`, `as`, `ur`, `ks`, `kok`, `mai`, `mni`, `ne`, `brx`, `doi`, `sat`, `sd`, `sa`) with dynamic UI re-rendering on language switch.

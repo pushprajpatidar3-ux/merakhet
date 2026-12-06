@@ -135,6 +135,7 @@ async function runTests() {
     assert(!appJs.includes('btn-run-price-agent') && !appJs.includes('chk-agent-auto') && !appJs.includes('रिव्यू मोड'), 'Admin Price Agent must not contain review mode UI');
     assert(appJs.includes('btn-run-agent-auto') && appJs.includes('AI प्राइस एजेंट'), 'Autonomous AI Price Agent controls must exist');
     assert(appJs.includes('mandi-district') && appJs.includes('mandi-tier') && appJs.includes('mandi-rate-table'), 'Mandi UI must expose State/District/Mandi-size filters and crop rate table');
+    assert(appJs.includes('mountAllIndiaMandiExplorer') && appJs.includes('adm-mandi-explorer'), 'Admin Mandi tab must also expose shared All-India Mandi Explorer');
     assert(!appJs.includes('तहसील'), 'Frontend must adhere to non-tehsil naming policy');
 
     // Old n8n endpoints removed
