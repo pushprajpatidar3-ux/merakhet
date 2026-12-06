@@ -129,9 +129,6 @@ function resolveSignUpUser(db, { role, phone, password, name = '', createDefault
   }
   let user = db.users.find(u => u.phone === phone && u.role === role);
   if (user) {
-    if (user.suspended) {
-      return { status: 403, error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' };
-    }
     if (user.passwordHash) {
       if (!verifyPassword(password, user.passwordHash)) {
         recordPasswordFailure(failKey);
@@ -140,7 +137,13 @@ function resolveSignUpUser(db, { role, phone, password, name = '', createDefault
           error: 'इस मोबाइल नंबर से खाता पहले से बना है! सही पासवर्ड डालें या "साइन इन" टैब से लॉगिन करें।'
         };
       }
+      if (user.suspended) {
+        return { status: 403, error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' };
+      }
     } else {
+      if (user.suspended) {
+        return { status: 403, error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' };
+      }
       if (isWeakPassword(password, phone, name)) {
         return {
           status: 400,

@@ -105,7 +105,7 @@ async function testAuthHttpFlows() {
     });
     assert.strictEqual(hijackK.status, 401);
 
-    // 5. Sign In checks (wrong password, wrong role hint, valid password)
+    // 5. Sign In checks (generic 401 across wrong password, wrong role & unknown phone to prevent account enumeration)
     ch = await getSolvedChallenge(baseUrl);
     const badSi = await postJson('/api/auth/signin', {
       role: 'kissan', phone: '9826500115', password: 'wrong@12', ...ch
@@ -116,7 +116,15 @@ async function testAuthHttpFlows() {
     const roleHint = await postJson('/api/auth/signin', {
       role: 'vayapari', phone: '9826500115', password: 'kisan@12', ...ch
     });
-    assert.strictEqual(roleHint.status, 404);
+    assert.strictEqual(roleHint.status, 401);
+    assert.strictEqual(roleHint.data.error, badSi.data.error, 'Sign-in must return identical generic message to block role/phone enumeration');
+
+    ch = await getSolvedChallenge(baseUrl);
+    const unknownSi = await postJson('/api/auth/signin', {
+      role: 'kissan', phone: '9826500999', password: 'wrong@12', ...ch
+    });
+    assert.strictEqual(unknownSi.status, 401);
+    assert.strictEqual(unknownSi.data.error, badSi.data.error, 'Sign-in must return identical generic message for unregistered phone');
 
     ch = await getSolvedChallenge(baseUrl);
     const goodSi = await postJson('/api/auth/signin', {

@@ -72,23 +72,15 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       return sendJson(res, 429, { error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' }), true;
     }
     const user = db.users.find(u => u.phone === phone && u.role === role);
-    if (!user) {
-      const otherAccount = db.users.find(u => u.phone === phone && u.role !== 'admin');
-      if (otherAccount) {
-        return sendJson(res, 404, { error: 'यह नंबर अलग खाते (किसान/व्यापारी/डिलीवरी) में पंजीकृत है — ऊपर सही टैब चुनें।' }), true;
-      }
-      return sendJson(res, 404, { error: 'इस मोबाइल नंबर से खाता नहीं मिला। कृपया पहले "नया खाता (Sign Up)" में पासवर्ड बनाकर रजिस्टर करें।' }), true;
+    if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+      recordPasswordFailure(failKey);
+      recordPasswordFailure(ipFailKey);
+      return sendJson(res, 401, {
+        error: 'अमान्य मोबाइल नंबर, खाता प्रकार या पासवर्ड। कृपया सही विवरण जांचें या "नया खाता (Sign Up)" से पंजीकरण करें।'
+      }), true;
     }
     if (user.suspended) {
       return sendJson(res, 403, { error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' }), true;
-    }
-    if (!user.passwordHash) {
-      return sendJson(res, 400, { error: 'इस पुराने खाते पर अभी पासवर्ड सेट नहीं है। कृपया "नया खाता (Sign Up)" टैब से 8 अक्षर का पासवर्ड सेट करें।' }), true;
-    }
-    if (!verifyPassword(password, user.passwordHash)) {
-      recordPasswordFailure(failKey);
-      recordPasswordFailure(ipFailKey);
-      return sendJson(res, 401, { error: 'गलत पासवर्ड! कृपया सही पासवर्ड डालें।' }), true;
     }
     otpFailures.delete(failKey);
     otpFailures.delete(ipFailKey);
