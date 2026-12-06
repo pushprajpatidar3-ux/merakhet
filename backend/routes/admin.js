@@ -18,7 +18,7 @@ const {
 } = require('../services');
 const { testPaymentGatewayConnection } = require('../payments');
 const { testAiVisionConnection } = require('../ai-vision');
-const { buildTraderDirectoryItem, requireRole } = require('./helpers');
+const { applyConfigFields, buildTraderDirectoryItem, requireRole } = require('./helpers');
 
 async function handleAdminRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/admin/change-pin' && req.method === 'POST') {
@@ -50,7 +50,10 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     const targetId = cleanText(body.userId || '', 60);
     const target = (db.users || []).find(u => u && u.id === targetId && u.role !== 'admin');
     if (!target) return sendJson(res, 404, { error: 'उपयोगकर्ता नहीं मिला।' }), true;
-    if (typeof body.verifiedByAdmin === 'boolean') target.verifiedByAdmin = body.verifiedByAdmin;
+    if (typeof body.verifiedByAdmin === 'boolean') {
+      target.verifiedByAdmin = body.verifiedByAdmin;
+      target.verificationStatus = body.verifiedByAdmin ? 'VERIFIED' : 'PENDING_VERIFICATION';
+    }
     if (typeof body.suspended === 'boolean') target.suspended = body.suspended;
     if (typeof body.isActive === 'boolean' && target.role === 'vayapari') target.isActive = body.isActive;
 
@@ -248,16 +251,11 @@ async function handleAdminRoutes(req, res, { urlPath }) {
       : (db.paymentConfig.provider || 'none');
 
     db.paymentConfig.provider = nextProvider;
-    if (body.razorpayKeyId !== undefined && String(body.razorpayKeyId).trim() !== '') db.paymentConfig.razorpayKeyId = cleanText(body.razorpayKeyId, 120);
-    if (body.clearRazorpayKeyId === true) db.paymentConfig.razorpayKeyId = '';
-    if (body.razorpayKeySecret !== undefined && String(body.razorpayKeySecret).trim() !== '') db.paymentConfig.razorpayKeySecret = cleanText(body.razorpayKeySecret, 160);
-    if (body.clearRazorpaySecret === true) db.paymentConfig.razorpayKeySecret = '';
-    if (body.razorpayWebhookSecret !== undefined && String(body.razorpayWebhookSecret).trim() !== '') db.paymentConfig.razorpayWebhookSecret = cleanText(body.razorpayWebhookSecret, 160);
-    if (body.clearRazorpayWebhookSecret === true) db.paymentConfig.razorpayWebhookSecret = '';
-    if (body.cashfreeAppId !== undefined && String(body.cashfreeAppId).trim() !== '') db.paymentConfig.cashfreeAppId = cleanText(body.cashfreeAppId, 120);
-    if (body.clearCashfreeAppId === true) db.paymentConfig.cashfreeAppId = '';
-    if (body.cashfreeSecretKey !== undefined && String(body.cashfreeSecretKey).trim() !== '') db.paymentConfig.cashfreeSecretKey = cleanText(body.cashfreeSecretKey, 160);
-    if (body.clearCashfreeSecret === true) db.paymentConfig.cashfreeSecretKey = '';
+    applyConfigFields(db.paymentConfig, body, [
+      ['razorpayKeyId', 'clearRazorpayKeyId', 120], ['razorpayKeySecret', 'clearRazorpaySecret', 160],
+      ['razorpayWebhookSecret', 'clearRazorpayWebhookSecret', 160],
+      ['cashfreeAppId', 'clearCashfreeAppId', 120], ['cashfreeSecretKey', 'clearCashfreeSecret', 160]
+    ]);
     if (body.cashfreeMode === 'sandbox' || body.cashfreeMode === 'production') db.paymentConfig.cashfreeMode = body.cashfreeMode;
 
     await saveDb(db);
@@ -291,12 +289,10 @@ async function handleAdminRoutes(req, res, { urlPath }) {
       : (db.aiConfig.provider || 'none');
 
     db.aiConfig.provider = nextProvider;
-    if (body.geminiApiKey !== undefined && String(body.geminiApiKey).trim() !== '') db.aiConfig.geminiApiKey = cleanText(body.geminiApiKey, 180);
-    if (body.clearGeminiKey === true) db.aiConfig.geminiApiKey = '';
-    if (body.geminiModel !== undefined && String(body.geminiModel).trim() !== '') db.aiConfig.geminiModel = cleanText(body.geminiModel, 80);
-    if (body.openaiApiKey !== undefined && String(body.openaiApiKey).trim() !== '') db.aiConfig.openaiApiKey = cleanText(body.openaiApiKey, 200);
-    if (body.clearOpenaiKey === true) db.aiConfig.openaiApiKey = '';
-    if (body.openaiModel !== undefined && String(body.openaiModel).trim() !== '') db.aiConfig.openaiModel = cleanText(body.openaiModel, 80);
+    applyConfigFields(db.aiConfig, body, [
+      ['geminiApiKey', 'clearGeminiKey', 180], ['geminiModel', '', 80],
+      ['openaiApiKey', 'clearOpenaiKey', 200], ['openaiModel', '', 80]
+    ]);
 
     await saveDb(db);
     const testResult = body.testConnection === true

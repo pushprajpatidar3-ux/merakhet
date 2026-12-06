@@ -1950,7 +1950,7 @@
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <strong style="font-size:18px;color:var(--green-dark);">🏪 ${escapeHtml(v.name)}</strong>
-            <span class="badge">${v.verifiedByAdmin ? '✅ एडमिन सत्यापित व्यापारी' : '🆕 स्वयं पंजीकृत व्यापारी'}</span>
+            <span class="badge">${v.verifiedByAdmin ? '✅ एडमिन सत्यापित व्यापारी' : '⏳ सत्यापन लंबित व्यापारी'}</span>
           </div>
           <div>📱 ${escapeHtml(T('mobileLbl'))}: <strong>${escapeHtml(v.phone)}</strong></div>
           <div>🏘️ ${escapeHtml(T('villageLbl'))}: <strong>${escapeHtml(v.village)}</strong> ${v.district ? `(${escapeHtml(v.district)}${v.state ? ', ' + escapeHtml(D(v.state)) : ''})` : (v.state ? `(${escapeHtml(D(v.state))})` : '')}</div>
@@ -3091,7 +3091,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <div>
             <h2 style="color:var(--green-dark);">🏪 व्यापारी पोर्टल — ${escapeHtml(u.name)}</h2>
-            <p style="color:var(--muted);">📱 ${escapeHtml(u.phone)} • ${u.verifiedByAdmin ? '✅ एडमिन सत्यापित व्यापारी' : '🆕 स्वयं पंजीकृत व्यापारी'} • 📍 ${escapeHtml(u.village || '')}${u.district ? ', ' + escapeHtml(u.district) : ''}</p>
+            <p style="color:var(--muted);">📱 ${escapeHtml(u.phone)} • ${u.verifiedByAdmin ? '✅ एडमिन सत्यापित व्यापारी (VERIFIED)' : '⏳ एडमिन सत्यापन लंबित (PENDING_VERIFICATION)'} • 📍 ${escapeHtml(u.village || '')}${u.district ? ', ' + escapeHtml(u.district) : ''}</p>
           </div>
           <span class="badge">${u.isActive !== false ? '🟢 किसानों को दिख रहे हैं' : '🔴 प्रोफ़ाइल अभी छुपी है'}</span>
         </div>

@@ -7,6 +7,8 @@ const {
   verifyPassword,
   sanitizeUser,
   cleanText,
+  isValidStrictName,
+  sanitizeStrictName,
   safeEqualStrings,
   verifyHuman,
   parseCookies,
@@ -109,6 +111,9 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!name || !village || !district || !state) {
       return sendJson(res, 400, { error: 'कृपया नाम, राज्य, जिला और गाँव भरें।' }), true;
     }
+    if (!isValidStrictName(name, 80) || !isValidStrictName(village, 60) || !isValidStrictName(district, 60) || !isValidStrictName(state, 60)) {
+      return sendJson(res, 400, { error: 'कृपया नाम और गाँव/जिला में केवल मान्य अक्षर व अंक लिखें (विशेष HTML/कोड चिह्न मान्य नहीं हैं)।' }), true;
+    }
     if (db.users.find(u => u.phone === phone && u.role === 'vayapari')) {
       return sendJson(res, 403, { error: 'यह नंबर व्यापारी के रूप में पंजीकृत है। किसान लॉगिन में केवल किसान ही लॉगिन कर सकते हैं।' }), true;
     }
@@ -121,11 +126,11 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
     const user = resUser.user;
-    user.name = cleanText(name, 80);
+    user.name = sanitizeStrictName(name, 80);
     user.phone = phone;
-    user.village = cleanText(village, 60);
-    user.district = cleanText(district, 60);
-    user.state = cleanText(state, 60);
+    user.village = sanitizeStrictName(village, 60);
+    user.district = sanitizeStrictName(district, 60);
+    user.state = sanitizeStrictName(state, 60);
     delete user.tehsil;
     delete user.pincode;
 
@@ -177,15 +182,18 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!name || !address) {
       return sendJson(res, 400, { error: 'कृपया नाम और पूरा पता भरें।' }), true;
     }
+    if (!isValidStrictName(name, 80) || (village && !isValidStrictName(village, 60))) {
+      return sendJson(res, 400, { error: 'कृपया नाम और गाँव/मंडी में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    }
     const resUser = resolveSignUpUser(db, { role: 'vayapari', phone, password });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
     const user = resUser.user;
-    user.name = cleanText(name, 80);
+    user.name = sanitizeStrictName(name, 80);
     user.phone = phone;
-    user.village = cleanText(village || 'मुख्य मंडी', 60);
-    if (district) user.district = cleanText(district, 60);
-    if (state) user.state = cleanText(state, 60);
+    user.village = sanitizeStrictName(village || 'मुख्य मंडी', 60) || 'मुख्य मंडी';
+    if (district) user.district = sanitizeStrictName(district, 60);
+    if (state) user.state = sanitizeStrictName(state, 60);
     user.address = cleanText(address, 200);
     const parsedCrops = parseCropsBuying(cropsBuying);
     if (parsedCrops.length) user.cropsBuying = parsedCrops;
@@ -195,6 +203,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (timings) user.timings = cleanText(timings, 80);
     if (typeof user.isActive !== 'boolean') user.isActive = true;
     if (typeof user.verifiedByAdmin !== 'boolean') user.verifiedByAdmin = false;
+    user.verificationStatus = user.verifiedByAdmin ? 'VERIFIED' : 'PENDING_VERIFICATION';
     delete user.aadhaarMasked;
 
     const dirIdx = db.vayapariDirectory.findIndex(v => v.id === user.id || v.phone === user.phone);
@@ -216,16 +225,20 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!name || !serviceArea) {
       return sendJson(res, 400, { error: 'कृपया नाम और डिलीवरी क्षेत्र भरें।' }), true;
     }
+    if (!isValidStrictName(name, 80) || !isValidStrictName(serviceArea, 100)) {
+      return sendJson(res, 400, { error: 'कृपया नाम और क्षेत्र में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    }
     const resUser = resolveSignUpUser(db, { role: 'delivery', phone, password });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
     const user = resUser.user;
-    user.name = cleanText(name, 80);
+    user.name = sanitizeStrictName(name, 80);
     user.phone = phone;
     user.vehicleType = cleanText(vehicleType || 'लोडिंग ऑटो / पिकअप', 50);
     user.vehicleNumber = cleanText(vehicleNumber || 'उपलब्ध', 30);
-    user.serviceArea = cleanText(serviceArea, 100);
+    user.serviceArea = sanitizeStrictName(serviceArea, 100);
     if (typeof user.verifiedByAdmin !== 'boolean') user.verifiedByAdmin = false;
+    user.verificationStatus = user.verifiedByAdmin ? 'VERIFIED' : 'PENDING_VERIFICATION';
     delete user.aadhaarMasked;
 
     const token = createSession(db, user);
@@ -246,10 +259,16 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!auth) return true;
     const { db, user } = auth;
     const body = await readBody(req);
-    if (body.name) user.name = cleanText(body.name, 80);
-    if (body.village) user.village = cleanText(body.village, 60);
-    if (body.district) user.district = cleanText(body.district, 60);
-    if (body.state) user.state = cleanText(body.state, 60);
+    if (body.name && !isValidStrictName(body.name, 80)) {
+      return sendJson(res, 400, { error: 'नाम में अमान्य चिह्न (जैसे <, >, {, }) न डालें।' }), true;
+    }
+    if (body.village && !isValidStrictName(body.village, 60)) {
+      return sendJson(res, 400, { error: 'गाँव के नाम में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    }
+    if (body.name) user.name = sanitizeStrictName(body.name, 80);
+    if (body.village) user.village = sanitizeStrictName(body.village, 60);
+    if (body.district) user.district = sanitizeStrictName(body.district, 60);
+    if (body.state) user.state = sanitizeStrictName(body.state, 60);
     delete user.tehsil;
     delete user.pincode;
     await saveDb(db);

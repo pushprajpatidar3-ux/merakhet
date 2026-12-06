@@ -17,7 +17,7 @@
   - Issues HMAC-SHA256 signed challenges with a random 6-byte `nonce`, `usedChallenges` single-use replay rejection (`HTTP 403`), inline `svgDataUri` image (`data:image/svg+xml;base64,...`) preventing DOM text scraping, `crypto.timingSafeEqual`, minimum 600ms delay, 15-minute expiry, and hidden `website_hp` honeypot trap.
 - **Indian Phone & Safe Sanitization:**
   - `isValidIndianPhone` enforces `^[6-9]\d{9}$`, blocks repeated digits, and blocks `BLOCKED_FAKE_PHONES`.
-  - `cleanText(val, maxLen)` strips ASCII control characters and `<` / `>`.
+  - `cleanText(val, maxLen)` strips ASCII control characters and `<` / `>`; `isValidStrictName` & `sanitizeStrictName` enforce Unicode letter/digit allowlists (`\p{L}\p{M}\p{N}`) and reject injection delimiters on names, custom villages, districts, states, and trader profiles (`HTTP 400`).
   - `sanitizeUser(user)` omits `passwordHash`, `tehsil`, `pincode`, `aadhaarMasked`.
 - **HTTP, HSTS, Cache & CSP Headers (`applySecurityHeaders`, `sendJson`):**
   - Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(self), camera=(self), microphone=()`, `Strict-Transport-Security` on HTTPS, and `Cache-Control: no-store` on API JSON responses.

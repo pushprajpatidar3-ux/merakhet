@@ -9,6 +9,8 @@ const DB_FILE = path.join(WORKSPACE, 'database', 'db.json');
 const {
   isWeakPassword,
   cleanText,
+  isValidStrictName,
+  sanitizeStrictName,
   signSessionToken,
   verifySessionToken
 } = require(path.join(WORKSPACE, 'backend', 'security'));
@@ -22,9 +24,14 @@ function testUnitHardening() {
   assert.strictEqual(isWeakPassword('password', '9826500111'), true);
   assert.strictEqual(isWeakPassword('kisan@99', '9826500111'), false);
 
-  // 2. Control-char & HTML bracket stripping
+  // 2. Control-char & strict Unicode allowlist for Indian names / villages
   const sanitized = cleanText('सांवेर\u0000 <script>alert(1)</script> गाँव');
   assert(!sanitized.includes('<') && !sanitized.includes('>') && !sanitized.includes('\u0000'));
+  assert.strictEqual(isValidStrictName('पुष्पराज पाटीदार'), true);
+  assert.strictEqual(isValidStrictName('सांवेर - पीपलखेड़ी (इंदौर)'), true);
+  assert.strictEqual(isValidStrictName('<script>alert(1)</script>'), false);
+  assert.strictEqual(isValidStrictName('{$ne: ""}'), false);
+  assert.strictEqual(sanitizeStrictName('राम गांव $test='), 'राम गांव test');
 
   // 3. Session token secret isolation & expiration check
   const secretA = 'secret-alpha-32-chars-minimum-key-aa';
@@ -106,6 +113,14 @@ async function testHttpSecurityFlows() {
     }, { 'x-forwarded-for': '10.10.0.1' });
     assert.strictEqual(weakTry.status, 400);
 
+    // 2b. Injection characters in full name / custom village rejected with HTTP 400
+    ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.1' });
+    const xssVillageTry = await postJson('/api/auth/kissan-login', {
+      name: 'राम किसान', phone: '9826500401', password: 'kisan@45',
+      state: 'Madhya Pradesh', district: 'Indore', village: '<script>alert(1)</script>', ...ch
+    }, { 'x-forwarded-for': '10.10.0.1' });
+    assert.strictEqual(xssVillageTry.status, 400);
+
     // 3. Replaying used CAPTCHA challenge MUST be blocked (403)
     const replayTry = await postJson('/api/auth/kissan-login', {
       name: 'राम किसान', phone: '9826500401', password: 'kisan@45',
@@ -158,6 +173,7 @@ async function testHttpSecurityFlows() {
     }, { 'x-forwarded-for': '10.10.0.3' });
     assert.strictEqual(dGood.status, 200);
     assert.strictEqual(dGood.data.user.verifiedByAdmin, false);
+    assert.strictEqual(dGood.data.user.verificationStatus, 'PENDING_VERIFICATION');
     const dCookie = String(dGood.headers.get('set-cookie') || '').split(';')[0];
 
     const dOvBefore = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: dCookie } })).json();

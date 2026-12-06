@@ -32,6 +32,7 @@ function parseCropsBuying(raw) {
 }
 
 function buildTraderDirectoryItem(user) {
+  const isVerified = user.verifiedByAdmin === true;
   return {
     id: user.id,
     name: user.name,
@@ -44,7 +45,8 @@ function buildTraderDirectoryItem(user) {
     rateNote: user.rateNote || 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद',
     timings: user.timings || 'सुबह 8 से शाम 7 बजे',
     isActive: user.isActive !== false && !user.suspended,
-    verifiedByAdmin: user.verifiedByAdmin === true
+    verifiedByAdmin: isVerified,
+    verificationStatus: isVerified ? 'VERIFIED' : 'PENDING_VERIFICATION'
   };
 }
 
@@ -110,6 +112,7 @@ function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
       role,
       passwordHash: hashPassword(password),
       verifiedByAdmin: false,
+      verificationStatus: (role === 'vayapari' || role === 'delivery') ? 'PENDING_VERIFICATION' : 'ACTIVE',
       suspended: false,
       createdAt: new Date().toISOString(),
       ...(createDefaults || {})
@@ -151,7 +154,15 @@ async function requireRole(req, res, role, errorMessage) {
   return { db, user };
 }
 
+function applyConfigFields(target, body, specs) {
+  for (const [key, clearKey, maxLen] of specs) {
+    if (body[key] !== undefined && String(body[key]).trim() !== '') target[key] = cleanText(body[key], maxLen);
+    if (clearKey && body[clearKey] === true) target[key] = '';
+  }
+}
+
 module.exports = {
+  applyConfigFields,
   getClientIp,
   formatFarmerAddress,
   parseCropsBuying,

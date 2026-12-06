@@ -95,6 +95,23 @@ function cleanText(val, maxLen = 120) {
     .slice(0, maxLen);
 }
 
+const DISALLOWED_NAME_CHARS = /[<>{}[\]=;`$\\]/;
+
+function isValidStrictName(raw, maxLen = 80) {
+  const s = String(raw || '').replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s || s.length > maxLen) return false;
+  if (DISALLOWED_NAME_CHARS.test(s)) return false;
+  return /[\p{L}\p{N}]/u.test(s);
+}
+
+function sanitizeStrictName(raw, maxLen = 80) {
+  return cleanText(raw, maxLen)
+    .replace(/[^\p{L}\p{M}\p{N}\s.'\-(),/&]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
 function safeEqualStrings(a, b) {
   const s1 = String(a || '');
   const s2 = String(b || '');
@@ -392,6 +409,8 @@ module.exports = {
   verifyPassword,
   sanitizeUser,
   cleanText,
+  isValidStrictName,
+  sanitizeStrictName,
   safeEqualStrings,
   createChallenge,
   verifyHuman,

@@ -92,9 +92,11 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
           })
           .map(v => {
             const owner = (db.users || []).find(u => u.id === v.id || (u.phone === v.phone && u.role === 'vayapari'));
+            const isVerified = owner ? owner.verifiedByAdmin === true : !!v.verifiedByAdmin;
             return {
               ...v,
-              verifiedByAdmin: owner ? owner.verifiedByAdmin === true : !!v.verifiedByAdmin,
+              verifiedByAdmin: isVerified,
+              verificationStatus: isVerified ? 'VERIFIED' : 'PENDING_VERIFICATION',
               rateNote: String(v.rateNote || '').replace(/\s*\(आधार वेरिफाइड\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
             };
           })

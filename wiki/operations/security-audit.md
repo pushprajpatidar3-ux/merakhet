@@ -17,10 +17,10 @@ Verified external security audit items (`#1`–`#7`) and conducted a full code-l
 3. **Stronger Password Policy Within `6+` Char Spec (`backend/security.js`, `backend/routes/helpers.js`):**
    - Retained `isValidPassword` (`6..100` chars per `AGENTS.md`) and added `isWeakPassword(password, phone)` blocking repeated digits, common breached sequences (`123456`, `000000`, `password`, etc.), and phone number matches on new registrations.
 4. **Delivery Partner Verification Gate & Admin Moderation (`backend/routes/public.js`, `backend/routes/admin.js`, `backend/routes/farmer.js`, `frontend/app.js`):**
-   - New `delivery` partners start with `verifiedByAdmin: false` — blocked from reading `db.storeOrders` addresses/phones and updating order status (`HTTP 403`) until verified in Admin Portal (`👥 उपयोगकर्ता / सत्यापन`, `GET /api/admin/users`, `POST /api/admin/users/moderate`).
+   - New `delivery` and `vayapari` accounts start with `verifiedByAdmin: false` (`verificationStatus: 'PENDING_VERIFICATION'`) — `delivery` users are blocked from reading `db.storeOrders` addresses/phones and updating order status (`HTTP 403`) until verified in Admin Portal (`👥 उपयोगकर्ता / सत्यापन`, `GET /api/admin/users`, `POST /api/admin/users/moderate`).
    - Masked/omitted pre-login `cropListings`, `vayapariDirectory`, and feedback `phone` numbers from unauthenticated `/api/data/overview` payloads.
-5. **Complete Output Encoding & Safe URLs (`frontend/app.js`, `backend/security.js`):**
-   - Stripped ASCII control characters in `cleanText()`, added `safeHttpUrl()` & `safeTel()`, and escaped all dynamic/user fields with `escapeHtml(...)` across Kissan, Vayapari, Delivery, and Admin views.
+5. **Complete Output Encoding, Allowlists & Safe URLs (`frontend/app.js`, `backend/security.js`, `backend/routes/auth.js`):**
+   - Enforced server Unicode script allowlist (`isValidStrictName`, `sanitizeStrictName`) rejecting injection delimiters (`<>{}[]=;$\`\\` -> `HTTP 400`), stripped ASCII control characters in `cleanText()`, added `safeHttpUrl()` & `safeTel()`, and escaped all dynamic/user fields with `escapeHtml(...)` across Kissan, Vayapari, Delivery, and Admin views.
 6. **Transport Hardening & Sign-Up UI Fixes (`backend/security.js`, `frontend/index.html`, `frontend/i18n.js`):**
    - Added `Strict-Transport-Security`, `Permissions-Policy`, and API `Cache-Control: no-store`.
    - Fixed Sign-Up button labels across all 23 languages (`नया किसान खाता बनाएं` instead of `लॉगिन करें`) and added `#si-role-indicator` on Sign In.

@@ -6,7 +6,7 @@ const {
   applyCustomProductPrices
 } = require('../../database/db');
 const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../../database/catalog');
-const { sanitizeUser, cleanText, sendJson, readBody } = require('../security');
+const { sanitizeUser, cleanText, isValidStrictName, sanitizeStrictName, sendJson, readBody } = require('../security');
 const {
   STATIC_CATALOG,
   fetchLiveWeather,
@@ -27,10 +27,13 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     if (!body.name || !body.address || !body.village || !crops.length) {
       return sendJson(res, 400, { error: 'कृपया नाम, गाँव/मंडी, पूरा पता और कम से कम 1 फसल दर्ज करें जो आप खरीदते हैं।' }), true;
     }
-    user.name = cleanText(body.name, 80);
-    user.village = cleanText(body.village, 60);
-    user.district = cleanText(body.district || '', 60);
-    user.state = cleanText(body.state || '', 60);
+    if (!isValidStrictName(body.name, 80) || !isValidStrictName(body.village, 60)) {
+      return sendJson(res, 400, { error: 'कृपया नाम और गाँव/मंडी में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    }
+    user.name = sanitizeStrictName(body.name, 80);
+    user.village = sanitizeStrictName(body.village, 60);
+    user.district = sanitizeStrictName(body.district || '', 60);
+    user.state = sanitizeStrictName(body.state || '', 60);
     user.address = cleanText(body.address, 200);
     user.cropsBuying = crops;
     user.rateNote = cleanText(body.rateNote || 'सत्यापित व्यापारी - घर से फसल खरीद', 140);
