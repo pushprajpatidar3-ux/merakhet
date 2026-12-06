@@ -6,16 +6,10 @@ const {
   applyCustomProductPrices
 } = require('../../database/db');
 const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../../database/catalog');
-const { sanitizeUser, cleanText, isValidStrictName, sanitizeStrictName, sendJson, readBody } = require('../security');
-const {
-  STATIC_CATALOG,
-  fetchLiveWeather,
-  fetchLiveGovtSchemes,
-  marketState,
-  buildChatbotReply
-} = require('../services');
+const { sanitizeUser, cleanText, hasDisallowedChars, isValidFiniteAmount, isValidStrictName, sanitizeStrictName, sendJson, readBody } = require('../security');
+const { STATIC_CATALOG, fetchLiveWeather, fetchLiveGovtSchemes, marketState, buildChatbotReply } = require('../services');
 const { analyzeCropPhotoWithAi, answerFarmerChatWithAi } = require('../ai-vision');
-const { formatFarmerAddress, parseCropsBuying, buildTraderDirectoryItem, requireRole } = require('./helpers');
+const { formatFarmerAddress, parseCropsBuying, buildTraderDirectoryItem, canViewFarmerListings, filterActiveTraders, normalizeStoreOrderItems, requireRole } = require('./helpers');
 
 async function handleFarmerRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/vayapari/profile' && req.method === 'POST') {
@@ -27,8 +21,11 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     if (!body.name || !body.address || !body.village || !crops.length) {
       return sendJson(res, 400, { error: 'कृपया नाम, गाँव/मंडी, पूरा पता और कम से कम 1 फसल दर्ज करें जो आप खरीदते हैं।' }), true;
     }
-    if (!isValidStrictName(body.name, 80) || !isValidStrictName(body.village, 60)) {
-      return sendJson(res, 400, { error: 'कृपया नाम और गाँव/मंडी में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    if (!isValidStrictName(body.name, 80) || !isValidStrictName(body.village, 60) ||
+        (body.district && !isValidStrictName(body.district, 60)) || (body.state && !isValidStrictName(body.state, 60)) ||
+        hasDisallowedChars(body.address) || hasDisallowedChars(body.rateNote) || hasDisallowedChars(body.timings) ||
+        crops.some(c => hasDisallowedChars(c))) {
+      return sendJson(res, 400, { error: 'कृपया नाम, पता व मंडी विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
     user.name = sanitizeStrictName(body.name, 80);
     user.village = sanitizeStrictName(body.village, 60);
@@ -73,12 +70,14 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     const body = await readBody(req);
     const qty = Number(body.quantityQuintal);
     const price = Number(body.expectedPrice);
-    if (!body.crop || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
+    if (!body.crop || !isValidFiniteAmount(qty, 0.01, 100000) || !isValidFiniteAmount(price, 1, 1000000)) {
       return sendJson(res, 400, { error: 'कृपया फसल का नाम, सही मात्रा (क्विंटल) और दाम भरें।' }), true;
     }
     if (!isValidStrictName(body.crop, 80)) {
       return sendJson(res, 400, { error: 'कृपया फसल के नाम में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
+    const rawDate = String(body.harvestDate || '').trim();
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : new Date().toISOString().slice(0, 10);
     const listing = {
       id: 'lst-' + Date.now(),
       farmerName: user.name,
@@ -89,7 +88,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
       crop: sanitizeStrictName(body.crop, 80),
       quantityQuintal: qty,
       expectedPrice: price,
-      harvestDate: cleanText(body.harvestDate || new Date().toISOString().slice(0, 10), 20),
+      harvestDate: safeDate,
       status: 'बिक्री के लिए उपलब्ध',
       createdAt: new Date().toISOString()
     };
@@ -103,18 +102,26 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     if (!auth) return true;
     const { db, user } = auth;
     const body = await readBody(req);
-    const trader = (db.vayapariDirectory || []).find(v => v && v.id === body.vayapariId);
-    const qty = Math.max(1, Number(body.quantityQuintal || 1));
+    const reqTraderId = cleanText(body.vayapariId, 60);
+    const trader = filterActiveTraders(db).find(v => v.id === reqTraderId);
+    if (!trader) {
+      return sendJson(res, 404, { error: 'चुना गया व्यापारी अभी उपलब्ध नहीं है।' }), true;
+    }
+    if (!isValidStrictName(body.crop, 100)) {
+      return sendJson(res, 400, { error: 'कृपया फसल विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    }
+    const rawQty = Number(body.quantityQuintal || 1);
+    const qty = isValidFiniteAmount(rawQty, 1, 100000) ? Math.round(rawQty * 100) / 100 : 1;
     const reqItem = {
       id: 'vreq-' + Date.now(),
-      vayapariId: trader ? trader.id : cleanText(body.vayapariId, 60),
-      vayapariName: trader ? trader.name : cleanText(body.vayapariName, 80),
-      vayapariPhone: trader ? trader.phone : cleanText(body.vayapariPhone, 20),
+      vayapariId: trader.id,
+      vayapariName: trader.name,
+      vayapariPhone: trader.phone,
       farmerName: user.name,
       farmerPhone: user.phone,
       farmerAddress: formatFarmerAddress(user),
-      crop: cleanText(body.crop, 100),
-      quantityQuintal: Number.isFinite(qty) ? qty : 1,
+      crop: sanitizeStrictName(body.crop, 100),
+      quantityQuintal: qty,
       status: 'व्यापारी को अनुरोध भेजा गया',
       createdAt: new Date().toISOString()
     };
@@ -128,23 +135,15 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     if (!auth) return true;
     const { db, user } = auth;
     const body = await readBody(req);
-    if (!Array.isArray(body.items) || body.items.length === 0) {
-      return sendJson(res, 400, { error: 'कार्ट खाली है।' }), true;
-    }
-    const catalogProds = applyCustomProductPrices(WORLD_PRODUCTS, db);
-    const verifiedItems = body.items.map(it => {
-      const p = catalogProds.find(x => x.id === it.id);
-      const unitPrice = p ? Number(p.price) : Math.max(0, Number(it.price || 0));
-      const qty = Math.max(1, Math.round(Number(it.qty || 1)));
-      return { ...it, name: p ? p.name : cleanText(it.name, 100), price: unitPrice, qty };
-    });
-    const total = verifiedItems.reduce((s, it) => s + it.price * it.qty, 0);
+    const normalized = normalizeStoreOrderItems(body.items, applyCustomProductPrices(WORLD_PRODUCTS, db));
+    if (!normalized.ok) return sendJson(res, 400, { error: normalized.error }), true;
+    const { items: verifiedItems, total } = normalized;
     const order = {
       id: 'ORD-' + Math.floor(100000 + Math.random() * 900000),
       farmerName: user.name,
       phone: user.phone,
       deliveryAddress: formatFarmerAddress(user),
-      paymentMode: body.paymentMode || 'कैश ऑन डिलीवरी (COD)',
+      paymentMode: cleanText(body.paymentMode || 'कैश ऑन डिलीवरी (COD)', 60) || 'कैश ऑन डिलीवरी (COD)',
       items: verifiedItems,
       total,
       status: 'होम डिलीवरी के लिए कन्फर्म',
@@ -222,7 +221,8 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     let reply = '';
     let source = 'merakhet-live-data';
     if (isAiVisionReady(aiCfg)) {
-      const realTraders = (db.vayapariDirectory || []).filter(v => v && v.isActive !== false);
+      const allowTraders = user.role !== 'delivery' || user.verifiedByAdmin === true;
+      const realTraders = allowTraders ? filterActiveTraders(db) : [];
       const liveAiOut = await answerFarmerChatWithAi({
         cfg: aiCfg,
         question: rawQuestion,
@@ -231,7 +231,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
           weather: liveWeather && !liveWeather.unavailable ? liveWeather : null,
           topMandiRates: mandiItems.slice(0, 10).map(i => ({ crop: i.crop, modal: i.modal, mandi: i.mandi, state: i.state })),
           activeTraders: realTraders.slice(0, 8).map(v => ({ name: v.name, phone: v.phone, village: v.village, district: v.district, crops: v.cropsBuying })),
-          cropListingsCount: (db.cropListings || []).length,
+          cropListingsCount: canViewFarmerListings(user) ? (db.cropListings || []).length : 0,
           yojanasCount: STATIC_CATALOG.yojanas.length,
           latestSchemeNews: (liveSchemes.updates || []).slice(0, 4).map(u => u.title),
           myOrdersCount: (db.storeOrders || []).filter(o => o.phone === user.phone).length,

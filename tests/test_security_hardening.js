@@ -7,17 +7,23 @@ const WORKSPACE = path.resolve(__dirname, '..');
 const DB_FILE = path.join(WORKSPACE, 'database', 'db.json');
 
 const {
+  getClientIp,
+  resolveSafeStaticPath,
+  isAllowedCsrfRequest,
   isValidPassword,
   isValidLoginPassword,
   isWeakPassword,
+  isWeakAdminPin,
   cleanText,
   isValidStrictName,
   sanitizeStrictName,
   createChallenge,
   verifyHuman,
   signSessionToken,
-  verifySessionToken
+  verifySessionToken,
+  readBody
 } = require(path.join(WORKSPACE, 'backend', 'security'));
+const { verifyAdminPin } = require(path.join(WORKSPACE, 'database', 'db'));
 
 async function testUnitHardening() {
   // 1. 8+ char signup password enforcement, 6+ legacy signin support & weak password denylist
@@ -106,6 +112,51 @@ async function testUnitHardening() {
     fetchFn: async () => { throw new Error('network down'); }
   });
   assert.strictEqual(netErr.ok, false);
+
+  // 5. Static path traversal, CSRF, Trusted Proxy IP, Admin PIN production guard & JSON proto-pollution
+  const staticRoot = path.join(WORKSPACE, 'frontend');
+  assert.strictEqual(resolveSafeStaticPath('/', staticRoot).ok, true);
+  assert.strictEqual(resolveSafeStaticPath('/app.js', staticRoot).ok, true);
+  assert.strictEqual(resolveSafeStaticPath('/..%2Fpackage.json', staticRoot).ok, false);
+  assert.strictEqual(resolveSafeStaticPath('/.env', staticRoot).ok, false);
+  assert.strictEqual(resolveSafeStaticPath('/%E0%A4%A', staticRoot).status, 400);
+
+  assert.strictEqual(isAllowedCsrfRequest({ method: 'GET', headers: { 'sec-fetch-site': 'cross-site' } }), true);
+  assert.strictEqual(isAllowedCsrfRequest({ method: 'POST', headers: { host: 'www.mera-khet.store', 'sec-fetch-site': 'cross-site' } }), false);
+  assert.strictEqual(isAllowedCsrfRequest({ method: 'POST', headers: { host: 'www.mera-khet.store', origin: 'https://evil.example' } }), false);
+  assert.strictEqual(isAllowedCsrfRequest({ method: 'POST', headers: { host: 'www.mera-khet.store', origin: 'https://www.mera-khet.store' } }), true);
+  assert.strictEqual(isAllowedCsrfRequest({ method: 'POST', headers: { host: '127.0.0.1:3000' } }), true);
+
+  const prevVercel = process.env.VERCEL;
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevAdminPin = process.env.ADMIN_PIN;
+  try {
+    process.env.VERCEL = '1';
+    delete process.env.ADMIN_PIN;
+    assert.strictEqual(getClientIp({ headers: { 'cf-connecting-ip': '203.0.113.5', 'x-forwarded-for': '1.2.3.4' }, socket: { remoteAddress: '10.0.0.1' } }), '203.0.113.5');
+    assert.strictEqual(getClientIp({ headers: { 'x-real-ip': '198.51.100.9', 'x-forwarded-for': '1.2.3.4' }, socket: { remoteAddress: '10.0.0.1' } }), '198.51.100.9');
+    assert.strictEqual(verifyAdminPin({ adminPin: '2026' }, '2026').notConfigured, true);
+    process.env.ADMIN_PIN = 'ProdAdmin@99';
+    assert.strictEqual(verifyAdminPin({ adminPin: '2026' }, '2026').ok, false);
+    assert.strictEqual(verifyAdminPin({ adminPin: '2026' }, 'ProdAdmin@99').ok, true);
+  } finally {
+    if (prevVercel === undefined) delete process.env.VERCEL; else process.env.VERCEL = prevVercel;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevNodeEnv;
+    if (prevAdminPin === undefined) delete process.env.ADMIN_PIN; else process.env.ADMIN_PIN = prevAdminPin;
+  }
+
+  assert.strictEqual(isWeakAdminPin('2026'), true);
+  assert.strictEqual(isWeakAdminPin('123456'), true);
+  assert.strictEqual(isWeakAdminPin('MkAdmin#2027'), false);
+
+  const { EventEmitter } = require('events');
+  const fakeReq = new EventEmitter();
+  const bodyPromise = readBody(fakeReq);
+  fakeReq.emit('data', Buffer.from('{"crop":"wheat","__proto__":{"polluted":true}}'));
+  fakeReq.emit('end');
+  const safeParsed = await bodyPromise;
+  assert.strictEqual(({}).polluted, undefined);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(safeParsed, '__proto__'), false);
 
   console.log('SECURITY_UNIT_HARDENING_OK');
 }
@@ -221,13 +272,30 @@ async function testHttpSecurityFlows() {
     const forgedMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { 'x-auth-token': forgedTok } });
     assert.strictEqual(forgedMe.status, 401);
 
-    // Farmer places a store order, feedback & crop listing (and XSS crop name is rejected)
-    await postJson('/api/store/order', { items: [{ id: 'f-1', qty: 1 }], paymentMode: 'COD' }, { Cookie: cookiePair });
+    // Farmer places a store order, feedback & crop listing (and XSS crop name + store price tampering are rejected)
+    const fakeProdOrder = await postJson('/api/store/order', { items: [{ id: 'fake-zero', name: 'Free', price: 0, qty: 1 }], paymentMode: 'COD' }, { Cookie: cookiePair });
+    assert.strictEqual(fakeProdOrder.status, 400, 'Unknown item in store order must be rejected');
+    const badQtyOrder = await postJson('/api/store/order', { items: [{ id: 'f-1', qty: 200 }], paymentMode: 'COD' }, { Cookie: cookiePair });
+    assert.strictEqual(badQtyOrder.status, 400, 'Excessive quantity must be rejected');
+    const tamperedPriceOrder = await postJson('/api/store/order', { items: [{ id: 'f-1', price: 0, qty: 1, __proto__: { hacked: true } }], paymentMode: 'COD' }, { Cookie: cookiePair });
+    assert.strictEqual(tamperedPriceOrder.status, 200);
+    assert(tamperedPriceOrder.data.order.total > 0, 'Server must compute real catalog price and ignore client price=0');
+
+    // Cross-origin CSRF POST rejected with 403 & static path traversal rejected
+    const csrfPost = await postJson('/api/crops/sell', { crop: 'गेहूँ', quantityQuintal: 5, expectedPrice: 2200 }, { Cookie: cookiePair, Origin: 'https://evil-attacker.example' });
+    assert.strictEqual(csrfPost.status, 403, 'Cross-origin CSRF POST must fail with 403');
+    const travRes = await fetch(`${baseUrl}/..%2Fpackage.json`);
+    assert.strictEqual(travRes.status, 403, 'Encoded traversal must return 403');
+
     await postJson('/api/feedback', { rating: 5, category: 'सुझाव', message: 'अच्छी सेवा' }, { Cookie: cookiePair });
     const badCrop = await postJson('/api/crops/sell', { crop: '<script>alert(1)</script>', quantityQuintal: 5, expectedPrice: 2200 }, { Cookie: cookiePair });
     assert.strictEqual(badCrop.status, 400, 'Crop sell endpoint must reject HTML/script characters');
     const goodCrop = await postJson('/api/crops/sell', { crop: 'गेहूँ', quantityQuintal: 10, expectedPrice: 2450 }, { Cookie: cookiePair });
     assert.strictEqual(goodCrop.status, 200);
+
+    // Non-existent trader request returns 404
+    const fakeTraderReq = await postJson('/api/vayapari/request', { vayapariId: 'fake-trader-id', crop: 'गेहूँ' }, { Cookie: cookiePair });
+    assert.strictEqual(fakeTraderReq.status, 404);
 
     // Weak name-based & sequential password rejected over HTTP signup
     ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.6' });
@@ -283,11 +351,25 @@ async function testHttpSecurityFlows() {
     assert.strictEqual(verifyDel.status, 200);
     assert.strictEqual(verifyDel.data.user.verifiedByAdmin, true);
 
-    // Short (<6 char) Admin PIN change rejected with HTTP 400
+    // Short (<6 char) & weak Admin PIN change rejected, negative/Infinity price rejected
     const shortPinRes = await postJson('/api/admin/change-pin', { newPin: '12345' }, { Cookie: admCookie });
     assert.strictEqual(shortPinRes.status, 400, 'Admin PIN change under 6 chars must be rejected');
+    const weakPinRes = await postJson('/api/admin/change-pin', { newPin: '123456' }, { Cookie: admCookie });
+    assert.strictEqual(weakPinRes.status, 400, 'Weak Admin PIN 123456 must be rejected');
+    const negPriceRes = await postJson('/api/prices/update-product', { id: 'f-1', price: -10 }, { Cookie: admCookie });
+    assert.strictEqual(negPriceRes.status, 400, 'Negative store price must be rejected');
 
-    // Unverified Trader (PENDING_VERIFICATION) cannot view farmer cropListings until Admin verifies
+    // Strong Admin PIN change stores salted scrypt hash and invalidates '2026' immediately
+    const strongPinRes = await postJson('/api/admin/change-pin', { newPin: 'MkAdmin#2027' }, { Cookie: admCookie });
+    assert.strictEqual(strongPinRes.status, 200);
+    ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.8' });
+    const oldPinFail = await postJson('/api/auth/admin-login', { name: 'Owner', pin: '2026', ...ch }, { 'x-forwarded-for': '10.10.0.8' });
+    assert.strictEqual(oldPinFail.status, 401, 'Old default 2026 PIN must fail after custom PIN hash change');
+    ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.8' });
+    const newPinOk = await postJson('/api/auth/admin-login', { name: 'Owner', pin: 'MkAdmin#2027', ...ch }, { 'x-forwarded-for': '10.10.0.8' });
+    assert.strictEqual(newPinOk.status, 200, 'New strong PIN must succeed');
+
+    // Unverified Trader (PENDING_VERIFICATION) cannot view farmer cropListings OR leak them via Chatbot until Admin verifies
     ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.7' });
     const vGood = await postJson('/api/auth/vayapari-login', {
       name: 'पाटीदार ट्रेडर्स', phone: '9826500404', password: 'tradr@99',
@@ -300,6 +382,9 @@ async function testHttpSecurityFlows() {
 
     const vOvBefore = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: vCookie } })).json();
     assert.strictEqual(vOvBefore.cropListings.length, 0, 'Unverified trader must not view farmer crop listings PII');
+    const vChatBefore = await postJson('/api/chat/ask', { question: 'किसान फसल लिस्टिंग दिखाओ' }, { Cookie: vCookie });
+    assert.strictEqual(vChatBefore.status, 200);
+    assert(!vChatBefore.data.reply.includes('सुनील किसान'), 'Chatbot must not leak farmer cropListings PII to unverified trader');
 
     const verifyVap = await postJson('/api/admin/users/moderate', {
       userId: vGood.data.user.id,
@@ -324,7 +409,7 @@ async function testHttpSecurityFlows() {
       assert.strictEqual(badAdm.status, 401);
     }
     const lockedCh = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.4' });
-    const lockedAdm = await postJson('/api/auth/admin-login', { name: 'Attacker', pin: '2026', ...lockedCh }, { 'x-forwarded-for': '10.10.0.4' });
+    const lockedAdm = await postJson('/api/auth/admin-login', { name: 'Attacker', pin: 'MkAdmin#2027', ...lockedCh }, { 'x-forwarded-for': '10.10.0.4' });
     assert.strictEqual(lockedAdm.status, 429, 'Admin login must lock after 5 failed PIN attempts');
 
     console.log('SECURITY_HTTP_HARDENING_OK');

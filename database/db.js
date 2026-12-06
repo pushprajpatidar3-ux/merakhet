@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { put, get, BlobNotFoundError } = require('@vercel/blob');
-const { signSessionToken, verifySessionToken, parseCookies } = require('../backend/security');
+const { signSessionToken, verifySessionToken, verifyPassword, parseCookies, safeEqualStrings } = require('../backend/security');
 
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const DB_DIR = __dirname;
@@ -44,7 +44,8 @@ const DEFAULT_DB = {
   },
   agentAutoApply: false,
   agentAuditLog: [],
-  adminPin: process.env.ADMIN_PIN || '2026',
+  adminPin: '',
+  adminPinHash: '',
   sessionSecret: '',
   revokedTokens: [],
   paymentConfig: {
@@ -126,7 +127,8 @@ function normalizeDbShape(parsed) {
   if (!parsed.pendingAgentPrices) parsed.pendingAgentPrices = { mandi: [], products: [], generatedAt: null };
   if (typeof parsed.agentAutoApply !== 'boolean') parsed.agentAutoApply = false;
   if (!Array.isArray(parsed.agentAuditLog)) parsed.agentAuditLog = [];
-  if (!parsed.adminPin) parsed.adminPin = process.env.ADMIN_PIN || '2026';
+  if (typeof parsed.adminPin !== 'string') parsed.adminPin = '';
+  if (typeof parsed.adminPinHash !== 'string') parsed.adminPinHash = '';
   if (!Array.isArray(parsed.revokedTokens)) parsed.revokedTokens = [];
   if (!parsed.sessionSecret || typeof parsed.sessionSecret !== 'string' || parsed.sessionSecret.length < 32) {
     parsed.sessionSecret = crypto.randomBytes(32).toString('hex');
@@ -406,16 +408,51 @@ async function saveDb(db) {
   saveLocalDb(normalized);
 }
 
+function isProdRuntime() {
+  return Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
+}
+
+function sha256Hex(val) {
+  return crypto.createHash('sha256').update(String(val || '')).digest('hex');
+}
+
+function verifyAdminPin(db, candidatePin) {
+  const pin = String(candidatePin || '').trim();
+  if (!pin) return { ok: false, notConfigured: false };
+
+  if (db && db.adminPinHash && typeof db.adminPinHash === 'string' && db.adminPinHash.startsWith('scrypt$')) {
+    return { ok: verifyPassword(pin, db.adminPinHash), notConfigured: false };
+  }
+  if (db && db.adminPin && db.adminPin !== '2026') {
+    return { ok: safeEqualStrings(sha256Hex(pin), sha256Hex(db.adminPin)), notConfigured: false };
+  }
+  const envPin = String(process.env.ADMIN_PIN || '').trim();
+  if (envPin) {
+    if (isProdRuntime() && (envPin === '2026' || envPin.length < 6)) {
+      return { ok: false, notConfigured: true };
+    }
+    return { ok: safeEqualStrings(sha256Hex(pin), sha256Hex(envPin)), notConfigured: false };
+  }
+  if (isProdRuntime()) {
+    return { ok: false, notConfigured: true };
+  }
+  return { ok: safeEqualStrings(sha256Hex(pin), sha256Hex('2026')), notConfigured: false };
+}
+
 function applyCustomMandiPrices(items, db) {
   const customMandi = (db.customPrices && db.customPrices.mandi) || {};
   return items.map(it => {
     const ov = customMandi[it.crop];
     if (!ov) return it;
+    const min = Number(ov.min ?? it.min);
+    const max = Number(ov.max ?? it.max);
+    const modal = Number(ov.modal ?? it.modal);
+    if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(modal) || modal < 0) return it;
     return {
       ...it,
-      min: Number(ov.min ?? it.min),
-      max: Number(ov.max ?? it.max),
-      modal: Number(ov.modal ?? it.modal),
+      min,
+      max,
+      modal,
       trend: 'मालिक रेट ✓'
     };
   });
@@ -426,7 +463,9 @@ function applyCustomProductPrices(products, db) {
   return products.map(p => {
     const ov = customProds[p.id];
     if (ov === undefined || ov === null) return p;
-    return { ...p, price: Number(ov) };
+    const num = Number(ov);
+    if (!Number.isFinite(num) || num < 0) return p;
+    return { ...p, price: num };
   });
 }
 
@@ -480,11 +519,12 @@ function getSessionUser(req, db) {
   if (!tokenUser || !tokenUser.id) return null;
   let user = db.users.find(u => u.id === tokenUser.id);
   if (!user) {
-    if (tokenUser.role === 'admin') return null;
+    if (tokenUser.role !== 'kissan') return null;
     user = {
       ...tokenUser,
       aiSubscribed: false,
-      verifiedByAdmin: false
+      verifiedByAdmin: false,
+      verificationStatus: 'ACTIVE'
     };
     db.users.push(user);
   }
@@ -499,6 +539,7 @@ module.exports = {
   loadDb,
   saveDb,
   getSigningSecret,
+  verifyAdminPin,
   getEffectivePaymentConfig,
   isPaymentGatewayReady,
   getPublicPaymentStatus,

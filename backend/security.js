@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const path = require('path');
 
 const RUNTIME_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 const SESSION_COOKIE_NAME = 'mk_session';
@@ -10,6 +11,86 @@ const ipAuthHits = new Map();
 const ipOtpHits = new Map();
 const otpFailures = new Map();
 const usedChallenges = new Map();
+
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const UNSAFE_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const TRUSTED_ORIGINS_HOST = new Set([
+  'www.mera-khet.store',
+  'mera-khet.store',
+  'merakhet.vercel.app',
+  'localhost',
+  '127.0.0.1'
+]);
+
+function resolveSafeStaticPath(urlPath, frontendDir) {
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(String(urlPath || '/'));
+  } catch {
+    return { ok: false, status: 400 };
+  }
+  if (!decodedPath || decodedPath.includes('\0')) return { ok: false, status: 400 };
+  const relStatic = (decodedPath === '/' ? 'index.html' : decodedPath).replace(/^\/+/, '');
+  const filePath = path.resolve(frontendDir, relStatic);
+  if (!filePath.startsWith(frontendDir + path.sep) || path.basename(filePath).startsWith('.')) {
+    return { ok: false, status: 403 };
+  }
+  return { ok: true, filePath };
+}
+
+function isLoopbackAddress(addr) {
+  const ip = String(addr || '').trim();
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+function getClientIp(req) {
+  if (!req || !req.headers) return 'unknown';
+  const sockIp = (req.socket && req.socket.remoteAddress) || '';
+  if (process.env.VERCEL) {
+    const cfIp = String(req.headers['cf-connecting-ip'] || '').trim();
+    if (cfIp && cfIp.length <= 64) return cfIp;
+    const realIp = String(req.headers['x-real-ip'] || '').trim();
+    if (realIp && realIp.length <= 64) return realIp;
+    const vFwd = req.headers['x-vercel-forwarded-for'];
+    if (typeof vFwd === 'string' && vFwd.trim()) {
+      const parts = vFwd.split(',').map(s => s.trim()).filter(Boolean);
+      if (parts.length) return parts[parts.length - 1];
+    }
+    return sockIp || 'unknown';
+  }
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim() && isLoopbackAddress(sockIp)) {
+    return forwarded.split(',')[0].trim();
+  }
+  return sockIp || 'unknown';
+}
+
+function isHostMatchOrTrusted(urlStr, req) {
+  let parsed;
+  try {
+    parsed = new URL(urlStr);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  const reqHost = String((req.headers['x-forwarded-host'] || req.headers.host || '')).split(',')[0].trim().toLowerCase();
+  const targetHost = parsed.host.toLowerCase();
+  const targetHostname = parsed.hostname.toLowerCase();
+  if (reqHost && targetHost === reqHost) return true;
+  return TRUSTED_ORIGINS_HOST.has(targetHostname);
+}
+
+function isAllowedCsrfRequest(req) {
+  const method = String((req && req.method) || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  const fetchSite = String((req.headers && req.headers['sec-fetch-site']) || '').trim().toLowerCase();
+  if (fetchSite === 'cross-site') return false;
+  const origin = String((req.headers && req.headers.origin) || '').trim();
+  if (origin) return isHostMatchOrTrusted(origin, req);
+  const referer = String((req.headers && req.headers.referer) || '').trim();
+  if (referer) return isHostMatchOrTrusted(referer, req);
+  return true;
+}
 
 function resolveSecret(secretOverride) {
   const s = String(secretOverride || process.env.CHALLENGE_SECRET || '').trim();
@@ -98,6 +179,15 @@ function cleanText(val, maxLen = 120) {
 }
 
 const DISALLOWED_NAME_CHARS = /[<>{}[\]=;`$\\]/;
+
+function hasDisallowedChars(raw) {
+  return DISALLOWED_NAME_CHARS.test(String(raw || ''));
+}
+
+function isValidFiniteAmount(val, min = 0, max = 10000000) {
+  const n = Number(val);
+  return Number.isFinite(n) && n >= min && n <= max;
+}
 
 function isValidStrictName(raw, maxLen = 80) {
   const s = String(raw || '').replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -341,22 +431,58 @@ function clearSessionCookie(res, req = null) {
 
 function readRawBody(req) {
   return new Promise((resolve, reject) => {
-    let body = '';
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
     req.on('data', chunk => {
-      body += chunk;
-      if (body.length > 5 * 1024 * 1024) reject(new Error('Payload too large'));
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_BODY_BYTES) {
+        settled = true;
+        const err = new Error('Payload too large');
+        err.statusCode = 413;
+        if (typeof req.destroy === 'function') req.destroy();
+        reject(err);
+        return;
+      }
+      chunks.push(buf);
     });
-    req.on('end', () => resolve(body));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (!settled) {
+        settled = true;
+        resolve(Buffer.concat(chunks).toString('utf8'));
+      }
+    });
+    req.on('error', err => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
   });
+}
+
+function stripUnsafeKeys(val, depth = 0) {
+  if (!val || typeof val !== 'object' || depth > 20) return val;
+  if (Array.isArray(val)) return val.map(item => stripUnsafeKeys(item, depth + 1));
+  const clean = {};
+  for (const key of Object.keys(val)) {
+    if (UNSAFE_JSON_KEYS.has(key)) continue;
+    clean[key] = stripUnsafeKeys(val[key], depth + 1);
+  }
+  return clean;
 }
 
 async function readBody(req) {
   const body = await readRawBody(req);
   try {
-    return body ? JSON.parse(body) : {};
+    const parsed = body ? JSON.parse(body) : {};
+    return stripUnsafeKeys(parsed);
   } catch {
-    throw new Error('Invalid JSON');
+    const err = new Error('Invalid JSON');
+    err.statusCode = 400;
+    throw err;
   }
 }
 
@@ -454,6 +580,16 @@ function isWeakPassword(raw, phone = '', name = '') {
   return false;
 }
 
+function isWeakAdminPin(raw) {
+  const pin = String(raw || '').trim();
+  const lower = pin.toLowerCase();
+  if (!pin || pin.length < 6 || pin.length > 100) return true;
+  if (pin === '2026' || WEAK_PASSWORDS.has(lower)) return true;
+  if (/^(.)\1+$/.test(lower)) return true;
+  if (hasSequentialChars(lower)) return true;
+  return false;
+}
+
 const SCRYPT_OPTS = { N: 16384, r: 8, p: 1 };
 
 function hashPassword(raw) {
@@ -503,17 +639,23 @@ module.exports = {
   ipAuthHits,
   ipOtpHits,
   otpFailures,
+  getClientIp,
+  resolveSafeStaticPath,
+  isAllowedCsrfRequest,
   checkRateLimit,
   isValidIndianPhone,
   isValidAadhaar,
   isValidPassword,
   isValidLoginPassword,
   isWeakPassword,
+  isWeakAdminPin,
   getTurnstileConfig,
   hashPassword,
   verifyPassword,
   sanitizeUser,
   cleanText,
+  hasDisallowedChars,
+  isValidFiniteAmount,
   isValidStrictName,
   sanitizeStrictName,
   safeEqualStrings,

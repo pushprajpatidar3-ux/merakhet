@@ -3,12 +3,16 @@
 > Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Source: [`backend/security.js`](../../backend/security.js) • Related: `[[invariants]]` • `[[server]]` • `[[auth-and-roles]]` • `[[security-audit]]`
 
 ## 1. Role in Dependency DAG
-`backend/security.js` is the **L0 leaf module** — imports ONLY Node built-in `crypto`.
+`backend/security.js` is the **L0 leaf module** — imports ONLY Node built-ins (`crypto`, `path`).
 
 ## 2. Core Controls
-- **Passwords (`hashPassword`, `verifyPassword`, `isValidPassword`, `isValidLoginPassword`, `isWeakPassword`):**
-  - Enforces `8 <= length <= 100` on new signups (`isValidPassword`) while keeping `6 <= length <= 100` (`isValidLoginPassword`) for legacy account sign-ins, and blocks trivial/breached patterns (`12345678`, `00000000`, repeated chars, phone number matches) via `isWeakPassword`.
-  - Uses per-user 16-byte random salt with `crypto.scryptSync(pw, salt, 64)` stored as `scrypt$<saltHex>$<derivedHex>` and verified using `crypto.timingSafeEqual`.
+- **Passwords & Admin PIN (`hashPassword`, `verifyPassword`, `isValidPassword`, `isValidLoginPassword`, `isWeakPassword`, `isWeakAdminPin`):**
+  - Enforces `8 <= length <= 100` on new signups (`isValidPassword`) while keeping `6 <= length <= 100` (`isValidLoginPassword`) for legacy account sign-ins, and blocks trivial/breached patterns (`12345678`, `00000000`, repeated chars, phone/name matches, sequential runs) via `isWeakPassword` / `isWeakAdminPin`.
+  - Uses per-user 16-byte random salt with `crypto.scryptSync(pw, salt, 64, { N: 16384, r: 8, p: 1 })` stored as `scrypt$<saltHex>$<derivedHex>` and verified using `crypto.timingSafeEqual`.
+- **Trusted Client IP, CSRF & Static Path Guards (`getClientIp`, `isAllowedCsrfRequest`, `resolveSafeStaticPath`):**
+  - Resolves real edge client IPs (`cf-connecting-ip`, `x-real-ip`, `x-vercel-forwarded-for`) on Vercel to block `X-Forwarded-For` rate-limit spoofing.
+  - Enforces `isAllowedCsrfRequest` (`Sec-Fetch-Site: cross-site` and untrusted `Origin`/`Referer` -> `HTTP 403`) on mutating API calls.
+  - Validates static paths with safe `decodeURIComponent`, null-byte rejection, strict `frontend/` separator boundary, and dotfile blocking (`HTTP 400`/`403`).
 - **Signed Session Tokens & `HttpOnly` Cookies (`signSessionToken`, `verifySessionToken`, `setSessionCookie`, `clearSessionCookie`):**
   - Format: `mk1.<base64url-payload>.<hmac-sha256-hex>` with 7-day `exp` claim.
   - Signed with `process.env.CHALLENGE_SECRET` or persistent CSPRNG `db.sessionSecret` (`getSigningSecret(db)`, zero hardcoded literal fallback strings).
@@ -18,10 +22,10 @@
   - When Turnstile env vars are unset (local offline tests), uses HMAC-SHA256 signed single-use SVG math challenges with 6-byte `nonce`, `usedChallenges` replay rejection (`HTTP 403`), minimum 600ms delay, 15-minute expiry, and hidden `website_hp` honeypot trap.
 - **Indian Phone & Safe Sanitization:**
   - `isValidIndianPhone` enforces `^[6-9]\d{9}$`, blocks repeated digits, and blocks `BLOCKED_FAKE_PHONES`.
-  - `cleanText(val, maxLen)` strips ASCII control characters and `<` / `>`; `isValidStrictName` & `sanitizeStrictName` enforce Unicode letter/digit allowlists (`\p{L}\p{M}\p{N}`) and reject injection delimiters on names, custom villages, districts, states, and trader profiles (`HTTP 400`).
-  - `sanitizeUser(user)` omits `passwordHash`, `tehsil`, `pincode`, `aadhaarMasked`.
+  - `cleanText(val, maxLen)` strips ASCII control characters and `<` / `>`; `hasDisallowedChars`, `isValidFiniteAmount`, `isValidStrictName` & `sanitizeStrictName` enforce strict Unicode allowlists (`\p{L}\p{M}\p{N}`) and bounded numeric ranges across names, villages, crops, trader fields, and admin prices (`HTTP 400`).
+  - `sanitizeUser(user)` omits `passwordHash`, `tehsil`, `pincode`, `aadhaarMasked` and attaches explicit `verificationStatus`.
 - **HTTP, HSTS, Cache & CSP Headers (`applySecurityHeaders`, `sendJson`):**
   - Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(self), camera=(self), microphone=()`, `Strict-Transport-Security` on HTTPS, and `Cache-Control: no-store` on API JSON responses.
   - `Content-Security-Policy` allows `'self'`, plus official Cloudflare Turnstile (`challenges.cloudflare.com`), Razorpay, and Cashfree domains required for bot verification, checkout frames, and QR images.
-- **Body Parsing (`readRawBody`, `readBody`):**
-  - Captures exact UTF-8 bytes up to `5 MB` so payment webhooks can verify raw HMAC signatures without whitespace mutation.
+- **Body Parsing & Anti-Prototype-Pollution (`readRawBody`, `readBody`):**
+  - Collects exact raw `Buffer` bytes up to `5 MB` (calling `req.destroy()` immediately with `413` on overflow) and strips `__proto__`, `constructor`, and `prototype` keys recursively from parsed JSON (`400` on invalid JSON).

@@ -2,9 +2,12 @@ const crypto = require('crypto');
 const { loadDb, getSessionUser, getSigningSecret } = require('../../database/db');
 const {
   otpFailures,
+  getClientIp,
   isValidIndianPhone,
   isValidPassword,
   isWeakPassword,
+  isValidStrictName,
+  isValidFiniteAmount,
   hashPassword,
   verifyPassword,
   cleanText,
@@ -13,9 +16,55 @@ const {
   readBody
 } = require('../security');
 
-function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  return (typeof forwarded === 'string' && forwarded.split(',')[0].trim()) || (req && req.socket && req.socket.remoteAddress) || 'unknown';
+function canViewFarmerListings(user) {
+  return Boolean(
+    user && (user.role === 'admin' || user.role === 'kissan' || (user.role === 'vayapari' && user.verifiedByAdmin === true))
+  );
+}
+
+function filterActiveTraders(db) {
+  return (db.vayapariDirectory || []).filter(v => {
+    if (!v || v.isActive === false) return false;
+    const owner = (db.users || []).find(u => u.id === v.id || (u.phone === v.phone && u.role === 'vayapari'));
+    return !owner || !owner.suspended;
+  });
+}
+
+function validateMandiPriceInput(body) {
+  const crop = String((body && body.crop) || '').trim();
+  const modal = Number(body && body.modal);
+  const min = Number((body && body.min) ?? modal);
+  const max = Number((body && body.max) ?? modal);
+  if (!crop || !isValidStrictName(crop, 120) || !isValidFiniteAmount(modal, 0, 10000000) ||
+      !isValidFiniteAmount(min, 0, modal) || !isValidFiniteAmount(max, modal, 10000000)) {
+    return null;
+  }
+  return { crop, min, max, modal };
+}
+
+function validateProductPriceInput(body) {
+  const id = String((body && body.id) || '').trim();
+  const price = Number(body && body.price);
+  if (!id || !isValidStrictName(id, 40) || !isValidFiniteAmount(price, 0, 10000000)) return null;
+  return { id, price };
+}
+
+function normalizeStoreOrderItems(rawItems, catalogProds) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 50) {
+    return { ok: false, error: 'कार्ट खाली या अमान्य है।' };
+  }
+  const items = [];
+  for (const it of rawItems) {
+    const id = cleanText(it && it.id, 40);
+    const p = catalogProds.find(x => x.id === id);
+    if (!p) return { ok: false, error: 'कार्ट में अमान्य उत्पाद मिला — कृपया पेज रिफ्रेश करें।' };
+    const rawQty = Number(it && it.qty);
+    if (!Number.isFinite(rawQty) || rawQty < 1 || rawQty > 99) {
+      return { ok: false, error: 'उत्पाद की मात्रा 1 से 99 के बीच होनी चाहिए।' };
+    }
+    items.push({ id: p.id, name: p.name, category: p.category, price: Number(p.price), qty: Math.round(rawQty) });
+  }
+  return { ok: true, items, total: items.reduce((s, it) => s + it.price * it.qty, 0) };
 }
 
 function formatFarmerAddress(user) {
@@ -164,6 +213,11 @@ function applyConfigFields(target, body, specs) {
 module.exports = {
   applyConfigFields,
   getClientIp,
+  canViewFarmerListings,
+  filterActiveTraders,
+  validateMandiPriceInput,
+  validateProductPriceInput,
+  normalizeStoreOrderItems,
   formatFarmerAddress,
   parseCropsBuying,
   buildTraderDirectoryItem,

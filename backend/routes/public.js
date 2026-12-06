@@ -18,6 +18,9 @@ const {
   agentGuardState,
   runOneSecondRateGuard
 } = require('../services');
+const { canViewFarmerListings, filterActiveTraders } = require('./helpers');
+
+let lastManualMarketRefreshMs = 0;
 
 async function handlePublicRoutes(req, res, { urlPath, port }) {
   if (urlPath === '/api/health' && req.method === 'GET') {
@@ -84,12 +87,7 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     ]);
 
     const realBuyers = user
-      ? (db.vayapariDirectory || [])
-          .filter(v => {
-            if (!v || v.isActive === false) return false;
-            const owner = (db.users || []).find(u => u.id === v.id || (u.phone === v.phone && u.role === 'vayapari'));
-            return !owner || !owner.suspended;
-          })
+      ? filterActiveTraders(db)
           .map(v => {
             const owner = (db.users || []).find(u => u.id === v.id || (u.phone === v.phone && u.role === 'vayapari'));
             const isVerified = owner ? owner.verifiedByAdmin === true : !!v.verifiedByAdmin;
@@ -102,10 +100,7 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
           })
       : [];
 
-    const canViewFarmerListings = Boolean(
-      user && (user.role === 'admin' || user.role === 'kissan' || (user.role === 'vayapari' && user.verifiedByAdmin === true))
-    );
-    const visibleCropListings = canViewFarmerListings ? (db.cropListings || []) : [];
+    const visibleCropListings = canViewFarmerListings(user) ? (db.cropListings || []) : [];
 
     const publicFeedbacks = (db.feedbacks || []).map(f => ({
       id: f.id,
@@ -199,8 +194,12 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
 
   if (urlPath === '/api/market/refresh' && req.method === 'POST') {
     const db = await loadDb();
-    marketState.tickId += 1;
-    await runOneSecondRateGuard();
+    const now = Date.now();
+    if (now - lastManualMarketRefreshMs >= 10000) {
+      lastManualMarketRefreshMs = now;
+      marketState.tickId += 1;
+      await runOneSecondRateGuard();
+    }
     const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
     return sendJson(res, 200, {
       ok: true,

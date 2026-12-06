@@ -512,7 +512,7 @@
   function initLanguages() {
     const sel = $('lang-select');
     sel.innerHTML = window.MK_LANGUAGES.map(
-      l => `<option value="${l.code}">${l.name}</option>`
+      l => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.name)}</option>`
     ).join('');
     sel.value = state.lang;
     sel.addEventListener('change', e => applyLanguage(e.target.value));
@@ -1186,12 +1186,12 @@
         <div class="form-grid mandi-filter-grid" style="margin-bottom:14px;">
           <input id="mandi-search" type="text" placeholder="🔍 ${T('mandiSearchPh')}" />
           <select id="mandi-category">
-            <option value="">${T('allCategories')}</option>
-            ${(meta.categories || []).map(c => `<option value="${c}">${D(c)}</option>`).join('')}
+            <option value="">${escapeHtml(T('allCategories'))}</option>
+            ${(meta.categories || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
           </select>
           <select id="mandi-state">
-            <option value="">${T('allStates')}</option>
-            ${(meta.states || []).map(s => `<option value="${s}">${D(s)}</option>`).join('')}
+            <option value="">${escapeHtml(T('allStates'))}</option>
+            ${(meta.states || []).map(s => `<option value="${escapeHtml(s)}">${escapeHtml(D(s))}</option>`).join('')}
           </select>
         </div>
         <div id="mandi-cards" class="cards-grid"></div>
@@ -1289,13 +1289,13 @@
 
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`⛅ ${T('weatherTitle')} (${[u.village, u.district].filter(Boolean).join(', ')})`)}
+        ${backHeader(`⛅ ${escapeHtml(T('weatherTitle'))} (${escapeHtml([u.village, u.district].filter(Boolean).join(', '))})`)}
         <div class="form-grid" style="margin-bottom:14px;background:var(--cream);padding:12px;border-radius:12px;">
           <div>
             <label for="wx-state">किस राज्य का मौसम देखें?</label>
             <select id="wx-state">
               <option value="">-- राज्य चुनें --</option>
-              ${(locData.states || []).map(s => `<option value="${s.en}" ${s.en === u.state || s.hi === u.state ? 'selected' : ''}>${s.hi} (${s.en})</option>`).join('')}
+              ${(locData.states || []).map(s => `<option value="${escapeHtml(s.en)}" ${s.en === u.state || s.hi === u.state ? 'selected' : ''}>${escapeHtml(s.hi)} (${escapeHtml(s.en)})</option>`).join('')}
             </select>
           </div>
           <div>
@@ -1317,7 +1317,7 @@
       if (!sObj || !distSel) return;
       const list = (sObj.districts || []).map(locData.parseDistrictEntry);
       distSel.innerHTML = list.map(d =>
-        `<option value="${d.en}" ${d.en === preselectDist || d.hi === preselectDist ? 'selected' : ''}>${d.hi} (${d.en})</option>`
+        `<option value="${escapeHtml(d.en)}" ${d.en === preselectDist || d.hi === preselectDist ? 'selected' : ''}>${escapeHtml(d.hi)} (${escapeHtml(d.en)})</option>`
       ).join('');
     };
     populateWxDistricts($('wx-state').value, u.district || '');
@@ -1377,8 +1377,8 @@
         <div class="form-grid" style="margin-bottom:14px;">
           <input id="yojana-search" type="text" placeholder="🔍 योजना, लाभ या दस्तावेज़ खोजें (जैसे: किसान, बीमा, लोन, सोलर)" />
           <select id="yojana-cat">
-            <option value="">सभी श्रेणियाँ (${yojanas.length})</option>
-            ${categories.map(c => `<option value="${c}">${c}</option>`).join('')}
+            <option value="">सभी श्रेणियाँ (${escapeHtml(yojanas.length)})</option>
+            ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
           </select>
         </div>
         <div id="yojana-cards" class="cards-grid"></div>
@@ -1469,7 +1469,7 @@
             <div class="form-full">
               <label>${T('selectSubsidy')}</label>
               <select id="sub-select">
-                ${subs.map(s => `<option value="${s.id}">${D(s.name)} (${s.percentGeneral}%–${s.percentSmall}%)</option>`).join('')}
+                ${subs.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(D(s.name))} (${escapeHtml(s.percentGeneral)}%–${escapeHtml(s.percentSmall)}%)</option>`).join('')}
               </select>
             </div>
             <div>
@@ -1695,7 +1695,7 @@
           <div class="form-full">
             <label>🌐 भाषा बदलें (Website Language)</label>
             <select id="set-lang">
-              ${window.MK_LANGUAGES.map(l => `<option value="${l.code}" ${l.code === state.lang ? 'selected' : ''}>${l.name}</option>`).join('')}
+              ${window.MK_LANGUAGES.map(l => `<option value="${escapeHtml(l.code)}" ${l.code === state.lang ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')}
             </select>
           </div>
           <div class="form-full">
@@ -1873,8 +1873,8 @@
         <div class="form-grid" style="margin-bottom:14px;">
           <input id="guide-search" type="text" placeholder="🔍 फसल, रोग या कब होती है खोजें (जैसे: गेहूँ, धान, पीला, माहू, झुलसा)" />
           <select id="guide-crop">
-            <option value="">सभी फसलें (${crops.length})</option>
-            ${crops.map(c => `<option value="${c}">${c}</option>`).join('')}
+            <option value="">सभी फसलें (${escapeHtml(crops.length)})</option>
+            ${crops.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
           </select>
         </div>
         <div id="guide-cards" class="cards-grid"></div>
@@ -1995,8 +1995,8 @@
         <div class="form-grid" style="margin-bottom:14px;">
           <input id="store-search" type="text" placeholder="🔍 ${T('storeSearchPh')}" />
           <select id="store-cat">
-            <option value="">${T('allCategories')}</option>
-            ${categories.map(c => `<option value="${c}">${D(c)}</option>`).join('')}
+            <option value="">${escapeHtml(T('allCategories'))}</option>
+            ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
           </select>
         </div>
         <div id="store-cards" class="cards-grid" style="margin-bottom:18px;"></div>
@@ -2019,8 +2019,8 @@
       }
       const total = state.cart.reduce((s, c) => s + c.price * c.qty, 0);
       $('cart-items').innerHTML =
-        state.cart.map(c => `<div>• ${D(c.name)} × ${c.qty} = <strong>₹${c.price * c.qty}</strong></div>`).join('') +
-        `<div style="margin-top:8px;font-size:18px;font-weight:900;color:var(--green-dark);">${T('totalAmt')}: ₹${total}</div>`;
+        state.cart.map(c => `<div>• ${escapeHtml(D(c.name))} × ${escapeHtml(c.qty)} = <strong>₹${escapeHtml(c.price * c.qty)}</strong></div>`).join('') +
+        `<div style="margin-top:8px;font-size:18px;font-weight:900;color:var(--green-dark);">${escapeHtml(T('totalAmt'))}: ₹${escapeHtml(total)}</div>`;
       $('btn-place-order').classList.remove('hidden');
     };
 
@@ -2092,8 +2092,8 @@
           <div class="form-grid" style="margin-bottom:14px;">
             <input id="trader-search" type="text" placeholder="🔍 ${T('traderSearchPh')}" />
             <select id="trader-state">
-              <option value="">${T('allStates')}</option>
-              ${[...new Set(traders.map(x => x.state).filter(Boolean))].map(s => `<option value="${s}">${D(s)}</option>`).join('')}
+              <option value="">${escapeHtml(T('allStates'))}</option>
+              ${[...new Set(traders.map(x => x.state).filter(Boolean))].map(s => `<option value="${escapeHtml(s)}">${escapeHtml(D(s))}</option>`).join('')}
             </select>
           </div>
           <div id="trader-cards" class="cards-grid"></div>

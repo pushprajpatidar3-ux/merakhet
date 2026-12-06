@@ -8,17 +8,11 @@ const {
   applyCustomProductPrices
 } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
-const { sanitizeUser, cleanText, sendJson, readBody } = require('../security');
-const {
-  fetchLiveGoogleMandiNews,
-  marketState,
-  VERIFIED_MANDI_REF,
-  VERIFIED_STORE_REF,
-  verifyAgentRateStrictly
-} = require('../services');
+const { sanitizeUser, isWeakAdminPin, hashPassword, sendJson, readBody, cleanText } = require('../security');
+const { fetchLiveGoogleMandiNews, marketState, VERIFIED_MANDI_REF, VERIFIED_STORE_REF, verifyAgentRateStrictly } = require('../services');
 const { testPaymentGatewayConnection } = require('../payments');
 const { testAiVisionConnection } = require('../ai-vision');
-const { applyConfigFields, buildTraderDirectoryItem, requireRole } = require('./helpers');
+const { applyConfigFields, buildTraderDirectoryItem, validateMandiPriceInput, validateProductPriceInput, requireRole } = require('./helpers');
 
 async function handleAdminRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/admin/change-pin' && req.method === 'POST') {
@@ -27,8 +21,11 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     const { db } = auth;
     const body = await readBody(req);
     const newPin = String(body.newPin || '').trim();
-    if (newPin.length < 6) return sendJson(res, 400, { error: 'सुरक्षा के लिए नया PIN कम से कम 6 अक्षर/अंक का होना चाहिए।' }), true;
-    db.adminPin = newPin;
+    if (isWeakAdminPin(newPin)) {
+      return sendJson(res, 400, { error: 'सुरक्षा नियम: नया PIN कम से कम 6 अक्षर का मजबूत पासकोड होना चाहिए (2026 या 123456 जैसे आसान PIN मान्य नहीं)।' }), true;
+    }
+    db.adminPinHash = hashPassword(newPin);
+    db.adminPin = '';
     await saveDb(db);
     return sendJson(res, 200, { ok: true }), true;
   }
@@ -180,22 +177,18 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     const { db } = auth;
     const body = await readBody(req);
     if (body.kind === 'mandi') {
-      const crop = String(body.crop || '').trim();
-      const modal = Number(body.modal);
-      const min = Number(body.min ?? modal);
-      const max = Number(body.max ?? modal);
-      if (!crop || Number.isNaN(modal) || modal < 0) return sendJson(res, 400, { error: 'अमान्य मंडी भाव।' }), true;
-      if (body.action !== 'reject') db.customPrices.mandi[crop] = { min, max, modal };
-      db.pendingAgentPrices.mandi = (db.pendingAgentPrices.mandi || []).filter(x => x.crop !== crop);
+      const m = validateMandiPriceInput(body);
+      if (!m) return sendJson(res, 400, { error: 'अमान्य मंडी भाव।' }), true;
+      if (body.action !== 'reject') db.customPrices.mandi[m.crop] = { min: m.min, max: m.max, modal: m.modal };
+      db.pendingAgentPrices.mandi = (db.pendingAgentPrices.mandi || []).filter(x => x.crop !== m.crop);
       await saveDb(db);
       return sendJson(res, 200, { ok: true, pendingAgentPrices: db.pendingAgentPrices }), true;
     }
     if (body.kind === 'product') {
-      const id = String(body.id || '').trim();
-      const price = Number(body.price);
-      if (!id || Number.isNaN(price) || price < 0) return sendJson(res, 400, { error: 'अमान्य उत्पाद कीमत।' }), true;
-      if (body.action !== 'reject') db.customPrices.products[id] = price;
-      db.pendingAgentPrices.products = (db.pendingAgentPrices.products || []).filter(x => x.id !== id);
+      const p = validateProductPriceInput(body);
+      if (!p) return sendJson(res, 400, { error: 'अमान्य उत्पाद कीमत।' }), true;
+      if (body.action !== 'reject') db.customPrices.products[p.id] = p.price;
+      db.pendingAgentPrices.products = (db.pendingAgentPrices.products || []).filter(x => x.id !== p.id);
       await saveDb(db);
       return sendJson(res, 200, { ok: true, pendingAgentPrices: db.pendingAgentPrices }), true;
     }
@@ -206,28 +199,22 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक (Admin) ही मंडी भाव बदल सकते हैं।');
     if (!auth) return true;
     const { db } = auth;
-    const body = await readBody(req);
-    const crop = String(body.crop || '').trim();
-    const modal = Number(body.modal);
-    const min = Number(body.min ?? modal);
-    const max = Number(body.max ?? modal);
-    if (!crop || Number.isNaN(modal) || modal < 0) return sendJson(res, 400, { error: 'कृपया सही फसल और भाव (₹) डालें।' }), true;
-    db.customPrices.mandi[crop] = { min, max, modal };
+    const m = validateMandiPriceInput(await readBody(req));
+    if (!m) return sendJson(res, 400, { error: 'कृपया सही फसल और भाव (₹) डालें।' }), true;
+    db.customPrices.mandi[m.crop] = { min: m.min, max: m.max, modal: m.modal };
     await saveDb(db);
-    return sendJson(res, 200, { ok: true, crop, prices: db.customPrices.mandi[crop] }), true;
+    return sendJson(res, 200, { ok: true, crop: m.crop, prices: db.customPrices.mandi[m.crop] }), true;
   }
 
   if (urlPath === '/api/prices/update-product' && req.method === 'POST') {
     const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक (Admin) ही स्टोर की कीमतें बदल सकते हैं।');
     if (!auth) return true;
     const { db } = auth;
-    const body = await readBody(req);
-    const id = String(body.id || '').trim();
-    const price = Number(body.price);
-    if (!id || Number.isNaN(price) || price < 0) return sendJson(res, 400, { error: 'कृपया सही सामान और कीमत (₹) डालें।' }), true;
-    db.customPrices.products[id] = price;
+    const p = validateProductPriceInput(await readBody(req));
+    if (!p) return sendJson(res, 400, { error: 'कृपया सही सामान और कीमत (₹) डालें।' }), true;
+    db.customPrices.products[p.id] = p.price;
     await saveDb(db);
-    return sendJson(res, 200, { ok: true, id, price }), true;
+    return sendJson(res, 200, { ok: true, id: p.id, price: p.price }), true;
   }
 
   if (urlPath === '/api/admin/payment-config' && req.method === 'GET') {

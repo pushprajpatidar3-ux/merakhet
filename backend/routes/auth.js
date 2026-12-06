@@ -1,5 +1,4 @@
-const crypto = require('crypto');
-const { loadDb, saveDb, createSession, revokeSession, getSessionUser, getSigningSecret } = require('../../database/db');
+const { loadDb, saveDb, createSession, revokeSession, getSessionUser, getSigningSecret, verifyAdminPin } = require('../../database/db');
 const {
   otpFailures,
   isValidIndianPhone,
@@ -7,9 +6,9 @@ const {
   verifyPassword,
   sanitizeUser,
   cleanText,
+  hasDisallowedChars,
   isValidStrictName,
   sanitizeStrictName,
-  safeEqualStrings,
   verifyHuman,
   parseCookies,
   setSessionCookie,
@@ -27,10 +26,6 @@ const {
   readSignupCredentials,
   requireRole
 } = require('./helpers');
-
-function hashPinDigest(pin) {
-  return crypto.createHash('sha256').update(String(pin || '')).digest('hex');
-}
 
 async function handleAuthRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/auth/session' && req.method === 'GET') {
@@ -88,7 +83,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       return sendJson(res, 403, { error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' }), true;
     }
     if (!user.passwordHash) {
-      return sendJson(res, 400, { error: 'इस पुराने खाते पर अभी पासवर्ड सेट नहीं है। कृपया "नया खाता (Sign Up)" टैब से 6 अक्षर का पासवर्ड सेट करें।' }), true;
+      return sendJson(res, 400, { error: 'इस पुराने खाते पर अभी पासवर्ड सेट नहीं है। कृपया "नया खाता (Sign Up)" टैब से 8 अक्षर का पासवर्ड सेट करें।' }), true;
     }
     if (!verifyPassword(password, user.passwordHash)) {
       recordPasswordFailure(failKey);
@@ -155,7 +150,11 @@ async function handleAuthRoutes(req, res, { urlPath }) {
 
     const pin = String(body.pin || '').trim();
     const name = cleanText(body.name || 'वेबसाइट मालिक', 80);
-    if (!pin || !safeEqualStrings(hashPinDigest(pin), hashPinDigest(String(db.adminPin || '2026')))) {
+    const pinCheck = verifyAdminPin(db, pin);
+    if (pinCheck.notConfigured) {
+      return sendJson(res, 503, { error: 'सुरक्षा नियम: प्रोडक्शन सर्वर पर डिफ़ॉल्ट एडमिन PIN "2026" बंद है। कृपया Vercel Environment Variables में ADMIN_PIN (कम से कम 6 अक्षर) सेट करें।' }), true;
+    }
+    if (!pin || !pinCheck.ok) {
       recordPasswordFailure('admin-login');
       recordPasswordFailure(adminIpKey);
       return sendJson(res, 401, { error: 'एडमिन PIN गलत है। केवल वेबसाइट मालिक ही लॉगिन कर सकते हैं।' }), true;
@@ -183,8 +182,11 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!name || !address) {
       return sendJson(res, 400, { error: 'कृपया नाम और पूरा पता भरें।' }), true;
     }
-    if (!isValidStrictName(name, 80) || (village && !isValidStrictName(village, 60))) {
-      return sendJson(res, 400, { error: 'कृपया नाम और गाँव/मंडी में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    if (!isValidStrictName(name, 80) || (village && !isValidStrictName(village, 60)) ||
+        (district && !isValidStrictName(district, 60)) || (state && !isValidStrictName(state, 60)) ||
+        hasDisallowedChars(address) || hasDisallowedChars(rateNote) || hasDisallowedChars(timings) ||
+        (cropsBuying && hasDisallowedChars(Array.isArray(cropsBuying) ? cropsBuying.join(',') : cropsBuying))) {
+      return sendJson(res, 400, { error: 'कृपया नाम, पता व मंडी विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
     const resUser = resolveSignUpUser(db, { role: 'vayapari', phone, password, name });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
@@ -226,8 +228,9 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!name || !serviceArea) {
       return sendJson(res, 400, { error: 'कृपया नाम और डिलीवरी क्षेत्र भरें।' }), true;
     }
-    if (!isValidStrictName(name, 80) || !isValidStrictName(serviceArea, 100)) {
-      return sendJson(res, 400, { error: 'कृपया नाम और क्षेत्र में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    if (!isValidStrictName(name, 80) || !isValidStrictName(serviceArea, 100) ||
+        hasDisallowedChars(vehicleType) || hasDisallowedChars(vehicleNumber)) {
+      return sendJson(res, 400, { error: 'कृपया नाम, क्षेत्र व वाहन विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
     const resUser = resolveSignUpUser(db, { role: 'delivery', phone, password, name });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
@@ -265,6 +268,9 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     }
     if (body.village && !isValidStrictName(body.village, 60)) {
       return sendJson(res, 400, { error: 'गाँव के नाम में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    }
+    if ((body.district && !isValidStrictName(body.district, 60)) || (body.state && !isValidStrictName(body.state, 60))) {
+      return sendJson(res, 400, { error: 'राज्य व जिले के नाम में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
     if (body.name) user.name = sanitizeStrictName(body.name, 80);
     if (body.village) user.village = sanitizeStrictName(body.village, 60);

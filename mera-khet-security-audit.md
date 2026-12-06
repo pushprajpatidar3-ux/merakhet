@@ -42,6 +42,18 @@ When cross-checking the passive DOM security audit (`#1`–`#7`) directly agains
 4. **Turnstile Widget Stability Across Tab Switches:**
    - *Before:* Switching Farmer/Trader/Delivery role pills while on `साइन इन` unnecessarily tore down and re-rendered `#si-turnstile-slot`, and post-login `finally` triggered an extra widget reset while transitioning dashboards.
    - *Fix:* Guarded `renderActiveTurnstile()` with `state.renderedTurnstilePrefix` and moved `resetHumanChallenge()` into error `catch` handlers only.
+5. **Store Cart Price Manipulation & Mass-Assignment (`POST /api/store/order`):**
+   - *Before:* Client items missing from catalog fell back to client-supplied `it.price` (`0`) and spread raw object properties (`{ ...it }`), allowing arbitrary `₹0` orders or injected keys.
+   - *Fix:* Enforced strict product catalog lookup (`HTTP 400` on unknown items), bounded integer quantity (`1..99`, max `50` items), sanitized `paymentMode`, and eliminated object spreading.
+6. **Hardcoded Default Production Admin PIN (`'2026'`) & Plaintext DB Storage:**
+   - *Before:* `DEFAULT_DB.adminPin` fell back to `'2026'` even in production, existing `"adminPin": "2026"` shadowed `process.env.ADMIN_PIN`, and `change-pin` wrote plaintext strings.
+   - *Fix:* Enforced `verifyAdminPin(db, pin)` prioritizing salted `scrypt` `db.adminPinHash` -> customized `db.adminPin` -> `process.env.ADMIN_PIN`, fail-closed `HTTP 503` if production lacks `ADMIN_PIN` or custom hash (never allowing `'2026'` on Vercel), and weak PIN rejection (`isWeakAdminPin`).
+7. **Proxy Header Spoofing (`X-Forwarded-For`), CSRF & Static Path Traversal:**
+   - *Before:* Rate limiters trusted client-supplied `X-Forwarded-For` blindly, state-changing APIs lacked explicit `Origin`/`Sec-Fetch-Site` CSRF validation, and static paths checked `startsWith(FRONTEND_DIR)` without path-separator/decoding/dotfile guards.
+   - *Fix:* Unified `getClientIp(req)` prioritizing verified `cf-connecting-ip`/`x-real-ip` on Vercel, enforced `isAllowedCsrfRequest(req)` (`HTTP 403` on cross-site/foreign `Origin`), hardened `resolveSafeStaticPath` (rejecting encoded traversal, null bytes, and dotfiles), added raw byte body abort + `stripUnsafeKeys` anti-prototype-pollution in `readBody`, and blocked payment transaction ID replay (`HTTP 409`) and Chatbot PII leaks (`PENDING_VERIFICATION` traders/delivery isolated).
+8. **Remaining Frontend XSS Escaping & Cloudflare Portfolio Security Headers:**
+   - *Before:* Remaining weather header/select options/cart summary interpolations in `frontend/app.js` lacked `escapeHtml(...)`, and `pushpraj.mera-khet.store` lacked security headers.
+   - *Fix:* Applied `escapeHtml(...)` across all remaining dynamic interpolations in `frontend/app.js` and deployed Cloudflare Zone Response Header Transform Rule on `pushpraj.mera-khet.store` (`HSTS`, `CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`).
 
 ---
 

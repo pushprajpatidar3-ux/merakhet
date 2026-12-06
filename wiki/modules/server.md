@@ -5,19 +5,19 @@
 ## 1. Entry & Request Pipeline (`backend/server.js`)
 1. Root [`server.js`](../../server.js) boots `backend/server.js` (also used as Vercel entrypoint).
 2. `loadDotEnv()` parses `.env` at startup without overwriting process environment variables.
-3. Every request calls `applySecurityHeaders(res, req)` and applies `checkRateLimit(ipAuthHits, clientIp, 12, 60_000)` on mutating `/api/auth/*` routes plus `checkRateLimit(ipApiHits, clientIp, 60, 60_000)` on `/api/*` routes (exempting `/api/market/live` and payment webhooks `/api/payments/*/webhook`).
+3. Every request calls `applySecurityHeaders(res, req)` + `getClientIp(req)`, rejects cross-site browser mutations via `isAllowedCsrfRequest(req)` (`403` except HMAC-signed webhooks), and applies `checkRateLimit(ipAuthHits, clientIp, 12, 60_000)` on mutating `/api/auth/*` routes plus `checkRateLimit(ipApiHits, clientIp, 60, 60_000)` on `/api/*` routes (exempting `/api/market/live` and payment webhooks `/api/payments/*/webhook`).
 4. Dispatches sequentially through `ROUTE_HANDLERS`:
-   - `backend/routes/public.js` -> health, single-use SVG math challenge, Open-Meteo weather, live RSS schemes, role- & verification-scoped data overview, mandi search, live ticker, public payment & AI status.
-   - `backend/routes/auth.js` -> session status `/api/auth/session`, logout `/api/auth/logout` (`HttpOnly` cookie clear + DB revocation), signin, role registrations (`kissan`, `vayapari`, `delivery`, lockout-protected `admin`), `/api/auth/me`, profile update `/api/account/update`.
-   - `backend/routes/payments.js` -> Razorpay/Cashfree order creation, verification, sync-status, and webhooks.
-   - `backend/routes/admin.js` -> PIN change, user/partner verification & suspension (`/api/admin/users`, `/api/admin/users/moderate`), price agent auto-mode/suggest/approve, manual price updates, Payment Gateway & AI Vision Admin config + test endpoints.
-   - `backend/routes/farmer.js` -> Trader profile update, delivery status update, crop listing, trader pickup requests, store orders, subsidies, feedback, AI chatbot, crop AI diagnosis (`POST /api/ai/analyze-crop`), and deprecated `410 /api/subscription/activate`.
-5. Falls back to `/india-locations.js` dynamic browser payload or static file serving from `frontend/` with path-traversal guard (`filePath.startsWith(FRONTEND_DIR)`).
+   - `backend/routes/public.js` -> health, challenge, Open-Meteo weather, live RSS schemes (`60s` manual refresh cooldown), role- & verification-scoped data overview, mandi search, live ticker, rate-cooled `/api/market/refresh`, public payment & AI status.
+   - `backend/routes/auth.js` -> session status `/api/auth/session`, logout `/api/auth/logout`, signin, role registrations (`kissan`, `vayapari`, `delivery`, lockout-protected `admin` using `verifyAdminPin`), `/api/auth/me`, profile update `/api/account/update`.
+   - `backend/routes/payments.js` -> Razorpay/Cashfree order creation, verification & webhook processing with duplicate `paymentId` replay block (`409`).
+   - `backend/routes/admin.js` -> `scrypt`-hashed PIN change (`isWeakAdminPin` enforced), user/partner verification & suspension, price agent auto-mode/suggest/approve & manual finite-bounded price updates, Payment Gateway & AI Vision Admin config + test endpoints.
+   - `backend/routes/farmer.js` -> Trader profile update, verified-only delivery status update, finite-bounded crop listing, verified trader pickup requests, catalog-priced store orders (no client price trust), subsidies, feedback, role-scoped AI chatbot, crop AI diagnosis (`POST /api/ai/analyze-crop`), and deprecated `410 /api/subscription/activate`.
+5. Falls back to `/india-locations.js` dynamic browser payload or static file serving from `frontend/` guarded by `resolveSafeStaticPath` (safe decode, separator boundary, dotfile block).
 
 ## 2. Shared Route Helpers (`backend/routes/helpers.js`)
 - `requireRole(req, res, role, errorMessage)` — loads DB, resolves `getSessionUser`, rejects `401` (no session) or `403` (role mismatch).
-- `readSignupCredentials(req, res)` — verifies human challenge + validates Indian mobile number (`6-9` prefix, 10 digits, anti-fake check) + checks 6+ char password.
+- `readSignupCredentials(req, res)` — verifies human challenge + validates Indian mobile number (`6-9` prefix, 10 digits, anti-fake check) + checks 8+ char password.
 - `resolveSignUpUser(...)` — handles new signup hashing (`scrypt`) OR verifies existing password on re-registration (with 5-minute lock after 5 failures).
-- `buildTraderDirectoryItem(user)` / `parseCropsBuying(raw)` / `formatFarmerAddress(user)` / `getRequestOrigin(req)`.
+- `canViewFarmerListings(user)` / `filterActiveTraders(db)` / `validateMandiPriceInput(body)` / `buildTraderDirectoryItem(user)` / `parseCropsBuying(raw)` / `formatFarmerAddress(user)` / `getRequestOrigin(req)`.
 
 See `[[security]]`, `[[payments]]`, `[[ai-vision]]`, `[[services]]`.

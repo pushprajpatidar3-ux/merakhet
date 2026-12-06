@@ -605,14 +605,21 @@ async function fetchLiveGoogleMandiNews() {
 const govtSchemesState = {
   updates: [],
   lastSyncedAt: '',
-  lastFetchedMs: 0
+  lastFetchedMs: 0,
+  lastManualRefreshMs: 0
 };
 
 async function fetchLiveGovtSchemes(force = false) {
   const TTL_MS = 30 * 60 * 1000;
-  if (!force && govtSchemesState.updates.length > 0 && Date.now() - govtSchemesState.lastFetchedMs < TTL_MS) {
+  const FORCE_COOLDOWN_MS = 60 * 1000;
+  const now = Date.now();
+  if (force && govtSchemesState.updates.length > 0 && now - govtSchemesState.lastManualRefreshMs < FORCE_COOLDOWN_MS) {
     return govtSchemesState;
   }
+  if (!force && govtSchemesState.updates.length > 0 && now - govtSchemesState.lastFetchedMs < TTL_MS) {
+    return govtSchemesState;
+  }
+  if (force) govtSchemesState.lastManualRefreshMs = now;
   try {
     const query = '(PM Kisan OR Fasal Bima OR Kisan Yojana OR Krishi Subsidy) (yojana OR scheme OR subsidy OR PIB)';
     const r = await fetch(
@@ -802,8 +809,19 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
   const hasWeather = Boolean(weather && !weather.unavailable && weather.today);
   const yojanas = ctx.yojanas || STATIC_CATALOG.yojanas;
   const schemeUpdates = ctx.schemeUpdates || govtSchemesState.updates || [];
-  const realTraders = (db.vayapariDirectory || []).filter(v => v && v.isActive !== false);
-  const realListings = db.cropListings || [];
+  const realTraders = (db.vayapariDirectory || []).filter(v => {
+    if (!v || v.isActive === false) return false;
+    const owner = (db.users || []).find(u => u.id === v.id || (u.phone === v.phone && u.role === 'vayapari'));
+    return !owner || !owner.suspended;
+  });
+  const canViewListings = Boolean(
+    user && (user.role === 'admin' || user.role === 'kissan' || (user.role === 'vayapari' && user.verifiedByAdmin === true))
+  );
+  const realListings = canViewListings ? (db.cropListings || []) : [];
+  const canViewTraders = Boolean(
+    user && (user.role === 'admin' || user.role === 'kissan' || user.role === 'vayapari' || user.verifiedByAdmin === true)
+  );
+  const visibleTraders = canViewTraders ? realTraders : [];
   const nowStr = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
 
   // 1. Live Whole-Website Status & Refresh summary
@@ -819,7 +837,7 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
       `🔄 **पूरी वेबसाइट का लाइव अपडेट (${nowStr}):**\n` +
       weatherLine +
       `📊 **ताज़ा मंडी भाव:**\n${topRates}\n\n` +
-      `🏪 **वास्तविक लॉगिन व्यापारी:** ${realTraders.length} • 🌾 **सक्रिय फसल लिस्टिंग:** ${realListings.length}\n` +
+      `🏪 **वास्तविक लॉगिन व्यापारी:** ${visibleTraders.length} • 🌾 **सक्रिय फसल लिस्टिंग:** ${realListings.length}\n` +
       `🏛️ **सरकारी योजनाएं:** ${yojanas.length} पूरी जानकारी सहित (अंतिम सिंक: ${ctx.schemeSyncedAt || nowStr})${latestScheme}\n` +
       `👤 **आपके रिकॉर्ड:** ${myOrders} स्टोर ऑर्डर • ${mySubs} सब्सिडी आवेदन`
     );
@@ -827,17 +845,17 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
 
   // 2. Real Logged-in Traders / Home crop sell queries
   if (/व्यापारी|खरीददार|घर से बेच|trader|buyer/.test(q)) {
-    if (!realTraders.length) {
+    if (!visibleTraders.length) {
       return (
         '🏪 **वास्तविक व्यापारी सूची (लाइव डेटाबेस):**\n' +
-        'अभी कोई वास्तविक व्यापारी लॉगिन नहीं हुआ है (हमने सभी नकली व्यापारी हटा दिए हैं)।\n' +
+        'अभी कोई सक्रिय व्यापारी उपलब्ध नहीं है या सुरक्षा सत्यापन लंबित है।\n' +
         '• जब कोई असली व्यापारी **"व्यापारी"** टैब से लॉगिन करके अपना विवरण जोड़ेंगे, वे तुरंत यहाँ और **"📞 घर से व्यापारी को बेचें"** में दिखेंगे।\n' +
         '• तब तक आप **"🚜 फसल बेचें"** टैब में अपनी फसल दर्ज कर सकते हैं!'
       );
     }
     return (
-      `🏪 **अभी सक्रिय वास्तविक व्यापारी (${realTraders.length}):**\n` +
-      realTraders.slice(0, 5).map(v =>
+      `🏪 **अभी सक्रिय वास्तविक व्यापारी (${visibleTraders.length}):**\n` +
+      visibleTraders.slice(0, 5).map(v =>
         `• **${v.name}** (${v.village}${v.district ? ', ' + v.district : ''}) — 📱 ${v.phone}\n  खरीद: ${(v.cropsBuying || []).join(', ') || 'स्थानीय फसलें'}`
       ).join('\n')
     );
@@ -845,6 +863,9 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
 
   // 3. Farmer Crop Listings
   if (/लिस्टिंग|किसान.*फसल|बेचने|listing|crop.*sell/.test(q)) {
+    if (!canViewListings) {
+      return '🔒 **सुरक्षा नियम:** किसानों की फसल लिस्टिंग और संपर्क विवरण केवल सत्यापित उपयोगकर्ताओं (एडमिन द्वारा VERIFIED) को ही दिखाए जाते हैं।';
+    }
     if (!realListings.length) {
       return '🌾 **सक्रिय किसान फसल लिस्टिंग:** अभी डेटाबेस में कोई सक्रिय फसल लिस्टिंग नहीं है। आप **"🚜 फसल बेचें"** में नई फसल जोड़ सकते हैं!';
     }
@@ -965,7 +986,7 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
 
   return (
     `🙏 नमस्ते ${user.name} जी! मैं **MeraKhet लाइव AI** हूँ — पूरी वेबसाइट के ताज़ा डेटा से जुड़ा हुआ:\n` +
-    `• अभी वेबसाइट पर **${mandiItems.length}+ मंडी रेट**, **${yojanas.length} सरकारी योजनाएं** (${schemeUpdates.length} ताज़ा अपडेट्स) और **${realTraders.length} वास्तविक व्यापारी** सक्रिय हैं।\n` +
+    `• अभी वेबसाइट पर **${mandiItems.length}+ मंडी रेट**, **${yojanas.length} सरकारी योजनाएं** (${schemeUpdates.length} ताज़ा अपडेट्स) और **${visibleTraders.length} वास्तविक व्यापारी** सक्रिय हैं।\n` +
     `• मुझसे **आज के ताज़ा भाव, ${user.district || 'अपने क्षेत्र'} का मौसम, नई सरकारी योजनाएं, अपने ऑर्डर/आवेदन या फसल रोग** के बारे में सीधे पूछें!\n` +
     '• आपात कृषि सलाह: **किसान कॉल सेंटर 1800-180-1551**।'
   );

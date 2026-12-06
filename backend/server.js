@@ -12,7 +12,7 @@ const path = require('path');
   }
 })();
 
-const { ipApiHits, ipAuthHits, checkRateLimit, applySecurityHeaders, sendJson } = require('./security');
+const { ipApiHits, ipAuthHits, getClientIp, resolveSafeStaticPath, isAllowedCsrfRequest, checkRateLimit, applySecurityHeaders, sendJson } = require('./security');
 const { startBackgroundWatchers } = require('./services');
 const { handlePublicRoutes } = require('./routes/public');
 const { handleAuthRoutes } = require('./routes/auth');
@@ -55,13 +55,15 @@ const ROUTE_HANDLERS = [
 startBackgroundWatchers();
 
 const server = http.createServer(async (req, res) => {
-  const urlPath = req.url.split('?')[0];
-  const forwardedFor = req.headers['x-forwarded-for'];
-  const clientIp = (typeof forwardedFor === 'string' && forwardedFor.split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
+  const urlPath = (req.url || '/').split('?')[0];
+  const clientIp = getClientIp(req);
   applySecurityHeaders(res, req);
 
   try {
     const isPaymentWebhook = urlPath === '/api/payments/razorpay/webhook' || urlPath === '/api/payments/cashfree/webhook';
+    if (urlPath.startsWith('/api/') && !isPaymentWebhook && !isAllowedCsrfRequest(req)) {
+      return sendJson(res, 403, { error: 'सुरक्षा त्रुटि (CSRF): अमान्य मूल (Origin) से अनुरोध अस्वीकार किया गया।' });
+    }
     if (urlPath.startsWith('/api/auth/') && req.method === 'POST' && urlPath !== '/api/auth/logout' && !checkRateLimit(ipAuthHits, clientIp, 12, 60 * 1000)) {
       return sendJson(res, 429, { error: 'बहुत अधिक लॉगिन प्रयास — कृपया 1 मिनट बाद पुनः प्रयास करें।' });
     }
@@ -82,21 +84,21 @@ const server = http.createServer(async (req, res) => {
       return res.end(INDIA_LOCATIONS_SCRIPT);
     }
 
-    const safePath = urlPath === '/' ? '/index.html' : urlPath;
-    const filePath = path.join(FRONTEND_DIR, path.normalize(safePath));
-    if (!filePath.startsWith(FRONTEND_DIR)) {
-      res.writeHead(403);
-      return res.end('Forbidden');
+    const resolved = resolveSafeStaticPath(urlPath, FRONTEND_DIR);
+    if (!resolved.ok) {
+      res.writeHead(resolved.status);
+      return res.end(resolved.status === 400 ? 'Bad URL' : 'Forbidden');
     }
-    if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-      const ext = path.extname(filePath).toLowerCase();
+    if (fs.existsSync(resolved.filePath) && fs.statSync(resolved.filePath).isFile()) {
+      const ext = path.extname(resolved.filePath).toLowerCase();
       res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-      return fs.createReadStream(filePath).pipe(res);
+      return fs.createReadStream(resolved.filePath).pipe(res);
     }
 
     res.writeHead(404);
     res.end('Not found');
   } catch (err) {
+    if (err && (err.statusCode === 400 || err.statusCode === 413)) return sendJson(res, err.statusCode, { error: err.message });
     console.error(err);
     sendJson(res, 500, { error: 'सर्वर त्रुटि, कृपया पुनः प्रयास करें।' });
   }

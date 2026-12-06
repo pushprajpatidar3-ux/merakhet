@@ -11,7 +11,7 @@
 ## 2. Schema & Automatic Migrations (`normalizeDbShape`)
 Core collections in `DEFAULT_DB`:
 - `users`, `sessions`, `cropListings`, `vayapariDirectory`, `vayapariRequests`, `storeOrders`, `subsidyApplications`, `feedbacks`
-- `customPrices` (`mandi`, `products`), `pendingAgentPrices`, `agentAutoApply`, `agentAuditLog`, `adminPin`
+- `customPrices` (`mandi`, `products`), `pendingAgentPrices`, `agentAutoApply`, `agentAuditLog`, `adminPinHash` (salted `scrypt`, replacing legacy plaintext `adminPin`; `verifyAdminPin` blocks the `'2026'` default in production if `ADMIN_PIN` env var and custom hash are absent)
 - `paymentConfig` (`provider`, Razorpay & Cashfree keys), `paymentOrders`
 - `aiConfig` (`provider`, Gemini & OpenAI keys/models)
 
