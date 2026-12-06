@@ -2,6 +2,10 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-06] Subscription Price Updated to ₹1 (`100` paise)
+- **Action:** Updated AI Crop & Soil Doctor subscription price from `₹200` (`20000` paise) to `₹1` (`100` paise) across [`backend/payments.js`](../backend/payments.js), [`backend/routes/payments.js`](../backend/routes/payments.js), [`backend/routes/farmer.js`](../backend/routes/farmer.js), [`database/db.js`](../database/db.js), [`frontend/index.html`](../frontend/index.html), [`frontend/app.js`](../frontend/app.js), [`frontend/i18n.js`](../frontend/i18n.js), [`tests/mock_gateway_preload.js`](../tests/mock_gateway_preload.js), [`tests/test_payments_v3.js`](../tests/test_payments_v3.js), [`AGENTS.md`](../AGENTS.md), [`README.md`](../README.md), and `wiki/`.
+- **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
+
 ## [2026-12-06] Gemini Vision Model Upgrade (`gemini-3.5-flash-lite`)
 - **Action:** Upgraded default Gemini Vision model from deprecated `gemini-2.5-flash` to active `gemini-3.5-flash-lite` across [`backend/ai-vision.js`](../backend/ai-vision.js), [`database/db.js`](../database/db.js), [`frontend/app.js`](../frontend/app.js), [`.env.example`](../.env.example), and [`wiki/modules/ai-vision.md`](modules/ai-vision.md) after live key verification returned `400/502` on `gemini-2.5-flash` and `200 OK` on `gemini-3.5-flash-lite`.
 - **Verified By:** Live `testAiVisionConnection` & real `analyzeCropPhotoWithAi` test on `gemini-3.5-flash-lite` + `npm run harness`.

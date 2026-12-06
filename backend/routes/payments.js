@@ -1,6 +1,8 @@
 const { loadDb, saveDb, getEffectivePaymentConfig, isPaymentGatewayReady } = require('../../database/db');
 const { sanitizeUser, cleanText, sendJson, readRawBody, readBody } = require('../security');
 const {
+  SUBSCRIPTION_AMOUNT_INR,
+  SUBSCRIPTION_AMOUNT_PAISE,
   verifyRazorpayWebhookSignature,
   verifyCashfreeWebhookSignature,
   createGatewaySubscriptionOrder,
@@ -41,7 +43,7 @@ async function handlePaymentRoutes(req, res, { urlPath }) {
       userId: user.id,
       userName: user.name,
       phone: user.phone,
-      amount: 200,
+      amount: SUBSCRIPTION_AMOUNT_INR,
       currency: 'INR',
       status: 'created',
       createdAt: new Date().toISOString()
@@ -173,7 +175,7 @@ async function handlePaymentRoutes(req, res, { urlPath }) {
       const pid = paymentId || orderId;
       const capturedOk = !payEntity || !payEntity.status || payEntity.status === 'captured';
       const dupPay = (db.paymentOrders || []).some(o => o && o.status === 'paid' && o.paymentId === pid && o.orderId !== orderId);
-      if (orderRecord && user && !user.suspended && capturedOk && !dupPay && amountPaise >= 20000 && currency === 'INR' && orderRecord.status !== 'paid') {
+      if (orderRecord && user && !user.suspended && capturedOk && !dupPay && amountPaise >= SUBSCRIPTION_AMOUNT_PAISE && currency === 'INR' && orderRecord.status !== 'paid') {
         recordPaidSubscription({
           db,
           user,
@@ -218,7 +220,7 @@ async function handlePaymentRoutes(req, res, { urlPath }) {
       const user = orderRecord ? db.users.find(u => u.id === orderRecord.userId) : null;
       const pid = String(paymentInfo.cf_payment_id || orderId);
       const dupPay = (db.paymentOrders || []).some(o => o && o.status === 'paid' && o.paymentId === pid && o.orderId !== orderId);
-      if (orderRecord && user && !user.suspended && !dupPay && orderAmount >= 200 && orderCurrency === 'INR' && orderRecord.status !== 'paid') {
+      if (orderRecord && user && !user.suspended && !dupPay && orderAmount >= SUBSCRIPTION_AMOUNT_INR && orderCurrency === 'INR' && orderRecord.status !== 'paid') {
         recordPaidSubscription({
           db,
           user,

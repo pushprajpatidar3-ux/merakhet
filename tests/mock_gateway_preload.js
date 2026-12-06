@@ -26,7 +26,7 @@ globalThis.fetch = async (url, opts = {}) => {
       json: async () => ({
         id: 'pay_MockRzpOk001',
         order_id: 'order_MockRzp001',
-        amount: 20000,
+        amount: 100,
         currency: 'INR',
         status: 'captured',
         method: 'upi',
@@ -41,7 +41,7 @@ globalThis.fetch = async (url, opts = {}) => {
       json: async () => ({
         id: 'pay_MockRzpLowAmt',
         order_id: 'order_MockRzp001',
-        amount: 100,
+        amount: 50,
         currency: 'INR',
         status: 'captured',
         method: 'upi',
@@ -75,7 +75,7 @@ globalThis.fetch = async (url, opts = {}) => {
       json: async () => ({
         cf_order_id: '99887766',
         order_id: oid,
-        order_amount: 200,
+        order_amount: 1,
         order_currency: 'INR',
         order_status: 'PAID'
       })

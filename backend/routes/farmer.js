@@ -281,7 +281,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
 
   if (urlPath === '/api/subscription/activate' && req.method === 'POST') {
     return sendJson(res, 410, {
-      error: '❌ डेमो भुगतान प्रणाली स्थायी रूप से हटा दी गई है। कृपया आधिकारिक Razorpay या Cashfree चेकआउट से ₹200 भुगतान करें।'
+      error: '❌ डेमो भुगतान प्रणाली स्थायी रूप से हटा दी गई है। कृपया आधिकारिक Razorpay या Cashfree चेकआउट से ₹1 भुगतान करें।'
     }), true;
   }
 
@@ -289,7 +289,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
     if (!auth) return true;
     const { db, user } = auth;
-    if (!user.aiSubscribed) return sendJson(res, 402, { error: 'कृपया पहले Razorpay या Cashfree से ₹200 का सब्सक्रिप्शन पूरा करें।' }), true;
+    if (!user.aiSubscribed) return sendJson(res, 402, { error: 'कृपया पहले Razorpay या Cashfree से ₹1 का सब्सक्रिप्शन पूरा करें।' }), true;
     const body = await readBody(req);
     const result = await analyzeCropPhotoWithAi({
       cfg: getEffectiveAiConfig(db),
