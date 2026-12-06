@@ -24,6 +24,39 @@
 
   const $ = id => document.getElementById(id);
 
+  function escapeHtml(val) {
+    return String(val == null ? '' : val)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  const externalScriptCache = {};
+  function loadExternalScript(src, checkFn) {
+    if (checkFn && checkFn()) return Promise.resolve();
+    if (externalScriptCache[src]) return externalScriptCache[src];
+    externalScriptCache[src] = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => {
+        if (!checkFn || checkFn()) resolve();
+        else {
+          delete externalScriptCache[src];
+          reject(new Error('पेमेंट गेटवे SDK लोड नहीं हो सका।'));
+        }
+      };
+      s.onerror = () => {
+        delete externalScriptCache[src];
+        reject(new Error('इंटरनेट या सुरक्षा सेटिंग के कारण पेमेंट गेटवे लोड नहीं हो सका।'));
+      };
+      document.head.appendChild(s);
+    });
+    return externalScriptCache[src];
+  }
+
   function showToast(msg, ms = 4200) {
     const el = $('toast');
     el.textContent = msg;
@@ -548,6 +581,28 @@
       updateCartBadge();
       renderLiveTicker();
       startMarketPolling();
+      const params = new URLSearchParams(window.location.search);
+      const cfOrderId = params.get('cf_order_id');
+      if (cfOrderId && window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + (window.location.hash || ''));
+        try {
+          const cfRes = await api('/api/payments/cashfree/verify', {
+            method: 'POST',
+            body: JSON.stringify({ orderId: cfOrderId })
+          });
+          if (cfRes && cfRes.user) {
+            state.user = cfRes.user;
+            if (state.overview) state.overview.pendingPaymentOrder = null;
+            openView('ai-doctor');
+            showToast(`🎉 ₹200 Cashfree भुगतान सफल (${cfRes.receipt.transactionId})! AI फसल डॉक्टर अनलॉक हो गया।`, 6000);
+            return;
+          }
+        } catch (err) {
+          openView('ai-doctor');
+          showToast('⚠️ Cashfree भुगतान स्थिति: ' + err.message, 5500);
+          return;
+        }
+      }
       openView('home');
     } else if (state.user.role === 'admin') {
       if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
@@ -1854,56 +1909,99 @@
 
   function renderAiDoctorView(root) {
     const subscribed = !!state.user.aiSubscribed;
+    const payCfg = (state.overview && state.overview.paymentConfig) || {};
+    const pendingOrd = state.overview && state.overview.pendingPaymentOrder;
     const T = k => window.t(k, state.lang);
+    const providerLabel = payCfg.provider === 'razorpay' ? 'Razorpay' : (payCfg.provider === 'cashfree' ? 'Cashfree' : '');
+    const isTestPg = (payCfg.provider === 'razorpay' && String(payCfg.razorpayKeyId || '').startsWith('rzp_test_'))
+      || (payCfg.provider === 'cashfree' && payCfg.cashfreeMode === 'sandbox');
+
+    const receiptInfo = state.user.subscriptionPayment;
+    const receiptBadge = receiptInfo
+      ? `• गेटवे: ${escapeHtml(receiptInfo.gateway || 'Verified')} • रसीद: ${escapeHtml(receiptInfo.transactionId)} (${escapeHtml(receiptInfo.method)}${receiptInfo.maskedDetail ? ' • ' + escapeHtml(receiptInfo.maskedDetail) : ''})`
+      : '';
+
     root.innerHTML = `
       <div class="card">
         ${backHeader('📸 ' + T('aiTitle'))}
         ${!subscribed ? `
-          <div class="card" style="background:#fffbeb;border:2px solid var(--gold);max-width:560px;margin:0 auto;">
+          <div class="card" style="background:#fffbeb;border:2px solid var(--gold);max-width:580px;margin:0 auto;">
             <div style="text-align:center;">
               <div style="font-size:48px;">🤖🌾</div>
               <h3 style="margin:8px 0;font-size:22px;">${T('aiLockedTitle')}</h3>
               <p style="color:var(--muted);margin-bottom:10px;">${T('aiLockedDesc')}</p>
             </div>
-            <div class="notice-badge" style="font-size:13px;">
-              💳 <strong>₹200 सब्सक्रिप्शन भुगतान चुनें (UPI या क्रेडिट/डेबिट कार्ड):</strong> जब तक भुगतान पूरा नहीं होगा, AI डॉक्टर नहीं खुलेगा। (नोट: अभी परीक्षण चेकआउट मोड सक्रिय है — बिना लाइव पेमेंट गेटवे के असली बैंक खाते से पैसे नहीं कटते।)
-            </div>
-            <div style="display:flex;gap:8px;margin-bottom:12px;">
-              <button type="button" id="pay-tab-upi" class="btn btn-primary btn-sm" style="flex:1;">📱 UPI से भुगतान</button>
-              <button type="button" id="pay-tab-card" class="btn btn-outline btn-sm" style="flex:1;">💳 क्रेडिट / डेबिट कार्ड</button>
-            </div>
-            <form id="ai-pay-form" class="form-grid">
-              <div id="pay-upi-fields" class="form-full">
-                <label for="pay-upi-id">अपनी UPI ID डालें (PhonePe / GPay / Paytm / BHIM)</label>
-                <input id="pay-upi-id" type="text" placeholder="जैसे: yourname@okicici या 98xxxx@ybl" />
+            ${payCfg.liveReady ? `
+              <div class="notice-badge" style="font-size:13px;">
+                ${isTestPg
+                  ? `🧪 <strong>${escapeHtml(providerLabel)} टेस्ट मोड सक्रिय:</strong> UPI (PhonePe / GPay / Paytm / QR) और क्रेडिट/डेबिट कार्ड टेस्ट चेकआउट उपलब्ध है।`
+                  : `🔒 <strong>असली लाइव पेमेंट गेटवे सक्रिय (${escapeHtml(providerLabel)}):</strong> ₹200 का सुरक्षित भुगतान PhonePe, Google Pay, Paytm, BHIM UPI, QR कोड या क्रेडिट/डेबिट कार्ड से करें।`}
               </div>
-              <div id="pay-card-fields" class="form-full form-grid hidden" style="margin:0;padding:0;gap:10px;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0 14px;">
+                <span class="badge">📱 PhonePe / GPay / Paytm</span>
+                <span class="badge">📷 UPI QR कोड</span>
+                <span class="badge">💳 क्रेडिट / डेबिट कार्ड</span>
+                <span class="badge">🏦 नेट बैंकिंग</span>
+              </div>
+              <button type="button" id="btn-pay-gateway" class="btn btn-gold btn-block" style="font-size:17px;padding:13px;">
+                🔒 ₹200 भुगतान करें (${escapeHtml(providerLabel)} UPI / कार्ड)
+              </button>
+              <button type="button" id="btn-sync-payment" class="btn btn-outline btn-block ${pendingOrd ? '' : 'hidden'}" style="margin-top:10px;">
+                🔄 पिछला भुगतान स्थिति जांचें ${pendingOrd ? `(${escapeHtml(pendingOrd.orderId)})` : ''}
+              </button>
+            ` : payCfg.allowDemoCheckout ? `
+              <div class="notice-badge" style="font-size:13px;">
+                🧪 <strong>डेमो परीक्षण चेकआउट सक्रिय (UPI या क्रेडिट/डेबिट कार्ड):</strong> जब तक भुगतान पूरा नहीं होगा, AI डॉक्टर नहीं खुलेगा। (असली बैंक खाते के लिए एडमिन पोर्टल में Razorpay/Cashfree जोड़ें।)
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:12px;">
+                <button type="button" id="pay-tab-upi" class="btn btn-primary btn-sm" style="flex:1;">📱 UPI से भुगतान</button>
+                <button type="button" id="pay-tab-card" class="btn btn-outline btn-sm" style="flex:1;">💳 क्रेडिट / डेबिट कार्ड</button>
+              </div>
+              <form id="ai-pay-form" class="form-grid">
+                <div id="pay-upi-fields" class="form-full">
+                  <label for="pay-upi-id">अपनी UPI ID डालें (PhonePe / GPay / Paytm / BHIM)</label>
+                  <input id="pay-upi-id" type="text" placeholder="जैसे: yourname@okicici या 98xxxx@ybl" />
+                </div>
+                <div id="pay-card-fields" class="form-full form-grid hidden" style="margin:0;padding:0;gap:10px;">
+                  <div class="form-full">
+                    <label for="pay-card-name">कार्डधारक का नाम</label>
+                    <input id="pay-card-name" type="text" placeholder="कार्ड पर लिखा नाम" />
+                  </div>
+                  <div class="form-full">
+                    <label for="pay-card-num">16 अंकों का कार्ड नंबर</label>
+                    <input id="pay-card-num" type="tel" maxlength="19" placeholder="XXXX XXXX XXXX XXXX" />
+                  </div>
+                  <div>
+                    <label for="pay-card-exp">Expiry (MM/YY)</label>
+                    <input id="pay-card-exp" type="text" maxlength="5" placeholder="08/29" />
+                  </div>
+                  <div>
+                    <label for="pay-card-cvv">CVV</label>
+                    <input id="pay-card-cvv" type="password" maxlength="4" placeholder="***" />
+                  </div>
+                </div>
                 <div class="form-full">
-                  <label for="pay-card-name">कार्डधारक का नाम</label>
-                  <input id="pay-card-name" type="text" placeholder="कार्ड पर लिखा नाम" />
+                  <button type="submit" id="btn-subscribe-200" class="btn btn-gold btn-block" style="font-size:17px;padding:12px;">
+                    🔒 ₹200 भुगतान करके AI डॉक्टर खोलें
+                  </button>
                 </div>
-                <div class="form-full">
-                  <label for="pay-card-num">16 अंकों का कार्ड नंबर</label>
-                  <input id="pay-card-num" type="tel" maxlength="19" placeholder="XXXX XXXX XXXX XXXX" />
-                </div>
-                <div>
-                  <label for="pay-card-exp">Expiry (MM/YY)</label>
-                  <input id="pay-card-exp" type="text" maxlength="5" placeholder="08/29" />
-                </div>
-                <div>
-                  <label for="pay-card-cvv">CVV</label>
-                  <input id="pay-card-cvv" type="password" maxlength="4" placeholder="***" />
-                </div>
+              </form>
+            ` : `
+              <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:14px;color:#7f1d1d;font-size:14px;">
+                <strong>🔴 लाइव UPI / कार्ड पेमेंट गेटवे (Razorpay / Cashfree) अभी सेट नहीं है</strong>
+                <p style="margin-top:8px;line-height:1.6;">
+                  असली ₹200 UPI (PhonePe, GPay, Paytm, QR) और क्रेडिट/डेबिट कार्ड भुगतान शुरू करने के लिए वेबसाइट मालिक को
+                  <strong>एडमिन पोर्टल (💳 पेमेंट गेटवे)</strong> या Vercel Environment Variables में Razorpay
+                  <code>Key ID + Key Secret</code> या Cashfree <code>App ID + Secret Key</code> जोड़ना होगा।
+                </p>
               </div>
-              <div class="form-full">
-                <button type="submit" id="btn-subscribe-200" class="btn btn-gold btn-block" style="font-size:17px;padding:12px;">
-                  🔒 ₹200 भुगतान करके AI डॉक्टर खोलें
-                </button>
-              </div>
-            </form>
+              <button type="button" id="btn-refresh-paycfg" class="btn btn-outline btn-block" style="margin-top:12px;">
+                🔄 पेमेंट गेटवे स्थिति दोबारा जांचें
+              </button>
+            `}
           </div>
         ` : `
-          <div class="notice-badge">✅ ${T('aiUnlockedNote')} ${state.user.subscriptionPayment ? `• रसीद: ${state.user.subscriptionPayment.transactionId} (${state.user.subscriptionPayment.method})` : ''}</div>
+          <div class="notice-badge">✅ ${T('aiUnlockedNote')} ${receiptBadge}</div>
           <div class="form-grid">
             <div>
               <label>${T('cropNameLbl')}</label>
@@ -1927,41 +2025,187 @@
     bindBack();
 
     if (!subscribed) {
-      let paymentMethod = 'upi';
-      const switchPayTab = method => {
-        paymentMethod = method;
-        $('pay-tab-upi').className = `btn ${method === 'upi' ? 'btn-primary' : 'btn-outline'} btn-sm`;
-        $('pay-tab-card').className = `btn ${method === 'card' ? 'btn-primary' : 'btn-outline'} btn-sm`;
-        $('pay-upi-fields').classList.toggle('hidden', method !== 'upi');
-        $('pay-card-fields').classList.toggle('hidden', method !== 'card');
-      };
-      $('pay-tab-upi').addEventListener('click', () => switchPayTab('upi'));
-      $('pay-tab-card').addEventListener('click', () => switchPayTab('card'));
+      if (payCfg.liveReady) {
+        const payBtn = $('btn-pay-gateway');
+        const syncBtn = $('btn-sync-payment');
 
-      $('ai-pay-form').addEventListener('submit', async e => {
-        e.preventDefault();
-        const btn = $('btn-subscribe-200');
-        btn.disabled = true;
-        try {
-          const payload = paymentMethod === 'upi'
-            ? { paymentMethod: 'upi', upiId: $('pay-upi-id').value.trim() }
-            : {
-                paymentMethod: 'card',
-                cardName: $('pay-card-name').value.trim(),
-                cardNumber: $('pay-card-num').value.trim(),
-                cardExpiry: $('pay-card-exp').value.trim(),
-                cardCvv: $('pay-card-cvv').value.trim()
-              };
-          const res = await api('/api/subscription/activate', { method: 'POST', body: JSON.stringify(payload) });
-          state.user = res.user;
-          renderAiDoctorView(root);
-          showToast(`🎉 ₹200 सब्सक्रिप्शन सफल (${res.receipt.transactionId})! अब फसल की फोटो खींचकर जांच करें।`, 6000);
-        } catch (err) {
-          showToast('❌ ' + err.message);
-        } finally {
-          if ($('btn-subscribe-200')) $('btn-subscribe-200').disabled = false;
+        const syncOrderStatus = async (orderId = '') => {
+          if (syncBtn) syncBtn.disabled = true;
+          try {
+            const res = await api('/api/payments/sync-status', {
+              method: 'POST',
+              body: JSON.stringify(orderId ? { orderId } : {})
+            });
+            if (res && res.paid && res.user) {
+              state.user = res.user;
+              if (state.overview) state.overview.pendingPaymentOrder = null;
+              renderAiDoctorView(root);
+              showToast(`🎉 ₹200 भुगतान सत्यापित (${res.receipt.transactionId})! अब फसल की फोटो खींचकर जांच करें।`, 6000);
+            } else {
+              showToast('ℹ️ ' + ((res && res.message) || 'भुगतान अभी पूरा नहीं हुआ है।'));
+            }
+          } catch (err) {
+            showToast('❌ ' + err.message);
+          } finally {
+            if (syncBtn) syncBtn.disabled = false;
+          }
+        };
+
+        if (syncBtn) {
+          syncBtn.addEventListener('click', () => syncOrderStatus(pendingOrd ? pendingOrd.orderId : ''));
         }
-      });
+
+        if (payBtn) {
+          payBtn.addEventListener('click', async () => {
+            payBtn.disabled = true;
+            let modalOpened = false;
+            try {
+              const order = await api('/api/payments/create-order', {
+                method: 'POST',
+                body: JSON.stringify({})
+              });
+              if (order.alreadySubscribed && order.user) {
+                state.user = order.user;
+                renderAiDoctorView(root);
+                showToast('✅ आपका सब्सक्रिप्शन पहले से सक्रिय है!');
+                return;
+              }
+              if (state.overview) {
+                state.overview.pendingPaymentOrder = { orderId: order.orderId, gateway: order.gateway, createdAt: new Date().toISOString() };
+              }
+              if (syncBtn) {
+                syncBtn.classList.remove('hidden');
+                syncBtn.textContent = `🔄 पिछला भुगतान स्थिति जांचें (${order.orderId})`;
+              }
+
+              if (order.gateway === 'razorpay') {
+                await loadExternalScript('https://checkout.razorpay.com/v1/checkout.js', () => typeof window.Razorpay === 'function');
+                const rzp = new window.Razorpay({
+                  key: order.keyId,
+                  amount: order.amountPaise,
+                  currency: order.currency || 'INR',
+                  name: 'मेरा खेत (MeraKhet)',
+                  description: 'AI फसल डॉक्टर ₹200 सब्सक्रिप्शन',
+                  order_id: order.orderId,
+                  prefill: order.prefill || {},
+                  theme: { color: '#1b6d3b' },
+                  modal: {
+                    ondismiss: () => {
+                      if ($('btn-pay-gateway')) $('btn-pay-gateway').disabled = false;
+                      showToast('ℹ️ यदि आपने UPI ऐप से भुगतान कर दिया है तो "पिछला भुगतान स्थिति जांचें" दबाएं।', 5000);
+                    }
+                  },
+                  handler: async resp => {
+                    try {
+                      const verified = await api('/api/payments/razorpay/verify', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          razorpay_order_id: resp.razorpay_order_id,
+                          razorpay_payment_id: resp.razorpay_payment_id,
+                          razorpay_signature: resp.razorpay_signature
+                        })
+                      });
+                      state.user = verified.user;
+                      if (state.overview) state.overview.pendingPaymentOrder = null;
+                      renderAiDoctorView(root);
+                      showToast(`🎉 Razorpay ₹200 भुगतान सफल (${verified.receipt.transactionId})! अब फसल की फोटो खींचें।`, 6500);
+                    } catch (err) {
+                      if ($('btn-pay-gateway')) $('btn-pay-gateway').disabled = false;
+                      showToast('❌ सत्यापन त्रुटि: ' + err.message, 6000);
+                    }
+                  }
+                });
+                rzp.on('payment.failed', ev => {
+                  const reason = (ev && ev.error && ev.error.description) || 'भुगतान असफल रहा';
+                  if ($('btn-pay-gateway')) $('btn-pay-gateway').disabled = false;
+                  showToast('❌ ' + reason, 5500);
+                });
+                rzp.open();
+                modalOpened = true;
+                return;
+              }
+
+              if (order.gateway === 'cashfree') {
+                await loadExternalScript('https://sdk.cashfree.com/js/v3/cashfree.js', () => typeof window.Cashfree === 'function');
+                const cashfree = window.Cashfree({ mode: order.cashfreeMode || 'production' });
+                const cfOut = await cashfree.checkout({
+                  paymentSessionId: order.paymentSessionId,
+                  redirectTarget: '_modal'
+                });
+                if (cfOut && cfOut.error) {
+                  showToast('❌ Cashfree: ' + (cfOut.error.message || 'भुगतान रद्द हुआ'));
+                  return;
+                }
+                const verified = await api('/api/payments/cashfree/verify', {
+                  method: 'POST',
+                  body: JSON.stringify({ orderId: order.orderId })
+                });
+                state.user = verified.user;
+                if (state.overview) state.overview.pendingPaymentOrder = null;
+                renderAiDoctorView(root);
+                showToast(`🎉 Cashfree ₹200 भुगतान सफल (${verified.receipt.transactionId})! अब फसल की फोटो खींचें।`, 6500);
+                return;
+              }
+            } catch (err) {
+              showToast('❌ ' + err.message, 5500);
+            } finally {
+              if ($('btn-pay-gateway') && !modalOpened) $('btn-pay-gateway').disabled = false;
+            }
+          });
+        }
+      } else if (payCfg.allowDemoCheckout) {
+        let paymentMethod = 'upi';
+        const switchPayTab = method => {
+          paymentMethod = method;
+          $('pay-tab-upi').className = `btn ${method === 'upi' ? 'btn-primary' : 'btn-outline'} btn-sm`;
+          $('pay-tab-card').className = `btn ${method === 'card' ? 'btn-primary' : 'btn-outline'} btn-sm`;
+          $('pay-upi-fields').classList.toggle('hidden', method !== 'upi');
+          $('pay-card-fields').classList.toggle('hidden', method !== 'card');
+        };
+        $('pay-tab-upi').addEventListener('click', () => switchPayTab('upi'));
+        $('pay-tab-card').addEventListener('click', () => switchPayTab('card'));
+
+        $('ai-pay-form').addEventListener('submit', async e => {
+          e.preventDefault();
+          const btn = $('btn-subscribe-200');
+          btn.disabled = true;
+          try {
+            const payload = paymentMethod === 'upi'
+              ? { paymentMethod: 'upi', upiId: $('pay-upi-id').value.trim() }
+              : {
+                  paymentMethod: 'card',
+                  cardName: $('pay-card-name').value.trim(),
+                  cardNumber: $('pay-card-num').value.trim(),
+                  cardExpiry: $('pay-card-exp').value.trim(),
+                  cardCvv: $('pay-card-cvv').value.trim()
+                };
+            const res = await api('/api/subscription/activate', { method: 'POST', body: JSON.stringify(payload) });
+            state.user = res.user;
+            renderAiDoctorView(root);
+            showToast(`🎉 ₹200 डेमो सब्सक्रिप्शन सफल (${res.receipt.transactionId})! अब फसल की फोटो खींचकर जांच करें।`, 6000);
+          } catch (err) {
+            showToast('❌ ' + err.message);
+          } finally {
+            if ($('btn-subscribe-200')) $('btn-subscribe-200').disabled = false;
+          }
+        });
+      } else if ($('btn-refresh-paycfg')) {
+        $('btn-refresh-paycfg').addEventListener('click', async () => {
+          const btn = $('btn-refresh-paycfg');
+          btn.disabled = true;
+          try {
+            const cfg = await api('/api/payments/config');
+            if (!state.overview) state.overview = {};
+            state.overview.paymentConfig = cfg;
+            renderAiDoctorView(root);
+            showToast(cfg.liveReady ? `✅ ${cfg.provider.toUpperCase()} गेटवे सक्रिय मिल गया!` : 'ℹ️ गेटवे अभी सेट नहीं है।');
+          } catch (err) {
+            showToast('❌ ' + err.message);
+          } finally {
+            if ($('btn-refresh-paycfg')) $('btn-refresh-paycfg').disabled = false;
+          }
+        });
+      }
       return;
     }
 
@@ -2068,6 +2312,7 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 प्राइस एजेंट (${pCount})</button>
+              <button type="button" id="adm-tab-payments" class="btn ${activeTab === 'payments' ? 'btn-primary' : 'btn-outline'} btn-sm">💳 पेमेंट गेटवे</button>
               <button type="button" id="adm-tab-mandi" class="btn ${activeTab === 'mandi' ? 'btn-primary' : 'btn-outline'} btn-sm">📊 मंडी भाव (${mandi.length})</button>
               <button type="button" id="adm-tab-store" class="btn ${activeTab === 'store' ? 'btn-primary' : 'btn-outline'} btn-sm">🛒 स्टोर कीमत (${prods.length})</button>
               <button type="button" id="adm-tab-pin" class="btn ${activeTab === 'pin' ? 'btn-primary' : 'btn-outline'} btn-sm">🔐 PIN</button>
@@ -2078,6 +2323,15 @@
       `;
 
       $('adm-tab-agent').addEventListener('click', () => { activeTab = 'agent'; draw(); });
+      $('adm-tab-payments').addEventListener('click', async () => {
+        activeTab = 'payments';
+        try {
+          const latest = await api('/api/admin/payment-config');
+          if (latest && latest.config) state.overview.paymentConfig = latest.config;
+          if (latest && Array.isArray(latest.paymentOrders)) state.overview.paymentOrders = latest.paymentOrders;
+        } catch {}
+        draw();
+      });
       $('adm-tab-mandi').addEventListener('click', () => { activeTab = 'mandi'; draw(); });
       $('adm-tab-store').addEventListener('click', () => { activeTab = 'store'; draw(); });
       $('adm-tab-pin').addEventListener('click', () => { activeTab = 'pin'; draw(); });
@@ -2404,6 +2658,146 @@
         };
         $('adm-store-q').addEventListener('input', renderS);
         renderS();
+      } else if (activeTab === 'payments') {
+        const pg = state.overview.paymentConfig || {};
+        const orders = state.overview.paymentOrders || [];
+        const origin = window.location.origin;
+        body.innerHTML = `
+          <div class="card">
+            <h3 style="margin-bottom:8px;">💳 ₹200 AI फसल डॉक्टर — असली UPI & कार्ड पेमेंट गेटवे सेटअप</h3>
+            <div class="notice-badge" style="margin-bottom:14px;">
+              ${pg.liveReady
+                ? `🟢 <strong>सक्रिय गेटवे:</strong> ${escapeHtml(String(pg.provider || '').toUpperCase())} ${pg.provider === 'razorpay' ? `(${escapeHtml(pg.razorpayKeyPreview)})` : `(${escapeHtml(pg.cashfreeMode)} • ${escapeHtml(pg.cashfreeAppIdPreview)})`}`
+                : '🔴 <strong>अभी कोई लाइव पेमेंट गेटवे सेट नहीं है</strong> — नीचे Razorpay या Cashfree कुंजी डालकर सेव करें।'}
+            </div>
+
+            <form id="adm-pay-form" class="form-grid">
+              <div class="form-full">
+                <label for="adm-pg-provider">कौन सा पेमेंट गेटवे चालू करना है?</label>
+                <select id="adm-pg-provider">
+                  <option value="none" ${pg.provider === 'none' ? 'selected' : ''}>बंद (कोई लाइव गेटवे नहीं)</option>
+                  <option value="razorpay" ${pg.provider === 'razorpay' ? 'selected' : ''}>Razorpay (PhonePe / GPay / Paytm / UPI QR / Cards)</option>
+                  <option value="cashfree" ${pg.provider === 'cashfree' ? 'selected' : ''}>Cashfree Payment Gateway (UPI / Cards / NetBanking)</option>
+                </select>
+              </div>
+
+              <div class="form-full card" style="background:var(--cream);margin:0;">
+                <h4 style="margin-bottom:8px;">🔷 Razorpay API कुंजी ${pg.envLocked && pg.envLocked.razorpay ? '(Vercel Env सक्रिय)' : ''}</h4>
+                <div class="form-grid" style="margin:0;">
+                  <div>
+                    <label for="adm-rzp-key-id">Razorpay Key ID</label>
+                    <input id="adm-rzp-key-id" type="text" value="${escapeHtml(pg.razorpayKeyId || '')}" placeholder="rzp_live_... या rzp_test_..." />
+                  </div>
+                  <div>
+                    <label for="adm-rzp-key-secret">Razorpay Key Secret ${pg.hasRazorpaySecret ? '✅ सेव है' : ''}</label>
+                    <input id="adm-rzp-key-secret" type="password" placeholder="${pg.hasRazorpaySecret ? 'पहले से सेव (बदलने के लिए नया लिखें)' : 'Razorpay Key Secret डालें'}" />
+                  </div>
+                  <div class="form-full">
+                    <label for="adm-rzp-wh-secret">Razorpay Webhook Secret ${pg.hasRazorpayWebhookSecret ? '✅ सेव है' : '(वैकल्पिक — ऑटो UPI कन्फर्म के लिए)'}</label>
+                    <input id="adm-rzp-wh-secret" type="password" placeholder="${pg.hasRazorpayWebhookSecret ? 'पहले से सेव' : 'Webhook Secret डालें'}" />
+                    <div style="font-size:12px;color:var(--muted);margin-top:4px;">Webhook URL: <code>${escapeHtml(origin)}/api/payments/razorpay/webhook</code></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-full card" style="background:var(--cream);margin:0;">
+                <h4 style="margin-bottom:8px;">🔶 Cashfree API कुंजी ${pg.envLocked && pg.envLocked.cashfree ? '(Vercel Env सक्रिय)' : ''}</h4>
+                <div class="form-grid" style="margin:0;">
+                  <div>
+                    <label for="adm-cf-mode">Cashfree Environment</label>
+                    <select id="adm-cf-mode">
+                      <option value="production" ${pg.cashfreeMode !== 'sandbox' ? 'selected' : ''}>Production (असली पैसा)</option>
+                      <option value="sandbox" ${pg.cashfreeMode === 'sandbox' ? 'selected' : ''}>Sandbox (टेस्टिंग)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="adm-cf-app-id">Cashfree App ID / Client ID</label>
+                    <input id="adm-cf-app-id" type="text" placeholder="${pg.cashfreeAppIdPreview ? escapeHtml(pg.cashfreeAppIdPreview) + ' (बदलने के लिए नया लिखें)' : 'Cashfree App ID डालें'}" />
+                  </div>
+                  <div class="form-full">
+                    <label for="adm-cf-secret">Cashfree Secret Key ${pg.hasCashfreeSecret ? '✅ सेव है' : ''}</label>
+                    <input id="adm-cf-secret" type="password" placeholder="${pg.hasCashfreeSecret ? 'पहले से सेव (बदलने के लिए नया लिखें)' : 'Cashfree Secret Key डालें'}" />
+                    <div style="font-size:12px;color:var(--muted);margin-top:4px;">Webhook URL: <code>${escapeHtml(origin)}/api/payments/cashfree/webhook</code></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-full">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
+                  <input id="adm-pg-demo" type="checkbox" style="width:22px;height:22px;" ${pg.allowDemoCheckout ? 'checked' : ''} />
+                  <span>🧪 डेमो परीक्षण चेकआउट की अनुमति दें (सिर्फ बिना गेटवे टेस्टिंग के लिए — लाइव वेबसाइट पर बंद रखें)</span>
+                </label>
+              </div>
+
+              <div class="form-full" style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="submit" id="btn-adm-pg-save" class="btn btn-primary">💾 पेमेंट सेटिंग सेव करें</button>
+                <button type="button" id="btn-adm-pg-test" class="btn btn-gold">🔍 सेव करें व कनेक्शन जांचें</button>
+              </div>
+            </form>
+
+            <div class="card" style="background:#f8fafc;margin-top:16px;">
+              <strong>📘 Razorpay / Cashfree चालू करने के 3 आसान कदम:</strong>
+              <ol style="padding-left:20px;margin-top:6px;font-size:13px;line-height:1.7;">
+                <li><strong>Razorpay (https://dashboard.razorpay.com)</strong> या <strong>Cashfree (https://merchant.cashfree.com)</strong> पर अपना बैंक खाता KYC पूरा करें।</li>
+                <li>Dashboard → Settings → API Keys में जाकर <code>Key ID + Key Secret</code> (टेस्ट के लिए <code>rzp_test_...</code> या असली पैसे के लिए <code>rzp_live_...</code>) जनरेट करें।</li>
+                <li>ऊपर पेस्ट करके <strong>"सेव करें व कनेक्शन जांचें"</strong> दबाएं — तुरंत AI Crop Doctor पर UPI, QR और कार्ड से असली ₹200 भुगतान शुरू हो जाएगा!</li>
+              </ol>
+            </div>
+
+            <h4 style="margin:16px 0 8px;">🧾 ₹200 सब्सक्रिप्शन ऑर्डर रिकॉर्ड (${orders.length})</h4>
+            ${orders.length ? `
+              <div class="cards-grid">
+                ${orders.map(o => `
+                  <div class="item-card">
+                    <span class="badge">${escapeHtml(String(o.gateway || '').toUpperCase())} • ${o.status === 'paid' ? '✅ PAID' : '⏳ ' + escapeHtml(o.status || 'created')}</span>
+                    <strong>${escapeHtml(o.userName || 'किसान')} (${escapeHtml(o.phone || '-')})</strong>
+                    <div style="font-size:12px;color:var(--muted);">Order: ${escapeHtml(o.orderId)}</div>
+                    ${o.paymentId ? `<div style="font-size:12px;color:var(--green-dark);">Payment ID: ${escapeHtml(o.paymentId)} (${escapeHtml(o.method || '')})</div>` : ''}
+                    <div class="price-big">₹${escapeHtml(o.amount || 200)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : '<p style="color:var(--muted);font-size:13px;">अभी तक कोई ऑनलाइन सब्सक्रिप्शन ऑर्डर नहीं बना है।</p>'}
+          </div>
+        `;
+
+        const submitPaymentConfig = async testConnection => {
+          const payload = {
+            provider: $('adm-pg-provider').value,
+            razorpayKeyId: $('adm-rzp-key-id').value.trim(),
+            razorpayKeySecret: $('adm-rzp-key-secret').value.trim(),
+            razorpayWebhookSecret: $('adm-rzp-wh-secret').value.trim(),
+            cashfreeMode: $('adm-cf-mode').value,
+            cashfreeSecretKey: $('adm-cf-secret').value.trim(),
+            allowDemoCheckout: !!$('adm-pg-demo').checked,
+            testConnection: !!testConnection
+          };
+          const cfAppVal = $('adm-cf-app-id').value.trim();
+          if (cfAppVal) payload.cashfreeAppId = cfAppVal;
+          const res = await api('/api/admin/payment-config', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          state.overview.paymentConfig = res.config;
+          if (res.testResult) {
+            showToast(res.testResult.ok ? res.testResult.message : '❌ ' + res.testResult.error, 6000);
+          } else {
+            showToast('✅ पेमेंट गेटवे सेटिंग सेव हो गई!');
+          }
+          draw();
+        };
+
+        $('adm-pay-form').addEventListener('submit', async e => {
+          e.preventDefault();
+          const btn = $('btn-adm-pg-save');
+          btn.disabled = true;
+          try { await submitPaymentConfig(false); } catch (err) { showToast('❌ ' + err.message); } finally { if ($('btn-adm-pg-save')) $('btn-adm-pg-save').disabled = false; }
+        });
+        $('btn-adm-pg-test').addEventListener('click', async () => {
+          const btn = $('btn-adm-pg-test');
+          btn.disabled = true;
+          try { await submitPaymentConfig(true); } catch (err) { showToast('❌ ' + err.message); } finally { if ($('btn-adm-pg-test')) $('btn-adm-pg-test').disabled = false; }
+        });
       } else {
         body.innerHTML = `
           <div class="card" style="max-width:480px;">

@@ -57,7 +57,18 @@ const DEFAULT_DB = {
     twilioFrom: '',
     smsWebhookUrl: '',
     aadhaarWebhookUrl: ''
-  }
+  },
+  paymentConfig: {
+    provider: 'none',
+    razorpayKeyId: '',
+    razorpayKeySecret: '',
+    razorpayWebhookSecret: '',
+    cashfreeAppId: '',
+    cashfreeSecretKey: '',
+    cashfreeMode: 'production',
+    allowDemoCheckout: false
+  },
+  paymentOrders: []
 };
 
 function normalizeDbShape(parsed) {
@@ -127,6 +138,13 @@ function normalizeDbShape(parsed) {
   } else {
     parsed.smsConfig = { ...defaultSms, ...parsed.smsConfig };
   }
+  const defaultPayment = DEFAULT_DB.paymentConfig;
+  if (!parsed.paymentConfig || typeof parsed.paymentConfig !== 'object') {
+    parsed.paymentConfig = { ...defaultPayment };
+  } else {
+    parsed.paymentConfig = { ...defaultPayment, ...parsed.paymentConfig };
+  }
+  if (!Array.isArray(parsed.paymentOrders)) parsed.paymentOrders = [];
   return parsed;
 }
 
@@ -209,6 +227,81 @@ function getPublicSmsStatus(db) {
       twilio: Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER),
       webhook: Boolean(process.env.SMS_WEBHOOK_URL),
       aadhaar: Boolean(process.env.AADHAAR_OTP_WEBHOOK_URL)
+    }
+  };
+}
+
+function getEffectivePaymentConfig(db) {
+  const saved = (db && db.paymentConfig) || {};
+  const razorpayKeyId = String(process.env.RAZORPAY_KEY_ID || saved.razorpayKeyId || '').trim();
+  const razorpayKeySecret = String(process.env.RAZORPAY_KEY_SECRET || saved.razorpayKeySecret || '').trim();
+  const razorpayWebhookSecret = String(process.env.RAZORPAY_WEBHOOK_SECRET || saved.razorpayWebhookSecret || '').trim();
+  const cashfreeAppId = String(process.env.CASHFREE_APP_ID || process.env.CASHFREE_CLIENT_ID || saved.cashfreeAppId || '').trim();
+  const cashfreeSecretKey = String(process.env.CASHFREE_SECRET_KEY || process.env.CASHFREE_CLIENT_SECRET || saved.cashfreeSecretKey || '').trim();
+  const cashfreeMode = (String(process.env.CASHFREE_MODE || saved.cashfreeMode || 'production').trim().toLowerCase() === 'sandbox')
+    ? 'sandbox'
+    : 'production';
+  const allowDemoCheckout = process.env.ALLOW_DEMO_PAYMENT === 'true'
+    ? true
+    : (process.env.ALLOW_DEMO_PAYMENT === 'false' ? false : !!saved.allowDemoCheckout);
+
+  const validProviders = new Set(['none', 'razorpay', 'cashfree']);
+  let provider = String(saved.provider || '').trim().toLowerCase();
+  if (!validProviders.has(provider)) provider = 'none';
+
+  if (provider === 'none') {
+    if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
+      provider = 'razorpay';
+    } else if ((process.env.CASHFREE_APP_ID || process.env.CASHFREE_CLIENT_ID) && (process.env.CASHFREE_SECRET_KEY || process.env.CASHFREE_CLIENT_SECRET)) {
+      provider = 'cashfree';
+    }
+  }
+
+  return {
+    provider,
+    razorpayKeyId,
+    razorpayKeySecret,
+    razorpayWebhookSecret,
+    cashfreeAppId,
+    cashfreeSecretKey,
+    cashfreeMode,
+    allowDemoCheckout
+  };
+}
+
+function isPaymentGatewayReady(cfg) {
+  if (!cfg) return false;
+  if (cfg.provider === 'razorpay') return Boolean(cfg.razorpayKeyId && cfg.razorpayKeySecret);
+  if (cfg.provider === 'cashfree') return Boolean(cfg.cashfreeAppId && cfg.cashfreeSecretKey);
+  return false;
+}
+
+function maskGatewayKey(key) {
+  const str = String(key || '').trim();
+  if (!str) return '';
+  if (str.length <= 8) return `${str.slice(0, 2)}****`;
+  return `${str.slice(0, 6)}****${str.slice(-4)}`;
+}
+
+function getPublicPaymentStatus(db) {
+  const cfg = getEffectivePaymentConfig(db);
+  const liveReady = isPaymentGatewayReady(cfg);
+  return {
+    provider: cfg.provider,
+    liveReady,
+    subscriptionAmount: 200,
+    currency: 'INR',
+    razorpayKeyId: cfg.provider === 'razorpay' ? cfg.razorpayKeyId : '',
+    razorpayKeyPreview: maskGatewayKey(cfg.razorpayKeyId),
+    hasRazorpaySecret: Boolean(cfg.razorpayKeySecret),
+    hasRazorpayWebhookSecret: Boolean(cfg.razorpayWebhookSecret),
+    cashfreeMode: cfg.cashfreeMode,
+    cashfreeAppIdPreview: maskGatewayKey(cfg.cashfreeAppId),
+    hasCashfreeSecret: Boolean(cfg.cashfreeSecretKey),
+    allowDemoCheckout: !!cfg.allowDemoCheckout,
+    envLocked: {
+      razorpay: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+      cashfree: Boolean((process.env.CASHFREE_APP_ID || process.env.CASHFREE_CLIENT_ID) && (process.env.CASHFREE_SECRET_KEY || process.env.CASHFREE_CLIENT_SECRET))
     }
   };
 }
@@ -378,6 +471,9 @@ module.exports = {
   getEffectiveSmsConfig,
   isPhoneProviderReady,
   getPublicSmsStatus,
+  getEffectivePaymentConfig,
+  isPaymentGatewayReady,
+  getPublicPaymentStatus,
   applyCustomMandiPrices,
   applyCustomProductPrices,
   createSession,

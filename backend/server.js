@@ -16,6 +16,9 @@ const crypto = require('crypto');
 const {
   loadDb,
   saveDb,
+  getEffectivePaymentConfig,
+  isPaymentGatewayReady,
+  getPublicPaymentStatus,
   applyCustomMandiPrices,
   applyCustomProductPrices,
   createSession,
@@ -40,8 +43,19 @@ const {
   verifyHuman,
   applySecurityHeaders,
   sendJson,
+  readRawBody,
   readBody
 } = require('./security');
+const {
+  verifyRazorpayWebhookSignature,
+  verifyCashfreeWebhookSignature,
+  createGatewaySubscriptionOrder,
+  verifyRazorpayPaymentWithServer,
+  syncRazorpayOrderFromServer,
+  verifyCashfreeOrderWithServer,
+  recordPaidSubscription,
+  testPaymentGatewayConnection
+} = require('./payments');
 const {
   STATIC_CATALOG,
   fetchLiveWeather,
@@ -180,6 +194,14 @@ function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
   return { ok: true, user };
 }
 
+function getRequestOrigin(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || 'https';
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!host) return 'https://merakhet.vercel.app';
+  const safeProto = host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : proto;
+  return `${safeProto}://${host}`;
+}
+
 const server = http.createServer(async (req, res) => {
   const urlPath = req.url.split('?')[0];
   const forwardedFor = req.headers['x-forwarded-for'];
@@ -187,7 +209,8 @@ const server = http.createServer(async (req, res) => {
   applySecurityHeaders(res);
 
   try {
-    if (urlPath.startsWith('/api/') && urlPath !== '/api/market/live' && !checkRateLimit(ipApiHits, clientIp, 60, 60 * 1000)) {
+    const isPaymentWebhook = urlPath === '/api/payments/razorpay/webhook' || urlPath === '/api/payments/cashfree/webhook';
+    if (urlPath.startsWith('/api/') && urlPath !== '/api/market/live' && !isPaymentWebhook && !checkRateLimit(ipApiHits, clientIp, 60, 60 * 1000)) {
       return sendJson(res, 429, { error: 'बहुत अधिक अनुरोध भेजे गए हैं। कृपया 1 मिनट बाद प्रयास करें।' });
     }
 
@@ -534,6 +557,10 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      const pendingPaymentOrder = user && user.role === 'kissan'
+        ? (db.paymentOrders || []).find(o => o && o.userId === user.id && o.status === 'created') || null
+        : null;
+
       return sendJson(res, 200, {
         ...STATIC_CATALOG,
         weather: liveWeather,
@@ -545,6 +572,11 @@ const server = http.createServer(async (req, res) => {
         pendingAgentPrices: user && user.role === 'admin' ? db.pendingAgentPrices : undefined,
         agentAutoApply: user && user.role === 'admin' ? !!db.agentAutoApply : undefined,
         agentAuditLog: user && user.role === 'admin' ? (db.agentAuditLog || []).slice(0, 20) : undefined,
+        paymentConfig: getPublicPaymentStatus(db),
+        paymentOrders: user && user.role === 'admin' ? (db.paymentOrders || []).slice(0, 50) : undefined,
+        pendingPaymentOrder: pendingPaymentOrder
+          ? { orderId: pendingPaymentOrder.orderId, gateway: pendingPaymentOrder.gateway, createdAt: pendingPaymentOrder.createdAt }
+          : null,
         agentGuard: agentGuardState,
         marketTick: marketState.tickId,
         marketUpdatedAt: marketState.lastUpdated,
@@ -998,10 +1030,311 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (urlPath === '/api/payments/config' && req.method === 'GET') {
+      const db = await loadDb({ maxAgeMs: 5000 });
+      return sendJson(res, 200, { ok: true, ...getPublicPaymentStatus(db) });
+    }
+
+    if (urlPath === '/api/admin/payment-config' && req.method === 'GET') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही पेमेंट गेटवे सेटिंग देख सकते हैं।' });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        config: getPublicPaymentStatus(db),
+        paymentOrders: (db.paymentOrders || []).slice(0, 50)
+      });
+    }
+
+    if (urlPath === '/api/admin/payment-config' && req.method === 'POST') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही पेमेंट गेटवे सेट कर सकते हैं।' });
+      }
+      const body = await readBody(req);
+      const validProviders = new Set(['none', 'razorpay', 'cashfree']);
+      const nextProvider = validProviders.has(String(body.provider || '').toLowerCase())
+        ? String(body.provider).toLowerCase()
+        : (db.paymentConfig.provider || 'none');
+
+      db.paymentConfig.provider = nextProvider;
+      if (body.razorpayKeyId !== undefined && String(body.razorpayKeyId).trim() !== '') {
+        db.paymentConfig.razorpayKeyId = cleanText(body.razorpayKeyId, 120);
+      }
+      if (body.clearRazorpayKeyId === true) db.paymentConfig.razorpayKeyId = '';
+      if (body.razorpayKeySecret !== undefined && String(body.razorpayKeySecret).trim() !== '') {
+        db.paymentConfig.razorpayKeySecret = cleanText(body.razorpayKeySecret, 160);
+      }
+      if (body.clearRazorpaySecret === true) db.paymentConfig.razorpayKeySecret = '';
+      if (body.razorpayWebhookSecret !== undefined && String(body.razorpayWebhookSecret).trim() !== '') {
+        db.paymentConfig.razorpayWebhookSecret = cleanText(body.razorpayWebhookSecret, 160);
+      }
+      if (body.clearRazorpayWebhookSecret === true) db.paymentConfig.razorpayWebhookSecret = '';
+
+      if (body.cashfreeAppId !== undefined && String(body.cashfreeAppId).trim() !== '') {
+        db.paymentConfig.cashfreeAppId = cleanText(body.cashfreeAppId, 120);
+      }
+      if (body.clearCashfreeAppId === true) db.paymentConfig.cashfreeAppId = '';
+      if (body.cashfreeSecretKey !== undefined && String(body.cashfreeSecretKey).trim() !== '') {
+        db.paymentConfig.cashfreeSecretKey = cleanText(body.cashfreeSecretKey, 160);
+      }
+      if (body.clearCashfreeSecret === true) db.paymentConfig.cashfreeSecretKey = '';
+      if (body.cashfreeMode === 'sandbox' || body.cashfreeMode === 'production') {
+        db.paymentConfig.cashfreeMode = body.cashfreeMode;
+      }
+      if (typeof body.allowDemoCheckout === 'boolean') {
+        db.paymentConfig.allowDemoCheckout = body.allowDemoCheckout;
+      }
+
+      await saveDb(db);
+      let testResult = null;
+      if (body.testConnection === true) {
+        testResult = await testPaymentGatewayConnection({ cfg: getEffectivePaymentConfig(db) });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        config: getPublicPaymentStatus(db),
+        testResult
+      });
+    }
+
+    if (urlPath === '/api/admin/payment-test' && req.method === 'POST') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'admin') {
+        return sendJson(res, 403, { error: 'केवल वेबसाइट मालिक ही पेमेंट गेटवे जांच सकते हैं।' });
+      }
+      const result = await testPaymentGatewayConnection({ cfg: getEffectivePaymentConfig(db) });
+      return sendJson(res, result.ok ? 200 : (result.status || 400), result);
+    }
+
+    if (urlPath === '/api/payments/create-order' && req.method === 'POST') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
+      if (user.aiSubscribed) {
+        return sendJson(res, 200, { ok: true, alreadySubscribed: true, user: sanitizeUser(user), receipt: user.subscriptionPayment });
+      }
+      const cfg = getEffectivePaymentConfig(db);
+      if (!isPaymentGatewayReady(cfg)) {
+        return sendJson(res, 503, {
+          error: 'लाइव UPI/कार्ड पेमेंट गेटवे अभी सेट नहीं है। कृपया एडमिन पोर्टल में Razorpay या Cashfree कुंजी जोड़ें।',
+          code: 'GATEWAY_NOT_CONFIGURED'
+        });
+      }
+      const orderOut = await createGatewaySubscriptionOrder({
+        cfg,
+        user,
+        origin: getRequestOrigin(req)
+      });
+      if (!orderOut.ok) {
+        return sendJson(res, orderOut.status || 502, { error: orderOut.error });
+      }
+
+      db.paymentOrders.unshift({
+        orderId: orderOut.orderId,
+        gateway: orderOut.gateway,
+        userId: user.id,
+        userName: user.name,
+        phone: user.phone,
+        amount: 200,
+        currency: 'INR',
+        status: 'created',
+        createdAt: new Date().toISOString()
+      });
+      if (db.paymentOrders.length > 500) db.paymentOrders = db.paymentOrders.slice(0, 500);
+      await saveDb(db);
+
+      return sendJson(res, 200, {
+        ...orderOut,
+        prefill: {
+          name: user.name || 'किसान',
+          contact: String(user.phone || '').slice(-10)
+        }
+      });
+    }
+
+    if (urlPath === '/api/payments/razorpay/verify' && req.method === 'POST') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
+      const body = await readBody(req);
+      const orderId = cleanText(body.razorpay_order_id || body.orderId || '', 80);
+      const paymentId = cleanText(body.razorpay_payment_id || body.paymentId || '', 80);
+      const signature = String(body.razorpay_signature || body.signature || '').trim();
+      if (!orderId || !paymentId || !signature) {
+        return sendJson(res, 400, { error: 'Razorpay ऑर्डर आईडी, पेमेंट आईडी और सिग्नेचर आवश्यक हैं।' });
+      }
+      const orderRecord = (db.paymentOrders || []).find(o => o && o.orderId === orderId && o.gateway === 'razorpay');
+      if (!orderRecord || orderRecord.userId !== user.id) {
+        return sendJson(res, 403, { error: 'यह पेमेंट ऑर्डर आपके खाते से संबंधित नहीं है।' });
+      }
+      if (orderRecord.status === 'paid' && user.aiSubscribed) {
+        return sendJson(res, 200, { ok: true, user: sanitizeUser(user), receipt: user.subscriptionPayment });
+      }
+      const cfg = getEffectivePaymentConfig(db);
+      const verified = await verifyRazorpayPaymentWithServer({ cfg, orderId, paymentId, signature });
+      if (!verified.ok) {
+        return sendJson(res, verified.status || 400, { error: verified.error });
+      }
+      const receipt = recordPaidSubscription({ db, user, orderRecord, verified });
+      await saveDb(db);
+      return sendJson(res, 200, { ok: true, user: sanitizeUser(user), receipt });
+    }
+
+    if (urlPath === '/api/payments/cashfree/verify' && req.method === 'POST') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
+      const body = await readBody(req);
+      const orderId = cleanText(body.orderId || '', 80);
+      if (!orderId) {
+        return sendJson(res, 400, { error: 'Cashfree ऑर्डर आईडी आवश्यक है।' });
+      }
+      const orderRecord = (db.paymentOrders || []).find(o => o && o.orderId === orderId && o.gateway === 'cashfree');
+      if (!orderRecord || orderRecord.userId !== user.id) {
+        return sendJson(res, 403, { error: 'यह पेमेंट ऑर्डर आपके खाते से संबंधित नहीं है।' });
+      }
+      if (orderRecord.status === 'paid' && user.aiSubscribed) {
+        return sendJson(res, 200, { ok: true, user: sanitizeUser(user), receipt: user.subscriptionPayment });
+      }
+      const cfg = getEffectivePaymentConfig(db);
+      const verified = await verifyCashfreeOrderWithServer({ cfg, orderId });
+      if (!verified.ok) {
+        return sendJson(res, verified.status || 402, { error: verified.error });
+      }
+      const receipt = recordPaidSubscription({ db, user, orderRecord, verified });
+      await saveDb(db);
+      return sendJson(res, 200, { ok: true, user: sanitizeUser(user), receipt });
+    }
+
+    if (urlPath === '/api/payments/sync-status' && req.method === 'POST') {
+      const db = await loadDb();
+      const user = getSessionUser(req, db);
+      if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
+      if (user.aiSubscribed) {
+        return sendJson(res, 200, { ok: true, paid: true, user: sanitizeUser(user), receipt: user.subscriptionPayment });
+      }
+      const body = await readBody(req);
+      const reqOrderId = cleanText(body.orderId || '', 80);
+      const orderRecord = reqOrderId
+        ? (db.paymentOrders || []).find(o => o && o.orderId === reqOrderId && o.userId === user.id)
+        : (db.paymentOrders || []).find(o => o && o.userId === user.id && o.status === 'created');
+      if (!orderRecord) {
+        return sendJson(res, 404, { error: 'कोई लंबित पेमेंट ऑर्डर नहीं मिला।' });
+      }
+      const cfg = getEffectivePaymentConfig(db);
+      const verified = orderRecord.gateway === 'cashfree'
+        ? await verifyCashfreeOrderWithServer({ cfg, orderId: orderRecord.orderId })
+        : await syncRazorpayOrderFromServer({ cfg, orderId: orderRecord.orderId });
+      if (!verified.ok) {
+        return sendJson(res, 200, { ok: true, paid: false, message: verified.error });
+      }
+      const receipt = recordPaidSubscription({ db, user, orderRecord, verified });
+      await saveDb(db);
+      return sendJson(res, 200, { ok: true, paid: true, user: sanitizeUser(user), receipt });
+    }
+
+    if (urlPath === '/api/payments/razorpay/webhook' && req.method === 'POST') {
+      const rawBody = await readRawBody(req);
+      const db = await loadDb();
+      const cfg = getEffectivePaymentConfig(db);
+      const sig = String(req.headers['x-razorpay-signature'] || '').trim();
+      if (!cfg.razorpayWebhookSecret) {
+        return sendJson(res, 503, { error: 'Razorpay webhook secret not configured' });
+      }
+      if (!verifyRazorpayWebhookSignature({ rawBody, signature: sig, webhookSecret: cfg.razorpayWebhookSecret })) {
+        return sendJson(res, 400, { error: 'Invalid webhook signature' });
+      }
+      let evt = {};
+      try { evt = rawBody ? JSON.parse(rawBody) : {}; } catch { return sendJson(res, 400, { error: 'Invalid JSON' }); }
+      if (evt.event === 'payment.captured' || evt.event === 'order.paid') {
+        const payEntity = evt.payload && evt.payload.payment && evt.payload.payment.entity;
+        const ordEntity = evt.payload && evt.payload.order && evt.payload.order.entity;
+        const orderId = (payEntity && payEntity.order_id) || (ordEntity && ordEntity.id) || '';
+        const paymentId = (payEntity && payEntity.id) || '';
+        const amountPaise = Number((payEntity && payEntity.amount) || (ordEntity && ordEntity.amount_paid) || 0);
+        const currency = String((payEntity && payEntity.currency) || (ordEntity && ordEntity.currency) || 'INR').toUpperCase();
+        const orderRecord = (db.paymentOrders || []).find(o => o && o.orderId === orderId && o.gateway === 'razorpay');
+        const user = orderRecord ? db.users.find(u => u.id === orderRecord.userId) : null;
+        if (orderRecord && user && amountPaise >= 20000 && currency === 'INR' && orderRecord.status !== 'paid') {
+          recordPaidSubscription({
+            db,
+            user,
+            orderRecord,
+            verified: {
+              gateway: 'Razorpay',
+              orderId,
+              paymentId: paymentId || orderId,
+              amount: Math.round(amountPaise / 100),
+              currency: 'INR',
+              method: payEntity && payEntity.method === 'upi' ? 'Razorpay UPI' : `Razorpay (${(payEntity && payEntity.method) || 'Webhook'})`,
+              maskedDetail: (payEntity && (payEntity.vpa || (payEntity.card && payEntity.card.last4 ? `**** ${payEntity.card.last4}` : payEntity.method))) || 'Webhook Verified'
+            }
+          });
+          await saveDb(db);
+        }
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (urlPath === '/api/payments/cashfree/webhook' && req.method === 'POST') {
+      const rawBody = await readRawBody(req);
+      const db = await loadDb();
+      const cfg = getEffectivePaymentConfig(db);
+      const sig = String(req.headers['x-webhook-signature'] || '').trim();
+      const ts = String(req.headers['x-webhook-timestamp'] || '').trim();
+      if (!cfg.cashfreeSecretKey) {
+        return sendJson(res, 503, { error: 'Cashfree secret key not configured' });
+      }
+      if (!verifyCashfreeWebhookSignature({ timestamp: ts, rawBody, signature: sig, secretKey: cfg.cashfreeSecretKey })) {
+        return sendJson(res, 400, { error: 'Invalid Cashfree webhook signature' });
+      }
+      let evt = {};
+      try { evt = rawBody ? JSON.parse(rawBody) : {}; } catch { return sendJson(res, 400, { error: 'Invalid JSON' }); }
+      const orderInfo = evt.data && evt.data.order;
+      const paymentInfo = evt.data && evt.data.payment;
+      if (orderInfo && paymentInfo && paymentInfo.payment_status === 'SUCCESS') {
+        const orderId = String(orderInfo.order_id || '');
+        const orderAmount = Number(orderInfo.order_amount || 0);
+        const orderCurrency = String(orderInfo.order_currency || 'INR').toUpperCase();
+        const orderRecord = (db.paymentOrders || []).find(o => o && o.orderId === orderId && o.gateway === 'cashfree');
+        const user = orderRecord ? db.users.find(u => u.id === orderRecord.userId) : null;
+        if (orderRecord && user && orderAmount >= 200 && orderCurrency === 'INR' && orderRecord.status !== 'paid') {
+          recordPaidSubscription({
+            db,
+            user,
+            orderRecord,
+            verified: {
+              gateway: 'Cashfree',
+              orderId,
+              paymentId: String(paymentInfo.cf_payment_id || orderId),
+              amount: orderAmount,
+              currency: 'INR',
+              method: paymentInfo.payment_group ? `Cashfree ${String(paymentInfo.payment_group).toUpperCase()}` : 'Cashfree Webhook',
+              maskedDetail: String(paymentInfo.bank_reference || 'Webhook Verified')
+            }
+          });
+          await saveDb(db);
+        }
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
     if (urlPath === '/api/subscription/activate' && req.method === 'POST') {
       const db = await loadDb();
       const user = getSessionUser(req, db);
       if (!user || user.role !== 'kissan') return sendJson(res, 403, { error: 'कृपया किसान खाते से लॉगिन करें।' });
+      const cfg = getEffectivePaymentConfig(db);
+      if (isPaymentGatewayReady(cfg)) {
+        return sendJson(res, 403, { error: 'लाइव पेमेंट गेटवे (Razorpay/Cashfree) सक्रिय है — कृपया आधिकारिक चेकआउट से ₹200 भुगतान करें।' });
+      }
+      if (!cfg.allowDemoCheckout) {
+        return sendJson(res, 503, { error: 'लाइव UPI/कार्ड पेमेंट गेटवे अभी सेट नहीं है। कृपया एडमिन पोर्टल में Razorpay/Cashfree कुंजी जोड़ें।' });
+      }
       const body = await readBody(req);
       const method = body.paymentMethod === 'card' ? 'card' : 'upi';
       let maskedDetail = '';
@@ -1040,12 +1373,13 @@ const server = http.createServer(async (req, res) => {
         maskedDetail = `**** **** **** ${cardNum.slice(-4)}`;
       }
 
-      const txId = 'MKPAY-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+      const txId = 'MKDEMO-' + crypto.randomBytes(4).toString('hex').toUpperCase();
       user.aiSubscribed = true;
       user.subscriptionAmount = 200;
       user.subscriptionPayment = {
         transactionId: txId,
-        method: method === 'upi' ? 'UPI' : 'Credit / Debit Card',
+        gateway: 'Demo Checkout',
+        method: method === 'upi' ? 'UPI (Demo)' : 'Credit / Debit Card (Demo)',
         maskedDetail,
         amount: 200,
         paidAt: new Date().toISOString()
