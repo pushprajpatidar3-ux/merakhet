@@ -27,7 +27,7 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     const { db } = auth;
     const body = await readBody(req);
     const newPin = String(body.newPin || '').trim();
-    if (newPin.length < 4) return sendJson(res, 400, { error: 'नया PIN कम से कम 4 अक्षर/अंक का होना चाहिए।' }), true;
+    if (newPin.length < 6) return sendJson(res, 400, { error: 'सुरक्षा के लिए नया PIN कम से कम 6 अक्षर/अंक का होना चाहिए।' }), true;
     db.adminPin = newPin;
     await saveDb(db);
     return sendJson(res, 200, { ok: true }), true;

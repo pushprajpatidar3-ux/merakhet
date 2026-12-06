@@ -12,7 +12,8 @@
     turnstileSiteKey: '',
     turnstileAction: 'auth',
     turnstileToken: '',
-    turnstileWidgetId: null
+    turnstileWidgetId: null,
+    renderedTurnstilePrefix: null
   };
 
   const $ = id => document.getElementById(id);
@@ -29,19 +30,25 @@
   function renderActiveTurnstile() {
     if (state.humanMode !== 'turnstile' || !state.turnstileSiteKey) return;
     if (!window.turnstile || typeof window.turnstile.render !== 'function') return;
+    const activePrefix = getActiveAuthPrefix();
+    const targetSlot = $(`${activePrefix}-turnstile-slot`);
+    for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+      const slot = $(`${prefix}-turnstile-slot`);
+      if (slot) slot.classList.toggle('hidden', prefix !== activePrefix);
+    }
+    if (state.turnstileWidgetId !== null && state.renderedTurnstilePrefix === activePrefix && targetSlot && targetSlot.childElementCount > 0) {
+      return;
+    }
     if (state.turnstileWidgetId !== null) {
       try { window.turnstile.remove(state.turnstileWidgetId); } catch {}
       state.turnstileWidgetId = null;
     }
+    state.renderedTurnstilePrefix = null;
     state.turnstileToken = '';
-    const activePrefix = getActiveAuthPrefix();
     for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
       const slot = $(`${prefix}-turnstile-slot`);
-      if (!slot) continue;
-      slot.classList.toggle('hidden', prefix !== activePrefix);
-      if (prefix !== activePrefix) slot.innerHTML = '';
+      if (slot && prefix !== activePrefix) slot.innerHTML = '';
     }
-    const targetSlot = $(`${activePrefix}-turnstile-slot`);
     if (!targetSlot) return;
     state.turnstileWidgetId = window.turnstile.render(targetSlot, {
       sitekey: state.turnstileSiteKey,
@@ -51,6 +58,7 @@
       'expired-callback': () => { state.turnstileToken = ''; },
       'error-callback': () => { state.turnstileToken = ''; }
     });
+    state.renderedTurnstilePrefix = activePrefix;
   }
 
   function resetHumanChallenge() {
@@ -99,6 +107,8 @@
       }
 
       state.humanMode = 'svg-math';
+      state.turnstileWidgetId = null;
+      state.renderedTurnstilePrefix = null;
       state.humanToken = (c && c.token) || '';
       for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
         const loadEl = $(`${prefix}-human-loading`);
@@ -212,11 +222,13 @@
 
   const WEAK_PASSWORDS_CLIENT = new Set([
     '123456', '654321', '1234567', '7654321', '12345678', '87654321',
-    '123456789', '987654321', '1234567890', '0123456789',
+    '123456789', '987654321', '1234567890', '0123456789', '12341234',
     '000000', '111111', '222222', '333333', '444444', '555555',
     '666666', '777777', '888888', '999999', '112233', '121212',
-    'aaaaaa', 'password', 'password1', 'pass@123', 'qwerty', 'qwerty123',
-    'abc123', 'merakhet', 'admin123', 'kissan', 'farmer'
+    '00000000', '11111111', '22222222', '33333333', '44444444',
+    '55555555', '66666666', '77777777', '88888888', '99999999',
+    'aaaaaaaa', 'password', 'password1', 'pass@123', 'qwerty', 'qwerty123',
+    'qwertyui', 'abcd1234', 'abc12345', 'merakhet', 'admin123', 'kissan', 'farmer'
   ]);
 
   function isValidIndianPhoneClient(raw) {
@@ -231,16 +243,40 @@
     return isSignup ? len >= 8 : len >= 6;
   }
 
-  function isWeakPasswordClient(raw, phone = '') {
+  function hasSequentialCharsClient(str) {
+    const s = String(str || '').toLowerCase();
+    const kbRows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm', '0123456789'];
+    for (const row of kbRows) {
+      const rev = row.split('').reverse().join('');
+      for (let i = 0; i <= s.length - 5; i += 1) {
+        const sub = s.slice(i, i + 5);
+        if (row.includes(sub) || rev.includes(sub)) return true;
+      }
+    }
+    let asc = 1;
+    let desc = 1;
+    for (let i = 1; i < s.length; i += 1) {
+      const diff = s.charCodeAt(i) - s.charCodeAt(i - 1);
+      asc = diff === 1 ? asc + 1 : 1;
+      desc = diff === -1 ? desc + 1 : 1;
+      if (asc >= 5 || desc >= 5) return true;
+    }
+    return false;
+  }
+
+  function isWeakPasswordClient(raw, phone = '', name = '') {
     const pw = String(raw || '').trim().toLowerCase();
     if (pw.length < 8) return true;
     if (/^(.)\1+$/.test(pw)) return true;
     if (WEAK_PASSWORDS_CLIENT.has(pw)) return true;
+    if (hasSequentialCharsClient(pw)) return true;
     const p = String(phone || '').replace(/[\s-]/g, '').trim();
-    return p.length >= 6 && (pw === p || p.includes(pw) || pw.includes(p));
+    if (p.length >= 6 && (pw === p || p.includes(pw) || pw.includes(p))) return true;
+    const nameParts = String(name || '').toLowerCase().split(/\s+/).filter(w => w.length >= 4);
+    return nameParts.some(w => pw === w || pw.includes(w));
   }
 
-  function validateAuthCredentialsClient(phone, password, isSignup = false) {
+  function validateAuthCredentialsClient(phone, password, isSignup = false, name = '') {
     if (!isValidIndianPhoneClient(phone)) {
       showToast('❌ गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।');
       return false;
@@ -249,11 +285,45 @@
       showToast(isSignup ? '❌ पासवर्ड कम से कम 8 अक्षर या अंक का होना चाहिए!' : '❌ कृपया सही पासवर्ड डालें!');
       return false;
     }
-    if (isSignup && isWeakPasswordClient(password, phone)) {
-      showToast('❌ यह पासवर्ड बहुत आसान है (जैसे 12345678, 00000000 या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं!');
+    if (isSignup && isWeakPasswordClient(password, phone, name)) {
+      showToast('❌ यह पासवर्ड बहुत आसान है (जैसे 12345678, आपका नाम या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं!');
       return false;
     }
     return true;
+  }
+
+  function setupLivePasswordStrength(pwId, phoneId, nameId, statusId) {
+    const pwEl = $(pwId);
+    const stEl = $(statusId);
+    if (!pwEl || !stEl) return;
+    const evaluate = () => {
+      const val = pwEl.value.trim();
+      const phone = $(phoneId) ? $(phoneId).value.trim() : '';
+      const name = $(nameId) ? $(nameId).value.trim() : '';
+      if (!val) {
+        stEl.textContent = '';
+        pwEl.setCustomValidity('');
+        return;
+      }
+      if (val.length < 8) {
+        stEl.style.color = '#b45309';
+        stEl.textContent = `⚠️ कम से कम 8 अक्षर लिखें (${val.length}/8)`;
+        pwEl.setCustomValidity('कम से कम 8 अक्षर का पासवर्ड डालें');
+        return;
+      }
+      if (isWeakPasswordClient(val, phone, name)) {
+        stEl.style.color = '#b91c1c';
+        stEl.textContent = '❌ कमजोर पासवर्ड (क्रमिक अंक, आसान शब्द, नाम या मोबाइल नंबर न डालें)';
+        pwEl.setCustomValidity('यह पासवर्ड बहुत कमजोर है');
+        return;
+      }
+      stEl.style.color = '#15803d';
+      stEl.textContent = '✅ मजबूत पासवर्ड';
+      pwEl.setCustomValidity('');
+    };
+    pwEl.addEventListener('input', evaluate);
+    if ($(phoneId)) $(phoneId).addEventListener('input', evaluate);
+    if ($(nameId)) $(nameId).addEventListener('input', evaluate);
   }
 
   const activeLocationRefreshers = [];
@@ -536,6 +606,10 @@
     });
   });
 
+  setupLivePasswordStrength('k-password', 'k-phone', 'k-name', 'k-pw-status');
+  setupLivePasswordStrength('v-password', 'v-phone', 'v-name', 'v-pw-status');
+  setupLivePasswordStrength('d-password', 'd-phone', 'd-name', 'd-pw-status');
+
   if ($('form-signin')) {
     $('form-signin').addEventListener('submit', async e => {
       e.preventDefault();
@@ -556,7 +630,6 @@
         await enterApp();
       } catch (err) {
         showToast('❌ ' + err.message);
-      } finally {
         resetHumanChallenge();
       }
     });
@@ -567,7 +640,8 @@
     e.preventDefault();
     const phone = $('k-phone').value.trim();
     const password = $('k-password').value.trim();
-    if (!validateAuthCredentialsClient(phone, password, true)) return;
+    const name = $('k-name').value.trim();
+    if (!validateAuthCredentialsClient(phone, password, true, name)) return;
     const loc = kissanPicker
       ? kissanPicker.getValues()
       : {
@@ -576,7 +650,7 @@
           state: $('k-state') ? $('k-state').value.trim() : ''
         };
     const bodyObj = {
-      name: $('k-name').value.trim(),
+      name,
       phone,
       password,
       village: loc.village,
@@ -597,7 +671,6 @@
       await enterApp();
     } catch (err) {
       showToast('❌ ' + err.message);
-    } finally {
       resetHumanChallenge();
     }
   });
@@ -607,9 +680,10 @@
     e.preventDefault();
     const phone = $('v-phone').value.trim();
     const password = $('v-password').value.trim();
-    if (!validateAuthCredentialsClient(phone, password, true)) return;
+    const name = $('v-name').value.trim();
+    if (!validateAuthCredentialsClient(phone, password, true, name)) return;
     const bodyObj = {
-      name: $('v-name').value.trim(),
+      name,
       phone,
       password,
       village: $('v-village').value.trim(),
@@ -629,7 +703,6 @@
       await enterApp();
     } catch (err) {
       showToast('❌ ' + err.message);
-    } finally {
       resetHumanChallenge();
     }
   });
@@ -639,9 +712,10 @@
       e.preventDefault();
       const phone = $('d-phone').value.trim();
       const password = $('d-password').value.trim();
-      if (!validateAuthCredentialsClient(phone, password, true)) return;
+      const name = $('d-name').value.trim();
+      if (!validateAuthCredentialsClient(phone, password, true, name)) return;
       const bodyObj = {
-        name: $('d-name').value.trim(),
+        name,
         phone,
         password,
         vehicleType: $('d-vehicle-type').value,
@@ -662,7 +736,6 @@
         await enterApp();
       } catch (err) {
         showToast('❌ ' + err.message);
-      } finally {
         resetHumanChallenge();
       }
     });
@@ -689,7 +762,6 @@
         await enterApp();
       } catch (err) {
         showToast('❌ ' + err.message);
-      } finally {
         resetHumanChallenge();
       }
     });
@@ -701,6 +773,12 @@
     state.authenticated = false;
     state.user = null;
     state.cart = [];
+    state.turnstileToken = '';
+    state.renderedTurnstilePrefix = null;
+    if (window.turnstile && state.turnstileWidgetId !== null) {
+      try { window.turnstile.remove(state.turnstileWidgetId); } catch {}
+      state.turnstileWidgetId = null;
+    }
     $('btn-logout').classList.add('hidden');
     if ($('hdr-helpline')) $('hdr-helpline').classList.add('hidden');
     if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
@@ -728,6 +806,8 @@
 
   async function enterApp() {
     state.overview = await api('/api/data/overview');
+    state.turnstileToken = '';
+    state.renderedTurnstilePrefix = null;
     $('auth-section').classList.add('hidden');
     $('btn-logout').classList.remove('hidden');
     if ($('hdr-helpline')) $('hdr-helpline').classList.remove('hidden');
@@ -3089,8 +3169,8 @@
             <h3 style="margin-bottom:10px;">🔐 अपना गुप्त एडमिन PIN बदलें</h3>
             <form id="adm-pin-form" class="form-grid">
               <div class="form-full">
-                <label>नया एडमिन PIN (कम से कम 4 अंक/अक्षर)</label>
-                <input id="adm-new-pin" type="password" minlength="4" placeholder="नया गुप्त PIN" required />
+                <label>नया एडमिन PIN (कम से कम 6 अंक/अक्षर)</label>
+                <input id="adm-new-pin" type="password" minlength="6" placeholder="नया गुप्त PIN (6+ अंक/अक्षर)" required />
               </div>
               <div class="form-full">
                 <button type="submit" class="btn btn-danger btn-block">🔐 नया PIN सेव करें</button>
@@ -3197,6 +3277,11 @@
           </div>
           <span class="badge">${u.isActive !== false ? '🟢 किसानों को दिख रहे हैं' : '🔴 प्रोफ़ाइल अभी छुपी है'}</span>
         </div>
+        ${!u.verifiedByAdmin ? `
+          <div class="notice-badge" style="margin-top:12px;margin-bottom:0;background:#fff8e1;color:#92400e;border-left-color:#f59e0b;">
+            🔒 एडमिन सत्यापन लंबित (PENDING_VERIFICATION): किसानों के मोबाइल नंबर व फसल बिक्री लिस्टिंग सुरक्षा हेतु एडमिन सत्यापन के बाद ही यहाँ दिखेंगी। तब तक आप अपनी खरीद प्रोफ़ाइल तैयार कर सकते हैं।
+          </div>
+        ` : ''}
       </div>
 
       <div class="card" style="background:linear-gradient(135deg,#f0fdf4,#fefce8);border:1.5px solid var(--leaf);">

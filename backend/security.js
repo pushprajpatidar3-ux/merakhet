@@ -417,23 +417,49 @@ function isValidLoginPassword(raw) {
   return pw.length >= 6 && pw.length <= 100;
 }
 
-function isWeakPassword(raw, phone = '') {
+function hasSequentialChars(str) {
+  const s = String(str || '').toLowerCase();
+  const kbRows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm', '0123456789'];
+  for (const row of kbRows) {
+    const rev = row.split('').reverse().join('');
+    for (let i = 0; i <= s.length - 5; i += 1) {
+      const sub = s.slice(i, i + 5);
+      if (row.includes(sub) || rev.includes(sub)) return true;
+    }
+  }
+  let asc = 1;
+  let desc = 1;
+  for (let i = 1; i < s.length; i += 1) {
+    const diff = s.charCodeAt(i) - s.charCodeAt(i - 1);
+    asc = diff === 1 ? asc + 1 : 1;
+    desc = diff === -1 ? desc + 1 : 1;
+    if (asc >= 5 || desc >= 5) return true;
+  }
+  return false;
+}
+
+function isWeakPassword(raw, phone = '', name = '') {
   const pw = String(raw || '').trim();
   const lower = pw.toLowerCase();
   if (!pw || pw.length < 8) return true;
   if (/^(.)\1+$/.test(lower)) return true;
   if (WEAK_PASSWORDS.has(lower)) return true;
+  if (hasSequentialChars(lower)) return true;
   const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
   if (cleanPhone.length >= 6 && (lower === cleanPhone || cleanPhone.includes(lower) || lower.includes(cleanPhone))) {
     return true;
   }
+  const cleanNameParts = String(name || '').toLowerCase().split(/\s+/).filter(w => w.length >= 4);
+  if (cleanNameParts.some(w => lower === w || lower.includes(w))) return true;
   return false;
 }
+
+const SCRYPT_OPTS = { N: 16384, r: 8, p: 1 };
 
 function hashPassword(raw) {
   const pw = String(raw || '').trim();
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(pw, salt, 64).toString('hex');
+  const derived = crypto.scryptSync(pw, salt, 64, SCRYPT_OPTS).toString('hex');
   return `scrypt$${salt}$${derived}`;
 }
 
@@ -447,7 +473,7 @@ function verifyPassword(raw, storedHash) {
   const [, salt, derivedHex] = parts;
   if (!salt || !derivedHex) return false;
   try {
-    const derived = crypto.scryptSync(pw, salt, 64);
+    const derived = crypto.scryptSync(pw, salt, 64, SCRYPT_OPTS);
     const expected = Buffer.from(derivedHex, 'hex');
     if (derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);
@@ -459,6 +485,15 @@ function verifyPassword(raw, storedHash) {
 function sanitizeUser(user) {
   if (!user || typeof user !== 'object') return null;
   const { passwordHash, tehsil, pincode, aadhaarMasked, ...safeUser } = user;
+  if (!safeUser.verificationStatus) {
+    if (safeUser.role === 'admin' || safeUser.verifiedByAdmin === true) {
+      safeUser.verificationStatus = 'VERIFIED';
+    } else if (safeUser.role === 'vayapari' || safeUser.role === 'delivery') {
+      safeUser.verificationStatus = 'PENDING_VERIFICATION';
+    } else {
+      safeUser.verificationStatus = 'ACTIVE';
+    }
+  }
   return safeUser;
 }
 

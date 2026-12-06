@@ -121,6 +121,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       role: 'kissan',
       phone,
       password,
+      name,
       createDefaults: { aiSubscribed: false }
     });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
@@ -185,7 +186,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!isValidStrictName(name, 80) || (village && !isValidStrictName(village, 60))) {
       return sendJson(res, 400, { error: 'कृपया नाम और गाँव/मंडी में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
-    const resUser = resolveSignUpUser(db, { role: 'vayapari', phone, password });
+    const resUser = resolveSignUpUser(db, { role: 'vayapari', phone, password, name });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
     const user = resUser.user;
@@ -228,7 +229,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!isValidStrictName(name, 80) || !isValidStrictName(serviceArea, 100)) {
       return sendJson(res, 400, { error: 'कृपया नाम और क्षेत्र में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
-    const resUser = resolveSignUpUser(db, { role: 'delivery', phone, password });
+    const resUser = resolveSignUpUser(db, { role: 'delivery', phone, password, name });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
     const user = resUser.user;

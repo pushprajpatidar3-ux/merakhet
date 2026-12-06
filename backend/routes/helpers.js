@@ -73,7 +73,7 @@ function recordPasswordFailure(failKey) {
   otpFailures.set(failKey, fails);
 }
 
-function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
+function resolveSignUpUser(db, { role, phone, password, name = '', createDefaults }) {
   const failKey = `signup:${role}:${phone}`;
   if (checkPasswordLock(failKey)) {
     return { status: 429, error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' };
@@ -92,19 +92,19 @@ function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
         };
       }
     } else {
-      if (isWeakPassword(password, phone)) {
+      if (isWeakPassword(password, phone, name)) {
         return {
           status: 400,
-          error: 'यह पासवर्ड बहुत आसान है (जैसे 123456, 000000 या मोबाइल नंबर)। कृपया मजबूत पासवर्ड चुनें।'
+          error: 'यह पासवर्ड बहुत आसान है (जैसे 12345678, क्रमबद्ध अक्षर, आपका नाम या मोबाइल नंबर)। कृपया मजबूत पासवर्ड चुनें।'
         };
       }
       user.passwordHash = hashPassword(password);
     }
   } else {
-    if (isWeakPassword(password, phone)) {
+    if (isWeakPassword(password, phone, name)) {
       return {
         status: 400,
-        error: 'यह पासवर्ड बहुत आसान है (जैसे 123456, 000000 या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं।'
+        error: 'यह पासवर्ड बहुत आसान है (जैसे 12345678, क्रमबद्ध अक्षर, आपका नाम या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं।'
       };
     }
     user = {

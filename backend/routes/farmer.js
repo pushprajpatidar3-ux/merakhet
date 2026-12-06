@@ -76,6 +76,9 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     if (!body.crop || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
       return sendJson(res, 400, { error: 'कृपया फसल का नाम, सही मात्रा (क्विंटल) और दाम भरें।' }), true;
     }
+    if (!isValidStrictName(body.crop, 80)) {
+      return sendJson(res, 400, { error: 'कृपया फसल के नाम में केवल मान्य अक्षर व अंक लिखें।' }), true;
+    }
     const listing = {
       id: 'lst-' + Date.now(),
       farmerName: user.name,
@@ -83,7 +86,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
       village: user.village,
       district: user.district,
       state: user.state,
-      crop: cleanText(body.crop, 80),
+      crop: sanitizeStrictName(body.crop, 80),
       quantityQuintal: qty,
       expectedPrice: price,
       harvestDate: cleanText(body.harvestDate || new Date().toISOString().slice(0, 10), 20),

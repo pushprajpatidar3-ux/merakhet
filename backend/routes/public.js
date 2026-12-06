@@ -102,9 +102,10 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
           })
       : [];
 
-    const visibleCropListings = (user && user.role !== 'delivery')
-      ? (db.cropListings || [])
-      : [];
+    const canViewFarmerListings = Boolean(
+      user && (user.role === 'admin' || user.role === 'kissan' || (user.role === 'vayapari' && user.verifiedByAdmin === true))
+    );
+    const visibleCropListings = canViewFarmerListings ? (db.cropListings || []) : [];
 
     const publicFeedbacks = (db.feedbacks || []).map(f => ({
       id: f.id,

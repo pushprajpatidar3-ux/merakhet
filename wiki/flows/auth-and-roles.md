@@ -11,7 +11,7 @@
 
 ## 2. Overview Data Scoping (`GET /api/data/overview`)
 - **`kissan`:** Sees only their own `storeOrders`, `subsidyApplications`, and `vayapariRequests`, plus real active traders (`!suspended && isActive !== false`) and `cropListings`.
-- **`vayapari`:** Sees only `vayapariRequests` targeted to `user.id` or `user.phone`, plus active `cropListings`.
+- **`vayapari`:** Starts with `verifiedByAdmin: false` (`PENDING_VERIFICATION`) — sees only `vayapariRequests` targeted to `user.id` or `user.phone`, and receives **empty `cropListings: []`** until verified (`VERIFIED`) by Admin in `/api/admin/users/moderate`.
 - **`delivery`:** Starts with `verifiedByAdmin: false` — sees **empty `storeOrders: []`** and receives `HTTP 403` on `/api/delivery/update-status` until verified by Admin in `/api/admin/users/moderate`. Also receives empty `cropListings: []`.
 - **`admin`:** Sees full platform overview, `pendingAgentPrices`, `paymentOrders`, safe `paymentConfig` & `aiConfig` previews (secrets redacted), and manages users/partners via `/api/admin/users`.
 - **Zero Anonymous PII Leaks:** Logged-out requests receive empty `vayapariDirectory: []`, `cropListings: []`, scoped arrays (`[]`), feedback comments stripped of `phone`, zero fake user records, and real New Delhi Open-Meteo weather.

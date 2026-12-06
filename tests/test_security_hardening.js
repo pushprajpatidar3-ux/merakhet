@@ -32,6 +32,10 @@ async function testUnitHardening() {
   assert.strictEqual(isWeakPassword('aaaaaaaa', '9826500111'), true);
   assert.strictEqual(isWeakPassword('9826500111', '9826500111'), true);
   assert.strictEqual(isWeakPassword('password', '9826500111'), true);
+  assert.strictEqual(isWeakPassword('23456789', '9826500111', 'Rahul Patidar'), true);
+  assert.strictEqual(isWeakPassword('qwertyui', '9826500111', 'Rahul Patidar'), true);
+  assert.strictEqual(isWeakPassword('rahulpat', '9826500111', 'Rahul Patidar'), true);
+  assert.strictEqual(isWeakPassword('ram@2026', '9826500111', 'Ram Singh'), false);
   assert.strictEqual(isWeakPassword('kisan@99', '9826500111'), false);
 
   // 2. Control-char & strict Unicode allowlist for Indian names / villages
@@ -148,6 +152,7 @@ async function testHttpSecurityFlows() {
     assert(html.includes('si-role-indicator'), 'Sign-In form must show role indicator');
     assert(html.includes('minlength="8"'), 'Signup forms must enforce 8+ char minlength');
     assert(html.includes('k-turnstile-slot'), 'HTML must provide Turnstile widget containers');
+    assert(html.includes('k-pw-status') && html.includes('v-pw-status') && html.includes('d-pw-status'), 'HTML must provide live password feedback elements');
     assert(!html.includes('यहाँ केवल किसान ही लॉगिन कर सकते हैं'), 'Stale farmer-only login notice must be updated');
 
     const healthRes = await fetch(`${baseUrl}/api/health`);
@@ -155,6 +160,8 @@ async function testHttpSecurityFlows() {
 
     const appJs = await (await fetch(`${baseUrl}/app.js`)).text();
     assert(appJs.includes('challenges.cloudflare.com/turnstile/v0/api.js'), 'app.js must support Cloudflare Turnstile');
+    assert(appJs.includes('setupLivePasswordStrength'), 'app.js must provide live password strength validation');
+    assert(appJs.includes('renderedTurnstilePrefix'), 'app.js must guard Turnstile widget across tab switches');
     assert(!appJs.includes("localStorage.setItem('mk_token'"), 'Browser JS must not store session token in localStorage');
     for (const reqEsc of ['escapeHtml(l.village)', 'escapeHtml(f.message)', 'escapeHtml(v.name)', 'escapeHtml(o.deliveryAddress)']) {
       assert(appJs.includes(reqEsc), `Missing escapeHtml guard: ${reqEsc}`);
@@ -214,9 +221,21 @@ async function testHttpSecurityFlows() {
     const forgedMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { 'x-auth-token': forgedTok } });
     assert.strictEqual(forgedMe.status, 401);
 
-    // Farmer places a store order & feedback
+    // Farmer places a store order, feedback & crop listing (and XSS crop name is rejected)
     await postJson('/api/store/order', { items: [{ id: 'f-1', qty: 1 }], paymentMode: 'COD' }, { Cookie: cookiePair });
     await postJson('/api/feedback', { rating: 5, category: 'सुझाव', message: 'अच्छी सेवा' }, { Cookie: cookiePair });
+    const badCrop = await postJson('/api/crops/sell', { crop: '<script>alert(1)</script>', quantityQuintal: 5, expectedPrice: 2200 }, { Cookie: cookiePair });
+    assert.strictEqual(badCrop.status, 400, 'Crop sell endpoint must reject HTML/script characters');
+    const goodCrop = await postJson('/api/crops/sell', { crop: 'गेहूँ', quantityQuintal: 10, expectedPrice: 2450 }, { Cookie: cookiePair });
+    assert.strictEqual(goodCrop.status, 200);
+
+    // Weak name-based & sequential password rejected over HTTP signup
+    ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.6' });
+    const namePwTry = await postJson('/api/auth/kissan-login', {
+      name: 'Rahul Patidar', phone: '9826500409', password: 'rahulpat',
+      state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
+    }, { 'x-forwarded-for': '10.10.0.6' });
+    assert.strictEqual(namePwTry.status, 400);
 
     // Pre-login overview hides cropListings/traders and omits phone from feedbacks
     const pubOv = await (await fetch(`${baseUrl}/api/data/overview`)).json();
@@ -263,6 +282,34 @@ async function testHttpSecurityFlows() {
     }, { Cookie: admCookie });
     assert.strictEqual(verifyDel.status, 200);
     assert.strictEqual(verifyDel.data.user.verifiedByAdmin, true);
+
+    // Short (<6 char) Admin PIN change rejected with HTTP 400
+    const shortPinRes = await postJson('/api/admin/change-pin', { newPin: '12345' }, { Cookie: admCookie });
+    assert.strictEqual(shortPinRes.status, 400, 'Admin PIN change under 6 chars must be rejected');
+
+    // Unverified Trader (PENDING_VERIFICATION) cannot view farmer cropListings until Admin verifies
+    ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.7' });
+    const vGood = await postJson('/api/auth/vayapari-login', {
+      name: 'पाटीदार ट्रेडर्स', phone: '9826500404', password: 'tradr@99',
+      village: 'पिपरिया मंडी', address: 'मंडी रोड, सीहोर', ...ch
+    }, { 'x-forwarded-for': '10.10.0.7' });
+    assert.strictEqual(vGood.status, 200);
+    assert.strictEqual(vGood.data.user.verifiedByAdmin, false);
+    assert.strictEqual(vGood.data.user.verificationStatus, 'PENDING_VERIFICATION');
+    const vCookie = String(vGood.headers.get('set-cookie') || '').split(';')[0];
+
+    const vOvBefore = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: vCookie } })).json();
+    assert.strictEqual(vOvBefore.cropListings.length, 0, 'Unverified trader must not view farmer crop listings PII');
+
+    const verifyVap = await postJson('/api/admin/users/moderate', {
+      userId: vGood.data.user.id,
+      verifiedByAdmin: true
+    }, { Cookie: admCookie });
+    assert.strictEqual(verifyVap.status, 200);
+    assert.strictEqual(verifyVap.data.user.verificationStatus, 'VERIFIED');
+
+    const vOvAfter = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: vCookie } })).json();
+    assert(vOvAfter.cropListings.length >= 1, 'Verified trader must view farmer crop listings');
 
     const dOvAfter = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: dCookie } })).json();
     assert.strictEqual(dOvAfter.storeOrders.length, 1, 'Verified delivery partner can view store orders');
