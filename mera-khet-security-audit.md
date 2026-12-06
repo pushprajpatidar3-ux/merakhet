@@ -78,7 +78,7 @@ A full end-to-end static + dynamic security audit was conducted across the compl
 | --- | --- | --- | --- | --- | --- |
 | **P-01** | **Missing Edge Security Headers (`HSTS`, `CSP`, `X-Frame-Options`, `nosniff`, `Referrer-Policy`)** | Medium | Cloudflare Worker `pushpraj-portfolio` | Deployed Cloudflare Zone Response Header Transform Rule (`mera-khet.store`) enforcing `HSTS`, `CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy` on `pushpraj.mera-khet.store`. | **Fixed Live** (**₹0 Free**) |
 | **P-02** | **Uncontrolled `api.github.com` Render & Clickjacking / Tabnabbing Check** | Verified Safe | `pushpraj-portfolio/app.js`, `index.html` | Audited directly from GitHub: `app.js` uses safe `document.createElement` + `.textContent` (`replaceChildren()`, zero `innerHTML`) and external links use `rel="noopener"`. | **Verified Safe** (**₹0 Free**) |
-| **P-03** | **Public Personal Phone (`+91 8815669454`) & Legacy Stale Repo Clutter** | Low (Privacy) | `pushpraj-portfolio/index.html`, GitHub profile | Replace direct raw `tel:` exposure on static HTML with protected contact CTA or Cloudflare Email Routing, and remove stale `pushpraj-portfolio` / coursework repos via `gh repo delete`. | **In Progress** (**₹0 Free**) |
+| **P-03** | **Public Personal Phone (`+91 8815669454`) & Legacy Stale Repo Clutter** | Low (Privacy) | `pushpraj-portfolio/index.html`, GitHub profile | Deleted stale `pushpraj-portfolio`, `HTML-CSS.NOTES`, `lecture-5`, and `lecture-6` repos from GitHub (`pushprajpatidar3-ux`); replace direct raw `tel:` exposure on static HTML with protected contact CTA or Cloudflare Email Routing when updating portfolio assets. | **Repo Cleanup Fixed** (**₹0 Free**) |
 
 ---
 
