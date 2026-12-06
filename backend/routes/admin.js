@@ -9,7 +9,7 @@ const {
 } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
 const { sanitizeUser, isWeakAdminPin, hashPassword, sendJson, readBody, cleanText } = require('../security');
-const { fetchLiveGoogleMandiNews, marketState, VERIFIED_MANDI_REF, VERIFIED_STORE_REF, verifyAgentRateStrictly } = require('../services');
+const { fetchLiveGoogleMandiNews, marketState, VERIFIED_MANDI_REF, VERIFIED_STORE_REF, verifyAgentRateStrictly, auditAndRepairWebsiteDb, agentGuardState } = require('../services');
 const { testPaymentGatewayConnection } = require('../payments');
 const { testAiVisionConnection } = require('../ai-vision');
 const { applyConfigFields, buildTraderDirectoryItem, validateMandiPriceInput, validateProductPriceInput, requireRole } = require('./helpers');
@@ -160,15 +160,26 @@ async function handleAdminRoutes(req, res, { urlPath }) {
       liveHeadlines: liveGoogle.headlines || [],
       generatedAt: nowStr
     };
+    const siteAudit = auditAndRepairWebsiteDb(db);
     await saveDb(db);
     return sendJson(res, 200, {
       ok: true,
       autoAppliedCount,
+      siteAudit,
+      agentGuard: agentGuardState,
       pendingAgentPrices: db.pendingAgentPrices,
       agentAuditLog: db.agentAuditLog.slice(0, 20),
       mandiBhav: applyCustomMandiPrices(mandiData.items, db),
       products: applyCustomProductPrices(WORLD_PRODUCTS, db)
     }), true;
+  }
+
+  if (urlPath === '/api/admin/site-heal' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक (Admin) ही वेबसाइट ऑडिट चला सकते हैं।');
+    if (!auth) return true;
+    const siteAudit = auditAndRepairWebsiteDb(auth.db);
+    await saveDb(auth.db);
+    return sendJson(res, 200, { ok: true, siteAudit, agentGuard: agentGuardState, agentAuditLog: auth.db.agentAuditLog.slice(0, 20) }), true;
   }
 
   if (urlPath === '/api/admin/agent-approve' && req.method === 'POST') {

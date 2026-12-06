@@ -37,10 +37,6 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
         <span id="hdr-helpline-label">किसान हेल्पलाइन</span>: <strong>1800-180-1551</strong>
       </a>
-      <button id="hdr-account" class="btn btn-outline btn-sm hidden" type="button">👤 <span data-i18n="account">मेरा खाता</span></button>
-      <button id="hdr-settings" class="btn btn-outline btn-sm hidden" type="button">⚙️ <span data-i18n="settings">सेटिंग्स</span></button>
-      <button id="hdr-feedback" class="btn btn-outline btn-sm hidden" type="button">📝 <span data-i18n="feedback">फीडबैक</span></button>
-      <button id="btn-logout" class="btn btn-danger btn-sm hidden">बाहर निकलें</button>
     </div>
   </header>
 
@@ -170,6 +166,11 @@
               <input id="k-village" class="hidden" type="text" maxlength="60" placeholder="अपने गाँव का नाम लिखें" style="margin-top:8px;" />
             </div>
 
+            <div class="form-full">
+              <label for="k-referral">🎁 रेफरल कोड (वैकल्पिक — 10 उपयोगकर्ता जोड़ने पर ₹50 बोनस)</label>
+              <input id="k-referral" type="text" maxlength="24" placeholder="जैसे: MK4201AB (यदि किसी ने दिया हो)" />
+            </div>
+
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
               <input id="k-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
@@ -191,13 +192,21 @@
           </div>
         </form>
 
-        <!-- VAYAPARI LOGIN FORM -->
+        <!-- VAYAPARI & DAWAI-KHAD SELLER LOGIN FORM -->
         <form id="form-vayapari" class="hidden">
-          <div class="notice-badge" style="background:var(--gold-soft);color:#92400e;border-left-color:var(--saffron);" data-i18n="vayapariNote">व्यापारी नया खाता (सुरक्षा हेतु किसानों की फसल सूची एडमिन सत्यापन के बाद दिखती है)</div>
+          <div class="notice-badge" style="background:var(--gold-soft);color:#92400e;border-left-color:var(--saffron);" data-i18n="vayapariNote">व्यापारी / दवाई-खाद दुकान नया खाता (सत्यापन के बाद किसान व डिलीवरी पार्टनर से सीधा संपर्क होगा)</div>
           <div class="form-grid">
             <div class="form-full">
+              <label for="v-seller-type">🏪 दुकान / व्यापार की श्रेणी</label>
+              <select id="v-seller-type">
+                <option value="crop_buyer">🌾 फसल खरीदार व्यापारी (अनाज / मंडी)</option>
+                <option value="dawai_khad">🧪 दवाई, खाद व बीज विक्रेता (डिलीवरी पार्टनर से संपर्क)</option>
+                <option value="both">🏪 दोनों (फसल खरीद + दवाई, खाद व बीज बिक्री)</option>
+              </select>
+            </div>
+            <div class="form-full">
               <label for="v-name" data-i18n="fullName">पूरा नाम / दुकान का नाम</label>
-              <input id="v-name" type="text" maxlength="80" placeholder="जैसे: श्री गणेश ट्रेडर्स" required />
+              <input id="v-name" type="text" maxlength="80" placeholder="जैसे: श्री गणेश एग्रो & दवाई केंद्र" required />
             </div>
 
             <div class="form-full">
@@ -222,6 +231,11 @@
             <div>
               <label for="v-address" data-i18n="address">पूरा पता</label>
               <input id="v-address" type="text" maxlength="200" placeholder="मंडी रोड, जिला, राज्य" required />
+            </div>
+
+            <div class="form-full">
+              <label for="v-referral">🎁 रेफरल कोड (वैकल्पिक — 10 उपयोगकर्ता जोड़ने पर ₹50)</label>
+              <input id="v-referral" type="text" maxlength="24" placeholder="जैसे: MK4201AB" />
             </div>
 
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
@@ -287,6 +301,11 @@
               <input id="d-area" type="text" maxlength="100" placeholder="जैसे: सीहोर, आष्टा क्षेत्र" required />
             </div>
 
+            <div class="form-full">
+              <label for="d-referral">🎁 रेफरल कोड (वैकल्पिक — 10 उपयोगकर्ता जोड़ने पर ₹50)</label>
+              <input id="d-referral" type="text" maxlength="24" placeholder="जैसे: MK4201AB" />
+            </div>
+
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
               <input id="d-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
@@ -342,14 +361,14 @@
       </div>
     </section>
 
-    <!-- KISSAN DASHBOARD -->
-    <section id="kissan-dashboard" class="hidden">
-      <div id="nav-backdrop" class="nav-backdrop hidden"></div>
-      <nav id="kissan-nav" class="site-nav drawer-closed" aria-label="Main Navigation">
-        <div class="drawer-head">
-          <strong>🌾 <span data-i18n="appName">मेरा खेत</span></strong>
-          <button id="btn-menu-close" type="button" class="drawer-close" aria-label="बंद करें">✕</button>
-        </div>
+    <!-- SHARED THREE-LINE DRAWER NAVIGATION (FOR ALL LOGGED-IN ROLES) -->
+    <div id="nav-backdrop" class="nav-backdrop hidden"></div>
+    <nav id="kissan-nav" class="site-nav drawer-closed hidden" aria-label="Main Navigation">
+      <div class="drawer-head">
+        <strong>🌾 <span data-i18n="appName">मेरा खेत</span></strong>
+        <button id="btn-menu-close" type="button" class="drawer-close" aria-label="बंद करें">✕</button>
+      </div>
+      <div id="drawer-kissan-links">
         <button class="nav-pill active" data-view="home">🏠 <span data-i18n="homeNav">होम</span></button>
         <button class="nav-pill" data-view="mandi">📊 <span data-i18n="mandi">मंडी भाव</span></button>
         <button class="nav-pill" data-view="store">🛒 <span data-i18n="store">खेती सामान</span> <span id="nav-cart-badge" class="badge" style="margin-left:2px;">0</span></button>
@@ -360,8 +379,17 @@
         <button class="nav-pill" data-view="guide">🌿 <span data-i18n="guide">रोग गाइड</span></button>
         <button class="nav-pill" data-view="weather">⛅ <span data-i18n="weather">मौसम</span></button>
         <button class="nav-pill nav-ai" data-view="ai-doctor">📸 <span data-i18n="aiDoctor">AI डॉक्टर (₹200)</span></button>
-      </nav>
+      </div>
+      <button id="nav-partner-home" class="nav-pill hidden" type="button">🏠 डैशबोर्ड पर वापस</button>
+      <div style="border-top:1.5px solid var(--line);margin:8px 0;"></div>
+      <button class="nav-pill drawer-util-btn" data-view="account" id="nav-account">👤 <span data-i18n="account">मेरा खाता</span></button>
+      <button class="nav-pill drawer-util-btn" data-view="feedback" id="nav-feedback">📝 <span data-i18n="feedback">फीडबैक</span></button>
+      <button class="nav-pill drawer-util-btn" data-view="settings" id="nav-settings">⚙️ <span data-i18n="settings">सेटिंग्स</span></button>
+      <button id="btn-logout" class="nav-pill" type="button" style="color:var(--danger);font-weight:800;">🚪 <span data-i18n="logout">बाहर निकलें</span></button>
+    </nav>
 
+    <!-- KISSAN DASHBOARD -->
+    <section id="kissan-dashboard" class="hidden">
       <div id="kissan-main-content"></div>
     </section>
 
@@ -379,9 +407,17 @@
     किसान कॉल सेंटर (मुफ्त सलाह): 1800-180-1551 • मेरा खेत — भारतीय किसानों का डिजिटल मंच
   </footer>
 
-  <!-- KISSAN MITRA CHATBOT (VISIBLE AFTER LOGIN) -->
-  <button id="chat-fab" class="chat-fab hidden" type="button">
-    <span>💬</span> <span data-i18n="chatBtnLabel">किसान मित्र (सवाल पूछें)</span>
+  <!-- SINGLE FLOATING RIGHT-SIDE CHATBOT LOGO (VISIBLE AFTER LOGIN) -->
+  <button id="chat-fab" class="chat-fab chat-logo-fab hidden" type="button" aria-label="किसान मित्र AI चैटबॉट" title="किसान मित्र AI चैटबॉट">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="7" width="18" height="12" rx="4"/>
+      <circle cx="9" cy="13" r="1.4" fill="currentColor"/>
+      <circle cx="15" cy="13" r="1.4" fill="currentColor"/>
+      <path d="M12 7V3"/>
+      <circle cx="12" cy="2.5" r="1" fill="#fbbf24" stroke="#fbbf24"/>
+      <path d="M8 16.5c1.2.8 2.5 1.2 4 1.2s2.8-.4 4-1.2"/>
+    </svg>
+    <span class="chat-fab-tag">AI</span>
   </button>
 
   <div id="chat-window" class="chat-window hidden" role="dialog" aria-label="किसान मित्र चैटबॉट">

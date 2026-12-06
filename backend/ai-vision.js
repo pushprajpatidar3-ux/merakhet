@@ -176,10 +176,11 @@ async function callVisionProvider({ cfg, systemText, userText, image, jsonMode =
 
 function buildCropVisionPrompt(cropHint, farmerLocation) {
   return [
-    'You are MeraKhet Senior Indian Agronomist & Plant Pathologist AI.',
+    'You are MeraKhet Senior Indian Agronomist, Soil Scientist & Plant Pathologist AI.',
     'Carefully inspect the uploaded photo and return a single strict JSON object with these exact keys:',
     '{',
     '  "isCropPhoto": boolean,',
+    '  "photoType": "crop" | "soil" | "other",',
     '  "detectedSubject": string,',
     '  "rejectionReason": string,',
     '  "cropDetected": string,',
@@ -191,18 +192,19 @@ function buildCropVisionPrompt(cropHint, farmerLocation) {
     '  "steps": string[]',
     '}',
     '',
-    'CRITICAL VALIDATION RULES:',
-    '1. Set "isCropPhoto": true ONLY IF the image clearly shows an agricultural crop, farm plant, leaves, stems, roots, flowers, fruits, vegetables, grains, seeds, seedlings, or crop field (even if pest/disease damaged).',
-    '2. Set "isCropPhoto": false IMMEDIATELY if the image shows ANY non-crop subject: human face/selfie/body/hand alone, vehicle/tractor only without crop focus, building/room/wall/furniture, phone/computer screenshot, paper document/ID card/book, currency note, animal/pet without crop foliage, solid/blank color, sky-only, or completely blurry/unrecognizable scene. Green shirts, walls, or screenshots are NOT crops!',
-    '3. Write all text fields ("detectedSubject", "rejectionReason", "cropDetected", "severity", "visualEvidence", "issue", "steps") in simple, practical Hindi that an Indian farmer easily understands.',
-    '4. If "isCropPhoto" is false: set "detectedSubject" concisely (e.g., "मनुष्य का चेहरा / सेल्फी" or "मोबाइल स्क्रीनशॉट"), give a clear Hindi "rejectionReason", set "healthyPct": 0, "damagedPct": 0, "cropDetected": "", "severity": "", "visualEvidence": "", "issue": "", "steps": [].',
-    '5. If "isCropPhoto" is true: diagnose the ACTUAL crop and condition visible in the photo (do not blindly trust user crop hint if photo shows a different crop). Estimate realistic "healthyPct" (0-100) and "damagedPct" = 100 - healthyPct based strictly on visible healthy vs diseased/damaged plant area in THIS photo. In "visualEvidence", describe what you actually see on the leaves/stem/fruit in THIS photo. In "steps", give 4-5 actionable numbered Hindi treatment steps with exact medicine/fungicide/insecticide/nutrient salt name, exact dose per litre of water / per acre, organic option, and prevention advice.',
-    `Farmer crop hint (may be blank or approximate): ${cleanText(cropHint || 'बताया नहीं गया', 60)}`,
+    'CRITICAL VALIDATION RULES (STRICT AGRICULTURAL ONLY):',
+    '1. Set "isCropPhoto": true AND "photoType": "crop" ONLY IF the image clearly shows an agricultural crop, farm plant, leaves, stems, roots, flowers, fruits, vegetables, grains, seeds, or crop field (even if pest/disease damaged). Automatically identify the exact crop from the photo (farmer does not need to enter crop name).',
+    '2. Set "isCropPhoto": true AND "photoType": "soil" ONLY IF the image clearly shows agricultural farm soil / field dirt / ploughing soil / root-zone field earth ("खेत की मिट्टी"). Check visible moisture stress, cracking, salinity/white crust (कल्लर/ऊसर), waterlogging, hardpan/compaction, colour/organic matter deficit, or soil-borne fungal/termite signs.',
+    '3. Set "isCropPhoto": false AND "photoType": "other" IMMEDIATELY if the image shows ANY non-crop and non-soil subject: human face/selfie/body/hand alone, vehicle/tractor only, building/room/wall/floor tiles/cement/asphalt road, phone/computer screenshot, paper document/ID card/book, currency note, animal/pet alone, solid/blank color, sky-only, or blurry unrecognizable scene.',
+    '4. Write all text fields ("detectedSubject", "rejectionReason", "cropDetected", "severity", "visualEvidence", "issue", "steps") in simple, practical Hindi that an Indian farmer easily understands.',
+    '5. If rejected ("isCropPhoto": false): set "detectedSubject" concisely (e.g., "मनुष्य का चेहरा / सेल्फी" or "मोबाइल स्क्रीनशॉट"), give a clear Hindi "rejectionReason", set "healthyPct": 0, "damagedPct": 0, "cropDetected": "", "severity": "", "visualEvidence": "", "issue": "", "steps": [].',
+    '6. If accepted ("crop" or "soil"): auto-identify the visible crop or soil type in "cropDetected" (e.g., "गेहूँ की फसल" or "काली / दोमट खेत की मिट्टी"), estimate realistic "healthyPct" (0-100) and "damagedPct" = 100 - healthyPct from visual condition, describe what you actually see in "visualEvidence", name the clear problem in "issue", and give 4-5 practical numbered Hindi steps with exact medicine/fungicide/insecticide OR soil amendment (gypsum/vermicompost/zinc/sulphur/Trichoderma/NPK dosage) + prevention advice.',
+    `Optional context hint (may be empty — always rely on photo): ${cleanText(cropHint || 'फोटो से स्वतः पहचानें', 60)}`,
     `Farmer region: ${cleanText(farmerLocation || 'भारत', 100)}`
   ].join('\n');
 }
 
-async function analyzeCropPhotoWithAi({ cfg, imageDataUrl, cropHint, farmerLocation, fetchFn = fetch }) {
+async function analyzeCropPhotoWithAi({ cfg, imageDataUrl, cropHint = '', farmerLocation, fetchFn = fetch }) {
   const img = parseAndValidateCropImage(imageDataUrl);
   if (!img.ok) return img;
 
@@ -218,32 +220,38 @@ async function analyzeCropPhotoWithAi({ cfg, imageDataUrl, cropHint, farmerLocat
   if (!aiOut.ok) return aiOut;
 
   const parsed = extractJsonObject(aiOut.text);
-  if (!parsed || typeof parsed !== 'object' || typeof parsed.isCropPhoto !== 'boolean') {
+  const rawType = String((parsed && parsed.photoType) || '').toLowerCase();
+  const isAcceptedSoil = parsed && (parsed.isSoilPhoto === true || rawType === 'soil');
+  const isAcceptedCrop = parsed && (parsed.isCropPhoto === true || rawType === 'crop');
+  const isValidAgriPhoto = Boolean(isAcceptedCrop || isAcceptedSoil);
+  if (!parsed || typeof parsed !== 'object' || (typeof parsed.isCropPhoto !== 'boolean' && !isAcceptedSoil && !isAcceptedCrop)) {
     return {
       ok: false,
       status: 502,
-      error: 'AI फोटो जांच का उत्तर सही प्रारूप में नहीं आया — कृपया फसल की साफ रोशनी वाली फोटो दोबारा अपलोड करें।'
+      error: 'AI फोटो जांच का उत्तर सही प्रारूप में नहीं आया — कृपया फसल या खेत की मिट्टी की साफ रोशनी वाली फोटो दोबारा अपलोड करें।'
     };
   }
 
-  if (parsed.isCropPhoto !== true) {
-    const detectedSubject = cleanText(parsed.detectedSubject || 'फसल के अलावा अन्य वस्तु/फोटो', 120);
+  if (!isValidAgriPhoto) {
+    const detectedSubject = cleanText(parsed.detectedSubject || 'फसल या खेत की मिट्टी के अलावा अन्य फोटो', 120);
     const reason = cleanText(parsed.rejectionReason || '', 240);
     return {
       ok: false,
       status: 422,
       notCropPhoto: true,
       detectedSubject,
-      error: `❌ यह फसल या पौधे की फोटो नहीं है (${detectedSubject})! कृपया केवल अपनी फसल, पत्ती, तना या खेत की असली फोटो अपलोड करें — दूसरी किसी फोटो पर समाधान नहीं बताया जाएगा।${reason ? ' (' + reason + ')' : ''}`
+      error: `❌ यह फसल या खेत की मिट्टी की फोटो नहीं है (${detectedSubject})! कृपया केवल अपनी फसल, पत्ती, पौधे या खेत की मिट्टी की असली फोटो अपलोड करें — दूसरी किसी फोटो की जांच नहीं होगी।${reason ? ' (' + reason + ')' : ''}`
     };
   }
 
+  const photoType = isAcceptedSoil ? 'soil' : 'crop';
   const healthyPct = Math.max(0, Math.min(100, Math.round(Number(parsed.healthyPct ?? 75))));
   const damagedPct = Math.max(0, Math.min(100, 100 - healthyPct));
-  const cropDetected = cleanText(parsed.cropDetected || cropHint || 'फसल', 80);
-  const issue = cleanText(parsed.issue || 'फसल की पत्तियों/पौधे का विश्लेषण पूर्ण', 240);
+  const defaultSubjectLabel = photoType === 'soil' ? 'खेत की मिट्टी (Farm Soil)' : 'फसल (स्वतः पहचानी गई)';
+  const cropDetected = cleanText(parsed.cropDetected || cropHint || defaultSubjectLabel, 80);
+  const issue = cleanText(parsed.issue || (photoType === 'soil' ? 'खेत की मिट्टी का विश्लेषण पूर्ण' : 'फसल की पत्तियों/पौधे का विश्लेषण पूर्ण'), 240);
   const visualEvidence = cleanText(parsed.visualEvidence || '', 260);
-  const severity = cleanText(parsed.severity || (damagedPct >= 45 ? 'गंभीर' : damagedPct >= 20 ? 'मध्यम' : 'स्वस्थ/हल्का'), 40);
+  const severity = cleanText(parsed.severity || (damagedPct >= 45 ? 'गंभीर' : damagedPct >= 20 ? 'मध्यम' : 'स्वस्थ/सामान्य'), 40);
   const steps = (Array.isArray(parsed.steps) ? parsed.steps : [])
     .map(s => cleanText(s, 260))
     .filter(Boolean)
@@ -253,13 +261,14 @@ async function analyzeCropPhotoWithAi({ cfg, imageDataUrl, cropHint, farmerLocat
     return {
       ok: false,
       status: 502,
-      error: 'AI से पूर्ण उपचार चरण प्राप्त नहीं हो सके — कृपया फसल की साफ और नजदीकी फोटो दोबारा खींचें।'
+      error: 'AI से पूर्ण उपचार चरण प्राप्त नहीं हो सके — कृपया फसल या खेत की मिट्टी की साफ फोटो दोबारा खींचें।'
     };
   }
 
   return {
     ok: true,
     isCropPhoto: true,
+    photoType,
     cropName: cropDetected,
     cropDetected,
     healthyPct,

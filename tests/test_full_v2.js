@@ -91,7 +91,7 @@ async function runTests() {
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [path.join(WORKSPACE, 'backend', 'server.js')], {
     cwd: WORKSPACE,
-    env: { ...process.env, PORT: String(port), ALLOW_DEMO_PAYMENT: 'true' },
+    env: { ...process.env, PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -111,9 +111,14 @@ async function runTests() {
     assert(!appJs.includes('acc-tehsil'), 'Account must not have tehsil');
     assert(!appJs.includes('acc-pincode'), 'Account must not have pincode');
     assert(!appJs.includes('set-n8n-url'), 'Settings must not have webhook URL input');
-    assert(appJs.includes('set-chat-messages'), 'Settings must have direct AI Chatbot');
+    assert(!appJs.includes('set-chat-messages'), 'Settings must not contain duplicate embedded chatbot');
+    assert(!appJs.includes('subsidy-form'), 'Website must not have internal subsidy application form');
+    assert(!appJs.includes('ai-crop-name'), 'AI Doctor must not require manual crop-name field');
     assert(!appJs.includes('sub-calc-result'), 'Subsidy view must not have calculator');
     assert(!appJs.includes('renderKissanWelcome'), 'Must not call missing renderKissanWelcome');
+    assert(!html.includes('hdr-account') && !html.includes('hdr-settings') && !html.includes('hdr-feedback'), 'Topbar must not duplicate drawer utility buttons');
+    assert(html.includes('nav-account') && html.includes('nav-feedback') && html.includes('nav-settings') && html.includes('btn-logout'), 'Three-line drawer must contain Account, Feedback, Settings & Logout');
+    assert(html.includes('chat-fab') && html.includes('chat-logo-fab'), 'Single right-side AI chatbot logo must exist');
 
     // Old n8n endpoints removed
     const n8nGone = await fetch(`${baseUrl}/api/n8n/config`);
@@ -127,8 +132,8 @@ async function runTests() {
     assert(preOv.subsidies.length >= 10);
     assert(preOv.guides.length >= 20);
 
-    const postJson = async (p, body, token = '') => {
-      const headers = { 'Content-Type': 'application/json' };
+    const postJson = async (p, body, token = '', extraHeaders = {}) => {
+      const headers = { 'Content-Type': 'application/json', ...extraHeaders };
       if (token) headers['x-auth-token'] = token;
       const r = await fetch(`${baseUrl}${p}`, { method: 'POST', headers, body: JSON.stringify(body) });
       return { status: r.status, data: await r.json().catch(() => ({})) };
@@ -189,16 +194,15 @@ async function runTests() {
     assert.strictEqual(kOv.vayapariDirectory[0].phone, '9826500202');
     assert.deepStrictEqual(kOv.vayapariDirectory[0].cropsBuying, ['गेहूँ', 'लहसुन', 'प्याज']);
 
-    // Subsidy apply WITHOUT calculator itemCost
+    // In-website subsidy apply form removed -> 410 Gone (use external official portals)
     const subApply = await postJson('/api/subsidy/apply', {
       subsidyId: 'sub-kusum', farmerCategory: 'small', note: '5HP सोलर पंप'
     }, kToken);
-    assert.strictEqual(subApply.status, 200);
-    assert.strictEqual(subApply.data.application.subsidyPercent, 60);
+    assert.strictEqual(subApply.status, 410);
 
-    // AI Crop Doctor locked before payment & legacy demo /api/subscription/activate permanently removed (410)
+    // AI Crop & Soil Doctor locked before payment & legacy demo /api/subscription/activate permanently removed (410)
     const aiLocked = await postJson('/api/ai/analyze-crop', {
-      cropName: 'गेहूँ', imageDataUrl: 'data:image/jpeg;base64,/9j/4AAQ'
+      imageDataUrl: 'data:image/jpeg;base64,/9j/4AAQ'
     }, kToken);
     assert.strictEqual(aiLocked.status, 402);
 
@@ -210,6 +214,88 @@ async function runTests() {
     assert.strictEqual(chatTrader.status, 200);
     assert.strictEqual(chatTrader.data.refreshOverview, true);
     assert(chatTrader.data.reply.includes('9826500202'), 'Chatbot must mention real logged-in trader');
+
+    // Mutual contact (Dawai/Khad Seller <-> Delivery Partner), Delivery Commission & ₹50 Referral per 10 users
+    ch = await getSolvedChallenge(baseUrl);
+    const dSignup = await postJson('/api/auth/delivery-login', {
+      name: 'रामू डिलीवरी', phone: '9826500205', password: 'deliv@88',
+      vehicleType: 'बाइक / स्कूटर', vehicleNumber: 'MP09DL5555', serviceArea: 'इंदौर, सांवेर',
+      referralCode: kSignup.data.user.referralCode, ...ch
+    });
+    assert.strictEqual(dSignup.status, 200);
+    const dToken = dSignup.data.token;
+
+    ch = await getSolvedChallenge(baseUrl);
+    const dkSignup = await postJson('/api/auth/vayapari-login', {
+      name: 'पाटीदार दवाई व खाद केंद्र', phone: '9826500206', password: 'dawai@99',
+      sellerType: 'dawai_khad', village: 'सांवेर', address: 'मेन मार्केट, सांवेर',
+      cropsBuying: 'यूरिया, DAP, इमिडाक्लोप्रिड दवाई', ...ch
+    });
+    assert.strictEqual(dkSignup.status, 200);
+    const dkToken = dkSignup.data.token;
+
+    ch = await getSolvedChallenge(baseUrl);
+    const admRes = await postJson('/api/auth/admin-login', { name: 'Owner', pin: '2026', ...ch });
+    assert.strictEqual(admRes.status, 200);
+    const admToken = admRes.data.token;
+
+    await postJson('/api/admin/users/moderate', { userId: dSignup.data.user.id, verifiedByAdmin: true }, admToken);
+    await postJson('/api/admin/users/moderate', { userId: dkSignup.data.user.id, verifiedByAdmin: true }, admToken);
+
+    const dOv = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dToken } })).json();
+    assert(dOv.dawaiSellersDirectory.some(s => s.phone === '9826500206'), 'Verified delivery partner must see verified dawai/khad sellers');
+    const dkOv = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dkToken } })).json();
+    assert(dkOv.verifiedDeliveryDirectory.some(d => d.phone === '9826500205'), 'Verified dawai/khad seller must see verified delivery partners');
+
+    // Dawai-Khad seller sends pickup dispatch note to verified Delivery Partner
+    const pMsgRes = await postJson('/api/partner/contact', {
+      recipientId: dSignup.data.user.id,
+      note: 'किसान के लिए यूरिया व दवाई पार्सल तैयार है'
+    }, dkToken);
+    assert.strictEqual(pMsgRes.status, 200);
+
+    // Farmer places order & Delivery partner delivers -> earns idempotent delivery commission
+    const ordRes = await postJson('/api/store/order', { items: [{ id: 'f-2', qty: 1 }], paymentMode: 'COD' }, kToken);
+    assert.strictEqual(ordRes.status, 200);
+    const delDone1 = await postJson('/api/delivery/update-status', {
+      orderId: ordRes.data.order.id,
+      status: 'किसान को डिलीवर हो गया ✅'
+    }, dToken);
+    assert.strictEqual(delDone1.status, 200);
+    assert(delDone1.data.commissionEarned >= 30, 'Delivered order must award server-computed commission');
+    const firstTotalComm = delDone1.data.totalDeliveryCommission;
+    const delDone2 = await postJson('/api/delivery/update-status', {
+      orderId: ordRes.data.order.id,
+      status: 'किसान को डिलीवर हो गया ✅'
+    }, dToken);
+    assert.strictEqual(delDone2.status, 200);
+    assert.strictEqual(delDone2.data.commissionEarned, 0, 'Duplicate delivered call must not double-credit commission');
+    assert.strictEqual(delDone2.data.totalDeliveryCommission, firstTotalComm);
+
+    // Register 9 more referred users (already 1 referred = total 10) -> Kissan earns ₹50 referral reward!
+    for (let i = 1; i <= 9; i += 1) {
+      const refCh = await getSolvedChallenge(baseUrl);
+      const rUp = await postJson('/api/auth/kissan-login', {
+        name: `किसान साथी ${i}`,
+        phone: `98265003${String(10 + i)}`,
+        password: `Farmer@${100 + i}`,
+        state: 'Madhya Pradesh',
+        district: 'Indore',
+        village: 'Sanwer',
+        referralCode: kSignup.data.user.referralCode,
+        ...refCh
+      }, '', { 'x-forwarded-for': `10.20.0.${i}` });
+      assert.strictEqual(rUp.status, 200);
+    }
+    const kMeAfter10 = await (await fetch(`${baseUrl}/api/auth/me`, { headers: { 'x-auth-token': kToken } })).json();
+    assert.strictEqual(kMeAfter10.user.referralCount, 10);
+    assert.strictEqual(kMeAfter10.user.referralRewardEarned, 50, '10 referred users must award ₹50 referral bonus');
+
+    // Website-wide AI Agent auto-repairs bad product price above statutory MRP
+    await postJson('/api/prices/update-product', { id: 'f-1', price: 999 }, admToken);
+    const healRes = await postJson('/api/admin/site-heal', {}, admToken);
+    assert.strictEqual(healRes.status, 200);
+    assert(healRes.data.siteAudit.fixedCount >= 1, 'Website AI Agent must auto-repair statutory MRP violation');
 
     console.log('FULL_V2_HTTP_TESTS_OK');
   } finally {

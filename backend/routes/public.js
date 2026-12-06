@@ -1,5 +1,6 @@
 const {
   loadDb,
+  saveDb,
   getSigningSecret,
   getPublicPaymentStatus,
   getPublicAiStatus,
@@ -16,6 +17,7 @@ const {
   fetchDistrictVillages,
   marketState,
   agentGuardState,
+  auditAndRepairWebsiteDb,
   runOneSecondRateGuard
 } = require('../services');
 const { canViewFarmerListings, filterActiveTraders } = require('./helpers');
@@ -79,6 +81,8 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
 
   if (urlPath === '/api/data/overview' && req.method === 'GET') {
     const db = await loadDb();
+    const siteAudit = auditAndRepairWebsiteDb(db);
+    if (siteAudit.dbDirty) await saveDb(db);
     const user = getSessionUser(req, db);
     const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
     const [liveWeather, liveSchemes] = await Promise.all([
@@ -113,12 +117,37 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
 
     let scopedReqs = [];
     let scopedOrders = [];
-    let scopedSubs = [];
+    let scopedDeliveryPartners = [];
+    let scopedDawaiSellers = [];
+    let scopedPartnerMsgs = [];
+    let scopedLedger = [];
     if (user) {
+      const canSeeDawaiSellers = user.role === 'admin' || user.role === 'kissan' ||
+        ((user.role === 'delivery' || user.role === 'vayapari') && user.verifiedByAdmin === true);
+      if (canSeeDawaiSellers) {
+        scopedDawaiSellers = realBuyers.filter(v =>
+          v.verifiedByAdmin === true && (v.sellerType === 'dawai_khad' || v.sellerType === 'both')
+        );
+      }
+      if (user.role === 'admin' || (user.role === 'vayapari' && user.verifiedByAdmin === true) || (user.role === 'delivery' && user.verifiedByAdmin === true)) {
+        scopedDeliveryPartners = (db.users || [])
+          .filter(u => u && u.role === 'delivery' && u.verifiedByAdmin === true && !u.suspended)
+          .map(d => ({
+            id: d.id, name: d.name, phone: d.phone,
+            vehicleType: d.vehicleType || 'पिकअप', vehicleNumber: d.vehicleNumber || '',
+            serviceArea: d.serviceArea || '', deliveredOrdersCount: d.deliveredOrdersCount || 0,
+            verifiedByAdmin: true
+          }));
+        scopedPartnerMsgs = (db.partnerMessages || [])
+          .filter(m => user.role === 'admin' || m.fromId === user.id || m.toId === user.id)
+          .slice(0, 30);
+      }
+      scopedLedger = (db.commissionLedger || [])
+        .filter(c => user.role === 'admin' || c.userId === user.id)
+        .slice(0, 20);
       if (user.role === 'admin') {
         scopedReqs = db.vayapariRequests || [];
         scopedOrders = db.storeOrders || [];
-        scopedSubs = db.subsidyApplications || [];
       } else if (user.role === 'vayapari') {
         scopedReqs = (db.vayapariRequests || []).filter(r => r.vayapariId === user.id || r.vayapariPhone === user.phone);
       } else if (user.role === 'delivery') {
@@ -126,7 +155,6 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       } else {
         scopedReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone);
         scopedOrders = (db.storeOrders || []).filter(o => o.phone === user.phone);
-        scopedSubs = (db.subsidyApplications || []).filter(a => a.phone === user.phone);
       }
     }
 
@@ -161,10 +189,14 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
         states: mandiData.states
       },
       vayapariDirectory: realBuyers,
+      dawaiSellersDirectory: scopedDawaiSellers,
+      verifiedDeliveryDirectory: scopedDeliveryPartners,
+      partnerMessages: scopedPartnerMsgs,
+      commissionLedger: scopedLedger,
       cropListings: visibleCropListings,
       vayapariRequests: scopedReqs,
       storeOrders: scopedOrders,
-      subsidyApplications: scopedSubs,
+      subsidyApplications: [],
       feedbacks: publicFeedbacks
     }), true;
   }

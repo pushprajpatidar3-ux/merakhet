@@ -715,6 +715,7 @@
       village: loc.village,
       district: loc.district,
       state: loc.state,
+      referralCode: $('k-referral') ? $('k-referral').value.trim() : '',
       website_hp: $('k-hp').value
     };
     if (!appendHumanPayload(bodyObj, 'k')) return;
@@ -745,8 +746,10 @@
       name,
       phone,
       password,
+      sellerType: $('v-seller-type') ? $('v-seller-type').value : 'crop_buyer',
       village: $('v-village').value.trim(),
       address: $('v-address').value.trim(),
+      referralCode: $('v-referral') ? $('v-referral').value.trim() : '',
       website_hp: $('v-hp').value
     };
     if (!appendHumanPayload(bodyObj, 'v')) return;
@@ -780,6 +783,7 @@
         vehicleType: $('d-vehicle-type').value,
         vehicleNumber: $('d-vehicle-num').value.trim(),
         serviceArea: $('d-area').value.trim(),
+        referralCode: $('d-referral') ? $('d-referral').value.trim() : '',
         website_hp: $('d-hp').value
       };
       if (!appendHumanPayload(bodyObj, 'd')) return;
@@ -826,6 +830,30 @@
     });
   }
 
+  function renderRoleHomeDashboard() {
+    if (!state.user) return;
+    toggleDrawer(false);
+    if (state.user.role === 'kissan') {
+      openView('home', true);
+      return;
+    }
+    $('kissan-dashboard').classList.add('hidden');
+    if (state.user.role === 'admin') {
+      if ($('admin-dashboard')) {
+        $('admin-dashboard').classList.remove('hidden');
+        renderAdminPortal();
+      }
+    } else if (state.user.role === 'delivery') {
+      if ($('delivery-dashboard')) {
+        $('delivery-dashboard').classList.remove('hidden');
+        renderDeliveryPortal();
+      }
+    } else {
+      $('vayapari-dashboard').classList.remove('hidden');
+      renderVayapariPortal();
+    }
+  }
+
   $('btn-logout').addEventListener('click', async () => {
     await api('/api/auth/logout', { method: 'POST', body: '{}' }).catch(() => {});
     localStorage.removeItem('mk_token');
@@ -833,10 +861,10 @@
     state.user = null;
     state.cart = [];
     removeTurnstileWidget();
-    $('btn-logout').classList.add('hidden');
     if ($('hdr-helpline')) $('hdr-helpline').classList.add('hidden');
     if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
     toggleDrawer(false);
+    if ($('kissan-nav')) $('kissan-nav').classList.add('hidden');
     if ($('hdr-account')) $('hdr-account').classList.add('hidden');
     if ($('hdr-settings')) $('hdr-settings').classList.add('hidden');
     if ($('hdr-feedback')) $('hdr-feedback').classList.add('hidden');
@@ -862,17 +890,16 @@
     state.overview = await api('/api/data/overview');
     removeTurnstileWidget();
     $('auth-section').classList.add('hidden');
-    $('btn-logout').classList.remove('hidden');
     if ($('hdr-helpline')) $('hdr-helpline').classList.remove('hidden');
-    if ($('hdr-account')) $('hdr-account').classList.remove('hidden');
-    if ($('hdr-settings')) $('hdr-settings').classList.remove('hidden');
-    if ($('hdr-feedback')) $('hdr-feedback').classList.remove('hidden');
+    if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.remove('hidden');
+    if ($('kissan-nav')) $('kissan-nav').classList.remove('hidden');
+    if ($('drawer-kissan-links')) $('drawer-kissan-links').classList.toggle('hidden', state.user.role !== 'kissan');
+    if ($('nav-partner-home')) $('nav-partner-home').classList.toggle('hidden', state.user.role === 'kissan');
     if ($('mandi-ticker')) $('mandi-ticker').classList.remove('hidden');
     if ($('main-footer')) $('main-footer').classList.remove('hidden');
     if ($('chat-fab')) $('chat-fab').classList.remove('hidden');
 
     if (state.user.role === 'kissan') {
-      if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.remove('hidden');
       $('vayapari-dashboard').classList.add('hidden');
       if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
       if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
@@ -893,7 +920,7 @@
             state.user = cfRes.user;
             if (state.overview) state.overview.pendingPaymentOrder = null;
             openView('ai-doctor');
-            showToast(`🎉 ₹200 Cashfree भुगतान सफल (${cfRes.receipt.transactionId})! AI फसल डॉक्टर अनलॉक हो गया।`, 6000);
+            showToast(`🎉 ₹200 Cashfree भुगतान सफल (${cfRes.receipt.transactionId})! AI फसल व मिट्टी डॉक्टर अनलॉक हो गया।`, 6000);
             return;
           }
         } catch (err) {
@@ -903,33 +930,10 @@
         }
       }
       openView('home');
-    } else if (state.user.role === 'admin') {
-      if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
-      $('kissan-dashboard').classList.add('hidden');
-      $('vayapari-dashboard').classList.add('hidden');
-      if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
-      if ($('admin-dashboard')) $('admin-dashboard').classList.remove('hidden');
-      renderLiveTicker();
-      startMarketPolling();
-      renderAdminPortal();
-    } else if (state.user.role === 'delivery') {
-      if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
-      $('kissan-dashboard').classList.add('hidden');
-      $('vayapari-dashboard').classList.add('hidden');
-      if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
-      $('delivery-dashboard').classList.remove('hidden');
-      renderLiveTicker();
-      startMarketPolling();
-      renderDeliveryPortal();
     } else {
-      if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
-      $('kissan-dashboard').classList.add('hidden');
-      if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
-      if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
-      $('vayapari-dashboard').classList.remove('hidden');
       renderLiveTicker();
       startMarketPolling();
-      renderVayapariPortal();
+      renderRoleHomeDashboard();
     }
   }
 
@@ -1031,18 +1035,29 @@
   if ($('btn-menu-close')) $('btn-menu-close').addEventListener('click', () => toggleDrawer(false));
   if ($('nav-backdrop')) $('nav-backdrop').addEventListener('click', () => toggleDrawer(false));
 
-  // Nav bar & separate Header utility clicks
-  document.querySelectorAll('#kissan-nav .nav-pill').forEach(btn => {
+  // Nav bar (Three-line Drawer) clicks for all roles
+  document.querySelectorAll('#kissan-nav .nav-pill[data-view]').forEach(btn => {
     btn.addEventListener('click', () => {
       openView(btn.dataset.view);
       toggleDrawer(false);
     });
   });
-  if ($('hdr-account')) $('hdr-account').addEventListener('click', () => openView('account'));
-  if ($('hdr-settings')) $('hdr-settings').addEventListener('click', () => openView('settings'));
-  if ($('hdr-feedback')) $('hdr-feedback').addEventListener('click', () => openView('feedback'));
+  if ($('nav-partner-home')) {
+    $('nav-partner-home').addEventListener('click', () => renderRoleHomeDashboard());
+  }
 
   function openView(view, fromBack = false) {
+    if (!view) return;
+    if (state.user && state.user.role !== 'kissan') {
+      if (!['account', 'settings', 'feedback'].includes(view)) {
+        renderRoleHomeDashboard();
+        return;
+      }
+      $('vayapari-dashboard').classList.add('hidden');
+      if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
+      if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
+      $('kissan-dashboard').classList.remove('hidden');
+    }
     if (!fromBack && state.currentView && state.currentView !== view) {
       state.viewHistory.push(state.currentView);
       if (window.history && window.history.pushState) {
@@ -1073,16 +1088,20 @@
       bottomBack.style.cssText = 'margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;';
       bottomBack.innerHTML = `
         <button type="button" class="btn btn-outline js-go-back" style="flex:1;">⬅️ ${window.t('backBtn', state.lang)}</button>
-        <button type="button" class="btn btn-primary js-go-home" style="flex:1;">🏠 ${window.t('homeNav', state.lang)}</button>
+        <button type="button" class="btn btn-primary js-go-home" style="flex:1;">🏠 ${state.user && state.user.role !== 'kissan' ? 'डैशबोर्ड' : window.t('homeNav', state.lang)}</button>
       `;
       root.appendChild(bottomBack);
       bottomBack.querySelector('.js-go-back').addEventListener('click', goBack);
-      bottomBack.querySelector('.js-go-home').addEventListener('click', () => openView('home'));
+      bottomBack.querySelector('.js-go-home').addEventListener('click', () => renderRoleHomeDashboard());
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function goBack() {
+    if (state.user && state.user.role !== 'kissan') {
+      renderRoleHomeDashboard();
+      return;
+    }
     if (state.viewHistory.length > 0) {
       const prev = state.viewHistory.pop();
       openView(prev, true);
@@ -1192,7 +1211,7 @@
         </button>
         <button class="menu-tile home-jump" data-view="subsidy">
           <div class="tile-icon-box">💰</div>
-          <div><div class="tile-title">${T('subsidy')}</div><div class="tile-sub">${T('subsidyCalcTitle')}</div></div>
+          <div><div class="tile-title">${T('subsidy')}</div><div class="tile-sub">सरकारी पोर्टल लिंक व पात्रता जानकारी</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="guide">
           <div class="tile-icon-box">🌿</div>
@@ -1226,7 +1245,7 @@
     const bp = $('btn-back-prev');
     if (bp) bp.addEventListener('click', goBack);
     const b = $('btn-back-home');
-    if (b) b.addEventListener('click', () => openView('home'));
+    if (b) b.addEventListener('click', () => renderRoleHomeDashboard());
   }
 
   function renderMandiView(root) {
@@ -1516,33 +1535,11 @@
           ${renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-subsidies')}
         </div>
 
-        <div class="card" style="background:linear-gradient(135deg,#f0fdf4,#fefce8);border:1.5px solid var(--leaf);">
-          <h3 style="margin-bottom:10px;color:var(--forest);">📋 सरकारी सब्सिडी आवेदन दर्ज करें</h3>
-          <form id="subsidy-form" class="form-grid">
-            <div class="form-full">
-              <label>${T('selectSubsidy')}</label>
-              <select id="sub-select">
-                ${subs.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(D(s.name))} (${escapeHtml(s.percentGeneral)}%–${escapeHtml(s.percentSmall)}%)</option>`).join('')}
-              </select>
-            </div>
-            <div>
-              <label>${T('farmerCatLbl')}</label>
-              <select id="sub-cat">
-                <option value="small">${T('smallCat')}</option>
-                <option value="general">${T('generalCat')}</option>
-              </select>
-            </div>
-            <div>
-              <label for="sub-note">अतिरिक्त जानकारी / यंत्र का नाम (वैकल्पिक)</label>
-              <input id="sub-note" type="text" placeholder="जैसे: 5HP सोलर पंप / रोटावेटर" />
-            </div>
-            <div class="form-full">
-              <button type="submit" class="btn btn-primary btn-block">✅ ${T('applySubsidyBtn')}</button>
-            </div>
-          </form>
+        <div class="notice-badge" style="margin-bottom:14px;">
+          ℹ️ <strong>आधिकारिक जानकारी:</strong> सरकारी सब्सिडी की राशि, नियम और दस्तावेज़ नीचे देखें और सीधे <strong>आधिकारिक सरकारी पोर्टल लिंक</strong> पर जाकर सुरक्षित आवेदन करें।
         </div>
 
-        <div class="cards-grid" style="margin-bottom:18px;">
+        <div class="cards-grid" style="margin-bottom:10px;">
           ${subs.map(s => `
             <div class="item-card">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
@@ -1566,32 +1563,13 @@
                   </div>
                 </div>
               ` : ''}
-              <a href="${escapeHtml(safeHttpUrl(s.officialUrl))}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 ${escapeHtml(T('openOfficialSite'))}</a>
+              <a href="${escapeHtml(safeHttpUrl(s.officialUrl))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 ${escapeHtml(T('openOfficialSite'))}</a>
             </div>
           `).join('')}
         </div>
-
-        <h3 style="margin-bottom:10px;">📋 ${T('mySubsidyApps')}</h3>
-        <div id="sub-apps-list" class="cards-grid"></div>
       </div>
     `;
     bindBack();
-
-    const drawApps = () => {
-      const list = state.overview.subsidyApplications || [];
-      $('sub-apps-list').innerHTML = list.map(a => `
-        <div class="item-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>${escapeHtml(a.id)}</strong>
-            <span class="badge">${escapeHtml(a.subsidyPercent)}% (${escapeHtml(a.status)})</span>
-          </div>
-          <div><strong>${escapeHtml(D(a.subsidyName))}</strong></div>
-          <div style="font-size:13px;color:var(--forest);">श्रेणी: ${escapeHtml(a.farmerCategory || '')}${a.note ? ` • विवरण: ${escapeHtml(a.note)}` : ''}</div>
-          <div style="font-size:12px;color:var(--muted);">👨‍🌾 ${escapeHtml(a.farmerName)} • 📍 ${escapeHtml(a.address)}</div>
-        </div>
-      `).join('') || `<p style="color:var(--muted);">${escapeHtml(T('noRequests'))}</p>`;
-    };
-    drawApps();
 
     const bindSubRefresh = () => {
       const btn = $('btn-refresh-subsidies');
@@ -1615,40 +1593,43 @@
       });
     };
     bindSubRefresh();
-
-    $('subsidy-form').addEventListener('submit', async e => {
-      e.preventDefault();
-      try {
-        const res = await api('/api/subsidy/apply', {
-          method: 'POST',
-          body: JSON.stringify({
-            subsidyId: $('sub-select').value,
-            farmerCategory: $('sub-cat').value,
-            note: $('sub-note') ? $('sub-note').value.trim() : ''
-          })
-        });
-        if (!state.overview.subsidyApplications) state.overview.subsidyApplications = [];
-        state.overview.subsidyApplications.unshift(res.application);
-        drawApps();
-        if ($('sub-note')) $('sub-note').value = '';
-        showToast(`✅ सब्सिडी आवेदन ${res.application.id} दर्ज हो गया!`, 6000);
-      } catch (err) {
-        showToast('❌ ' + err.message);
-      }
-    });
   }
 
   function renderAccountView(root) {
     const u = state.user;
     const T = k => window.t(k, state.lang);
     const orders = (state.overview.storeOrders || []).filter(o => o.phone === u.phone);
-    const subs = (state.overview.subsidyApplications || []).filter(a => a.phone === u.phone);
+    const refCount = Number(u.referralCount || 0);
+    const refMod = refCount % 10;
+    const refNeeded = 10 - refMod;
+    const refEarned = Number(u.referralRewardEarned || 0);
+    const refShareUrl = `${window.location.origin}/?ref=${encodeURIComponent(u.referralCode || '')}`;
     root.innerHTML = `
       <div class="card">
         ${backHeader('👤 ' + T('accountTitle'))}
         <div class="notice-badge">
-          📱 ${escapeHtml(u.phone)} • ${u.aiSubscribed ? '✅ ' + escapeHtml(T('aiActiveBadge')) : '🌾 ' + escapeHtml(T('farmerAccount'))}
+          📱 ${escapeHtml(u.phone || 'Admin')} • ${escapeHtml(String(u.role || '').toUpperCase())} ${u.aiSubscribed ? '• ✅ ' + escapeHtml(T('aiActiveBadge')) : ''}
         </div>
+        ${u.role !== 'admin' ? `
+          <div class="card" style="background:linear-gradient(135deg,#fffbeb,#f0fdf4);border:1.5px solid var(--gold);margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div>
+                <h3 style="color:var(--forest);margin-bottom:2px;">🎁 रेफर करें और ₹50 पाएं (हर 10 नए उपयोगकर्ताओं पर)</h3>
+                <div style="font-size:13px;color:var(--muted);">आपका रेफरल कोड: <strong style="color:var(--forest);font-size:15px;">${escapeHtml(u.referralCode || '')}</strong></div>
+              </div>
+              <span class="badge" style="background:var(--gold-soft);color:#92400e;">कुल कमाई: ₹${escapeHtml(refEarned)}</span>
+            </div>
+            <div style="margin-top:8px;font-size:13px;">
+              ✅ जुड़े उपयोगकर्ता: <strong>${escapeHtml(refCount)}</strong> (अगले ₹50 बोनस के लिए <strong>${escapeHtml(refNeeded)}</strong> और जोड़ें)
+            </div>
+            <div class="progress-bar" style="height:18px;margin-top:6px;">
+              <div class="progress-good" style="width:${refMod * 10}%;">${refMod}/10</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              <button type="button" id="btn-copy-ref" class="btn btn-primary btn-sm">📋 रेफरल कोड / लिंक कॉपी करें</button>
+            </div>
+          </div>
+        ` : ''}
         <form id="account-form" class="form-grid" style="margin-bottom:18px;">
           <div class="form-full">
             <label>${escapeHtml(T('fullName'))}</label>
@@ -1656,15 +1637,15 @@
           </div>
           <div>
             <label>${T('state')}</label>
-            <select id="acc-state" required></select>
+            <select id="acc-state" ${u.role === 'kissan' ? 'required' : ''}></select>
           </div>
           <div>
             <label>${T('districtLbl')}</label>
-            <select id="acc-district" required></select>
+            <select id="acc-district" ${u.role === 'kissan' ? 'required' : ''}></select>
           </div>
           <div class="form-full">
             <label>${T('villageLbl')}</label>
-            <select id="acc-village-select" required></select>
+            <select id="acc-village-select" ${u.role === 'kissan' ? 'required' : ''}></select>
             <input id="acc-village" class="hidden" type="text" placeholder="अपने गाँव का नाम लिखें" style="margin-top:8px;" />
           </div>
           <div class="form-full" style="display:flex;gap:10px;flex-wrap:wrap;">
@@ -1680,16 +1661,25 @@
               ${orders.length ? orders.slice(0, 3).map(o => `<div>• ${escapeHtml(o.id)} — ₹${escapeHtml(o.total)} (${escapeHtml(o.status)})</div>`).join('') : 'अभी कोई ऑर्डर नहीं।'}
             </div>
           </div>
-          <div class="item-card">
-            <strong>💰 सब्सिडी आवेदन (${subs.length})</strong>
-            <div style="font-size:13px;color:var(--muted);">
-              ${subs.length ? subs.slice(0, 3).map(s => `<div>• ${escapeHtml(s.id)} — ${escapeHtml(s.subsidyName)} (${escapeHtml(s.status)})</div>`).join('') : 'अभी कोई आवेदन नहीं।'}
+          ${u.role === 'delivery' ? `
+            <div class="item-card">
+              <strong>🚚 डिलीवरी कमीशन</strong>
+              <div class="price-big">₹${escapeHtml(u.deliveryCommissionEarned || 0)}</div>
+              <div style="font-size:13px;color:var(--muted);">पूर्ण डिलीवरी: ${escapeHtml(u.deliveredOrdersCount || 0)} ऑर्डर</div>
             </div>
-          </div>
+          ` : ''}
         </div>
       </div>
     `;
     bindBack();
+    if ($('btn-copy-ref')) {
+      $('btn-copy-ref').addEventListener('click', () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(refShareUrl).catch(() => {});
+        }
+        showToast(`✅ रेफरल लिंक कॉपी हुआ: ${u.referralCode}`, 5000);
+      });
+    }
 
     const accPicker = setupLocationPicker({
       stateSel: $('acc-state'),
@@ -1773,47 +1763,13 @@
             </div>
             <input id="set-contrast" type="checkbox" style="width:26px;height:26px;" ${curHc ? 'checked' : ''} />
           </div>
-          <div class="form-full card" style="margin-bottom:0;background:var(--leaf-soft);border:1.5px solid var(--leaf);">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-              <div>
-                <h3 style="color:var(--forest);margin-bottom:2px;">🤖 किसान मित्र AI चैटबॉट (सीधे यहीं पूछें)</h3>
-                <div style="font-size:12px;color:var(--muted);">🟢 लाइव वेबसाइट डेटा से जुड़ा है — मंडी भाव, असली मौसम, योजनाएं व व्यापारी स्थिति</div>
-              </div>
-              <button type="button" id="btn-set-refresh-all" class="btn btn-gold btn-sm">🔄 पूरी वेबसाइट ताज़ा करें</button>
-            </div>
-            <div id="set-chat-messages" class="chat-messages" style="background:#fff;border-radius:12px;border:1px solid #d1e7d5;min-height:170px;max-height:280px;margin-bottom:10px;">
-              <div class="chat-msg bot">🙏 नमस्ते! मुझसे मंडी भाव, असली मौसम, नई सरकारी योजनाएं, असली व्यापारी या फसल रोग के बारे में सीधे पूछें — मैं हर जवाब पर वेबसाइट भी अपडेट रखता हूँ।</div>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-              <button type="button" class="btn btn-outline btn-sm set-chat-chip" data-q="पूरी वेबसाइट का लाइव अपडेट और स्थिति बताएं">🔄 लाइव वेबसाइट अपडेट</button>
-              <button type="button" class="btn btn-outline btn-sm set-chat-chip" data-q="सभी नई सरकारी योजनाएं और सब्सिडी बताएं">🏛️ सरकारी योजनाएं</button>
-              <button type="button" class="btn btn-outline btn-sm set-chat-chip" data-q="अभी कौन से वास्तविक व्यापारी ऑनलाइन हैं">🏪 असली व्यापारी</button>
-              <button type="button" class="btn btn-outline btn-sm set-chat-chip" data-q="आज का मौसम और खेती सलाह बताएं">⛅ आज का मौसम</button>
-            </div>
-            <form id="set-chat-form" class="otp-row">
-              <input id="set-chat-input" type="text" placeholder="यहाँ अपना सवाल लिखें..." required />
-              <button type="submit" class="btn btn-primary btn-sm">भेजें</button>
-            </form>
+          <div class="form-full notice-badge" style="margin-bottom:0;">
+            🤖 <strong>AI चैटबॉट सहायता:</strong> किसी भी समय सवाल पूछने के लिए स्क्रीन के दाईं तरफ नीचे दिया गया <strong>AI लोगो बटन</strong> दबाएं।
           </div>
         </div>
       </div>
     `;
     bindBack();
-
-    $('btn-set-refresh-all').addEventListener('click', async () => {
-      await refreshOverviewSilently();
-      showToast('✅ पूरी वेबसाइट का लाइव डेटा ताज़ा हो गया!');
-    });
-    $('set-chat-form').addEventListener('submit', async e => {
-      e.preventDefault();
-      const q = $('set-chat-input').value.trim();
-      if (!q) return;
-      $('set-chat-input').value = '';
-      await askChatbot(q, $('set-chat-messages'));
-    });
-    root.querySelectorAll('.set-chat-chip').forEach(btn => {
-      btn.addEventListener('click', () => askChatbot(btn.dataset.q, $('set-chat-messages')));
-    });
 
     $('set-lang').addEventListener('change', e => {
       $('lang-select').value = e.target.value;
@@ -2289,19 +2245,15 @@
             </div>
           ` : ''}
           <div class="form-grid">
-            <div>
-              <label>${T('cropNameLbl')}</label>
-              <input id="ai-crop-name" type="text" placeholder="जैसे: गेहूँ, धान, टमाटर (वैकल्पिक — AI फोटो से भी पहचानेगा)" />
-            </div>
-            <div>
-              <label>${T('uploadPhoto')} (केवल असली फसल फोटो) <span style="color:var(--danger);">*</span></label>
+            <div class="form-full">
+              <label>${T('uploadPhoto')} (केवल असली फसल या खेत की मिट्टी की फोटो) <span style="color:var(--danger);">*</span></label>
               <input id="ai-photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/*" capture="environment" required />
             </div>
           </div>
-          <img id="ai-preview" class="photo-preview hidden" alt="Crop" />
+          <img id="ai-preview" class="photo-preview hidden" alt="फसल या खेत की मिट्टी" />
           <canvas id="ai-canvas" class="hidden"></canvas>
           <div id="ai-photo-hint" style="margin-top:10px;padding:10px;border-radius:10px;background:#fff8e1;border:1px solid #f0b429;color:#5d4037;font-size:13px;">
-            📸 कृपया <strong>केवल फसल, पत्ती या पौधे की साफ फोटो</strong> खींचें या चुनें — किसी अन्य वस्तु/व्यक्ति/स्क्रीनशॉट की फोटो पर AI एरर देगा और समाधान नहीं बताएगा।
+            📸 कृपया <strong>केवल फसल, पत्ती, पौधे या खेत की मिट्टी की साफ फोटो</strong> डालें — फसल का नाम लिखने की ज़रूरत नहीं है, AI फोटो देखकर खुद पहचानेगा। अन्य किसी भी फोटो (सेल्फी, गाड़ी, स्क्रीनशॉट, दीवार) पर एरर आएगा।
           </div>
           <button id="btn-run-ai" class="btn btn-primary btn-block" style="margin-top:12px;" disabled>🔍 ${T('analyzeBtn')}</button>
           <div id="ai-result" style="margin-top:16px;"></div>
@@ -2501,7 +2453,7 @@
             $('ai-photo-hint').style.background = '#e8f5e9';
             $('ai-photo-hint').style.borderColor = '#81c784';
             $('ai-photo-hint').style.color = '#1b5e20';
-            $('ai-photo-hint').textContent = '✅ फोटो तैयार है! अब नीचे "फसल जांचें" दबाएं — AI पहले जांचेगा कि फोटो असली फसल की है या नहीं।';
+            $('ai-photo-hint').textContent = '✅ फोटो तैयार है! अब "फसल जांचें" दबाएं — AI खुद पहचानेगा कि फोटो असली फसल की है या खेत की मिट्टी की।';
           }
         };
       };
@@ -2510,37 +2462,37 @@
 
     $('btn-run-ai').addEventListener('click', async () => {
       if (!photoCaptured || !photoDataUrl) {
-        showToast('❌ कृपया पहले अपनी फसल की असली फोटो खींचें या चुनें!');
+        showToast('❌ कृपया पहले अपनी फसल या खेत की मिट्टी की असली फोटो खींचें या चुनें!');
         return;
       }
       const btn = $('btn-run-ai');
       btn.disabled = true;
-      btn.textContent = '🔍 AI आपकी फोटो देखकर जांच रहा है...';
+      btn.textContent = '🔍 AI आपकी फोटो देखकर पहचान और जांच कर रहा है...';
       $('ai-result').innerHTML = '';
       try {
         const res = await api('/api/ai/analyze-crop', {
           method: 'POST',
           body: JSON.stringify({
-            cropName: $('ai-crop-name').value.trim(),
             imageDataUrl: photoDataUrl
           })
         });
+        const isSoil = res.photoType === 'soil';
         $('ai-result').innerHTML = `
           <div class="card" style="background:#f0fdf4;border:2px solid var(--green);">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <h3>📊 असली AI फोटो जांच रिपोर्ट (${escapeHtml(res.cropDetected || res.cropName)})</h3>
+              <h3>${isSoil ? '🪨 असली AI खेत की मिट्टी जांच रिपोर्ट' : '🌱 असली AI फसल जांच रिपोर्ट'} (${escapeHtml(res.cropDetected || res.cropName)})</h3>
               ${res.severity ? `<span class="badge">स्थिति: ${escapeHtml(res.severity)}</span>` : ''}
             </div>
             <div style="display:flex;gap:16px;margin-top:8px;font-size:18px;font-weight:900;">
-              <span style="color:#15803d;">✅ ${escapeHtml(res.healthyPct)}% अच्छी फसल</span>
-              <span style="color:#b91c1c;">⚠️ ${escapeHtml(res.damagedPct)}% खराब / रोगग्रस्त</span>
+              <span style="color:#15803d;">✅ ${escapeHtml(res.healthyPct)}% ${isSoil ? 'सही/उपजाऊ मिट्टी' : 'अच्छी फसल'}</span>
+              <span style="color:#b91c1c;">⚠️ ${escapeHtml(res.damagedPct)}% ${isSoil ? 'सुधार आवश्यक' : 'खराब / रोगग्रस्त'}</span>
             </div>
             <div class="progress-bar">
               <div class="progress-good" style="width:${Number(res.healthyPct)}%;">${escapeHtml(res.healthyPct)}% अच्छा</div>
             </div>
             ${res.visualEvidence ? `<p style="margin:8px 0;font-size:14px;color:var(--muted);"><strong>👁️ फोटो में दिखा:</strong> ${escapeHtml(res.visualEvidence)}</p>` : ''}
             <p style="margin:8px 0;"><strong>पहचानी गई समस्या:</strong> ${escapeHtml(res.issue)}</p>
-            <h4 style="color:var(--green-dark);margin-top:10px;">💊 100% सही करने का पूरा उपाय:</h4>
+            <h4 style="color:var(--green-dark);margin-top:10px;">${isSoil ? '🧪 मिट्टी सुधार व खाद/दवाई का सही उपाय:' : '💊 100% सही करने का पूरा उपाय:'}</h4>
             <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
               ${(res.steps || []).map(s => `<div>${escapeHtml(s)}</div>`).join('')}
             </div>
@@ -2550,7 +2502,7 @@
         const isNotCrop = err.data && err.data.notCropPhoto;
         $('ai-result').innerHTML = `
           <div style="background:#fef2f2;border:2px solid #ef4444;border-radius:12px;padding:14px;color:#7f1d1d;">
-            <strong>${isNotCrop ? '🚫 यह फसल की फोटो नहीं है — दूसरी फोटो अस्वीकार की गई!' : '❌ फोटो जांच में समस्या'}</strong>
+            <strong>${isNotCrop ? '🚫 यह फसल या खेत की मिट्टी की फोटो नहीं है — दूसरी फोटो अस्वीकार की गई!' : '❌ फोटो जांच में समस्या'}</strong>
             <p style="margin-top:6px;line-height:1.5;">${escapeHtml(err.message)}</p>
           </div>
         `;
@@ -2654,7 +2606,8 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button type="button" id="btn-run-price-agent" class="btn btn-outline btn-sm">🔍 केवल रिव्यू के लिए लाएं</button>
-                <button type="button" id="btn-run-agent-auto" class="btn btn-gold btn-sm">🤖 100% सही भाव सीधे लागू करें</button>
+                <button type="button" id="btn-run-agent-auto" class="btn btn-gold btn-sm">🤖 100% सही भाव लागू करें</button>
+                <button type="button" id="btn-run-site-heal" class="btn btn-primary btn-sm">🛡️ पूरी वेबसाइट AI जांच & सुधार</button>
               </div>
             </div>
             ${pending.generatedAt ? `<div class="notice-badge">🕒 एजेंट द्वारा तैयार: ${escapeHtml(pending.generatedAt)} • लंबित मंडी भाव: ${pMandi.length} • लंबित स्टोर कीमत: ${pProds.length}</div>` : ''}
@@ -2779,6 +2732,20 @@
 
         $('btn-run-price-agent').addEventListener('click', () => runAgent(false));
         $('btn-run-agent-auto').addEventListener('click', () => runAgent(true));
+        if ($('btn-run-site-heal')) {
+          $('btn-run-site-heal').addEventListener('click', async () => {
+            try {
+              const res = await api('/api/admin/site-heal', { method: 'POST', body: '{}' });
+              if (res.agentGuard) state.overview.agentGuard = res.agentGuard;
+              if (res.agentAuditLog) state.overview.agentAuditLog = res.agentAuditLog;
+              const fixed = res.siteAudit ? res.siteAudit.fixedCount : 0;
+              showToast(fixed ? `🛠️ AI एजेंट ने वेबसाइट की ${fixed} त्रुटियाँ खुद ठीक कर दीं!` : '✅ पूरी वेबसाइट 100% सही है — कोई गड़बड़ी नहीं मिली!', 5500);
+              draw();
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            }
+          });
+        }
 
         body.querySelectorAll('.ag-approve-m, .ag-reject-m').forEach(btn => {
           btn.addEventListener('click', async () => {
@@ -2844,7 +2811,7 @@
               ${usersList.length ? usersList.map(usr => `
                 <div class="item-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <span class="badge">${escapeHtml(usr.role === 'vayapari' ? '🏪 व्यापारी' : (usr.role === 'delivery' ? '🚚 डिलीवरी' : '👨‍🌾 किसान'))}</span>
+                    <span class="badge">${escapeHtml(usr.role === 'vayapari' ? (usr.sellerType === 'dawai_khad' ? '🧪 दवाई-खाद विक्रेता' : (usr.sellerType === 'both' ? '🏪 व्यापारी + दवाई-खाद' : '🏪 व्यापारी')) : (usr.role === 'delivery' ? '🚚 डिलीवरी' : '👨‍🌾 किसान'))}</span>
                     <span class="badge">${usr.suspended ? '⛔ निलंबित' : (usr.verifiedByAdmin ? '✅ सत्यापित' : '⏳ असत्यापित')}</span>
                   </div>
                   <strong>${escapeHtml(usr.name || 'नाम नहीं')} (${escapeHtml(usr.phone || '-')})</strong>
@@ -3253,6 +3220,12 @@
     const u = state.user;
     const isVerified = u && u.verifiedByAdmin === true;
     const orders = state.overview.storeOrders || [];
+    const dawaiSellers = state.overview.dawaiSellersDirectory || [];
+    const partnerMsgs = state.overview.partnerMessages || [];
+    const refCount = Number(u.referralCount || 0);
+    const refEarned = Number(u.referralRewardEarned || 0);
+    const commEarned = Number(u.deliveryCommissionEarned || 0);
+    const deliveredCnt = Number(u.deliveredOrdersCount || 0);
     $('delivery-dashboard').innerHTML = `
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -3264,12 +3237,46 @@
           </div>
           <span class="badge">${isVerified ? '✅ एडमिन सत्यापित डिलीवरी पार्टनर' : '⏳ एडमिन सत्यापन लंबित'}</span>
         </div>
+        <div class="cards-grid" style="margin-top:12px;">
+          <div class="item-card" style="background:#f0fdf4;border-color:var(--green);">
+            <strong>💰 डिलीवरी कमीशन कमाई</strong>
+            <div class="price-big">₹${escapeHtml(commEarned)}</div>
+            <div style="font-size:12px;color:var(--muted);">पूर्ण डिलीवरी: <strong>${escapeHtml(deliveredCnt)}</strong> • हर डिलीवरी पर न्यूनतम ₹30 या ऑर्डर का 8%</div>
+          </div>
+          <div class="item-card" style="background:#fffbeb;border-color:var(--gold);">
+            <strong>🎁 रेफरल बोनस (कोड: ${escapeHtml(u.referralCode || '')})</strong>
+            <div class="price-big">₹${escapeHtml(refEarned)}</div>
+            <div style="font-size:12px;color:var(--muted);">जुड़े यूजर: <strong>${escapeHtml(refCount)}</strong> (हर 10 यूजर जोड़ने पर ₹50)</div>
+          </div>
+        </div>
         ${!isVerified ? `
           <div class="notice-badge" style="margin-top:12px;margin-bottom:0;background:#fff8e1;color:#92400e;border-left-color:#f59e0b;">
-            🔒 सुरक्षा नियम: किसानों के नाम, मोबाइल नंबर और घर के पते की सुरक्षा के लिए वेबसाइट मालिक (Admin) द्वारा सत्यापन के बाद ही ऑर्डर यहाँ दिखेंगे।
+            🔒 सुरक्षा नियम: किसानों के ऑर्डर और दवाई-खाद विक्रेताओं के संपर्क नंबर वेबसाइट मालिक (Admin) द्वारा सत्यापन के बाद ही खुलेंगे।
           </div>
         ` : ''}
       </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:12px;">🧪 दवाई व खाद बेचने वाले विक्रेता — सीधा संपर्क (${dawaiSellers.length})</h3>
+        <div class="cards-grid">
+          ${dawaiSellers.length ? dawaiSellers.map(s => `
+            <div class="item-card" style="border-color:var(--leaf);">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong>🏪 ${escapeHtml(s.name)}</strong>
+                <span class="badge">✅ सत्यापित दवाई-खाद दुकान</span>
+              </div>
+              <div>📱 मोबाइल: <strong>${escapeHtml(s.phone)}</strong></div>
+              <div style="font-size:13px;">📍 ${escapeHtml(s.address || s.village)} (${escapeHtml(s.village)})</div>
+              <div style="font-size:12px;color:var(--forest);">सामान: ${escapeHtml((s.cropsBuying || []).join(', '))}</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                <a href="tel:${escapeHtml(safeTel(s.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 विक्रेता को कॉल करें</a>
+                <button type="button" class="btn btn-primary btn-sm del-msg-seller-btn" data-id="${escapeHtml(s.id)}" data-name="${escapeHtml(s.name)}" style="flex:1;">💬 पिकअप संदेश भेजें</button>
+              </div>
+            </div>
+          `).join('') : `<p style="color:var(--muted);">${isVerified ? 'अभी कोई सत्यापित दवाई-खाद विक्रेता उपलब्ध नहीं है।' : 'सत्यापन पूर्ण होते ही दवाई-खाद विक्रेताओं के नंबर दिखेंगे।'}</p>`}
+        </div>
+      </div>
+
       <div class="card">
         <h3 style="margin-bottom:12px;">📦 किसानों के खाद, दवाई व खेती सामान होम डिलीवरी ऑर्डर्स (${orders.length})</h3>
         <div class="cards-grid">
@@ -3280,6 +3287,7 @@
                 <span class="badge">${escapeHtml(o.status)}</span>
               </div>
               <div class="price-big">₹${escapeHtml(o.total)} <span style="font-size:12px;color:var(--muted);">(${escapeHtml(o.paymentMode)})</span></div>
+              <div style="font-size:12px;color:var(--forest);font-weight:700;">💰 आपका डिलीवरी कमीशन: ₹${escapeHtml(o.deliveryCommissionAmount || Math.max(30, Math.min(500, Math.round(Number(o.total || 0) * 0.08))))}</div>
               <div>👨‍🌾 <strong>${escapeHtml(o.farmerName)}</strong> (${escapeHtml(o.phone)})</div>
               <div style="font-size:13px;">📍 डिलीवरी पता: ${escapeHtml(o.deliveryAddress)}</div>
               <div style="font-size:13px;background:var(--cream);padding:8px;border-radius:8px;">
@@ -3288,13 +3296,47 @@
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
                 <a href="tel:${escapeHtml(safeTel(o.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 कॉल करें</a>
                 <button class="btn btn-outline btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="रास्ते में है (Out for Delivery)" style="flex:1;">🚚 रास्ते में</button>
-                <button class="btn btn-primary btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="किसान को डिलीवर हो गया ✅" style="flex:1;">✅ डिलीवर</button>
+                <button class="btn btn-primary btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="किसान को डिलीवर हो गया ✅" style="flex:1;">✅ डिलीवर (+कमीशन)</button>
               </div>
             </div>
           `).join('') : '<p style="color:var(--muted);">अभी कोई होम डिलीवरी ऑर्डर उपलब्ध नहीं है।</p>'}
         </div>
       </div>
+
+      ${partnerMsgs.length ? `
+        <div class="card">
+          <h3 style="margin-bottom:10px;">💬 दवाई-खाद दुकान व डिलीवरी संदेश (${partnerMsgs.length})</h3>
+          <div class="cards-grid">
+            ${partnerMsgs.map(m => `
+              <div class="item-card">
+                <strong>${escapeHtml(m.fromName)} → ${escapeHtml(m.toName)}</strong>
+                <div style="font-size:13px;">${escapeHtml(m.note)}</div>
+                <a href="tel:${escapeHtml(safeTel(m.fromId === u.id ? m.toPhone : m.fromPhone))}" class="btn btn-outline btn-sm">📞 कॉल करें (${escapeHtml(m.fromId === u.id ? m.toPhone : m.fromPhone)})</a>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
     `;
+
+    $('delivery-dashboard').querySelectorAll('.del-msg-seller-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const note = prompt(`${btn.dataset.name} के लिए संदेश लिखें:`, 'मैं नजदीक हूँ — दवाई/खाद ऑर्डर पिकअप करने आ रहा हूँ');
+        if (!note) return;
+        try {
+          const res = await api('/api/partner/contact', {
+            method: 'POST',
+            body: JSON.stringify({ recipientId: btn.dataset.id, note })
+          });
+          if (!state.overview.partnerMessages) state.overview.partnerMessages = [];
+          state.overview.partnerMessages.unshift(res.partnerMessage);
+          renderDeliveryPortal();
+          showToast('✅ विक्रेता को संपर्क संदेश भेज दिया गया!');
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        }
+      });
+    });
 
     $('delivery-dashboard').querySelectorAll('.del-status-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -3305,8 +3347,12 @@
           });
           const idx = state.overview.storeOrders.findIndex(x => x.id === res.order.id);
           if (idx >= 0) state.overview.storeOrders[idx] = res.order;
+          if (typeof res.totalDeliveryCommission === 'number') state.user.deliveryCommissionEarned = res.totalDeliveryCommission;
+          if (typeof res.deliveredOrdersCount === 'number') state.user.deliveredOrdersCount = res.deliveredOrdersCount;
           renderDeliveryPortal();
-          showToast(`✅ ऑर्डर ${res.order.id} अपडेट: ${res.order.status}`);
+          showToast(res.commissionEarned > 0
+            ? `🎉 ऑर्डर ${res.order.id} डिलीवर! ₹${res.commissionEarned} डिलीवरी कमीशन जुड़ा।`
+            : `✅ ऑर्डर ${res.order.id} अपडेट: ${res.order.status}`, 5500);
         } catch (err) {
           showToast('❌ ' + err.message);
         }
@@ -3318,30 +3364,46 @@
     const u = state.user;
     const reqs = (state.overview.vayapariRequests || []).filter(r => r.vayapariId === u.id || r.vayapariPhone === u.phone);
     const listings = state.overview.cropListings || [];
+    const deliveryPartners = state.overview.verifiedDeliveryDirectory || [];
+    const partnerMsgs = state.overview.partnerMessages || [];
     const locData = window.MK_INDIA_LOCATIONS || { states: [] };
     const cropsStr = Array.isArray(u.cropsBuying) ? u.cropsBuying.join(', ') : (u.cropsBuying || 'गेहूँ, सोयाबीन, चना');
+    const sellerType = u.sellerType || 'crop_buyer';
+    const refCount = Number(u.referralCount || 0);
+    const refEarned = Number(u.referralRewardEarned || 0);
 
     $('vayapari-dashboard').innerHTML = `
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <div>
-            <h2 style="color:var(--green-dark);">🏪 व्यापारी पोर्टल — ${escapeHtml(u.name)}</h2>
-            <p style="color:var(--muted);">📱 ${escapeHtml(u.phone)} • ${u.verifiedByAdmin ? '✅ एडमिन सत्यापित व्यापारी (VERIFIED)' : '⏳ एडमिन सत्यापन लंबित (PENDING_VERIFICATION)'} • 📍 ${escapeHtml(u.village || '')}${u.district ? ', ' + escapeHtml(u.district) : ''}</p>
+            <h2 style="color:var(--green-dark);">🏪 व्यापारी व दवाई-खाद दुकान पोर्टल — ${escapeHtml(u.name)}</h2>
+            <p style="color:var(--muted);">📱 ${escapeHtml(u.phone)} • ${u.verifiedByAdmin ? '✅ एडमिन सत्यापित (VERIFIED)' : '⏳ एडमिन सत्यापन लंबित (PENDING_VERIFICATION)'} • 📍 ${escapeHtml(u.village || '')}${u.district ? ', ' + escapeHtml(u.district) : ''}</p>
           </div>
-          <span class="badge">${u.isActive !== false ? '🟢 किसानों को दिख रहे हैं' : '🔴 प्रोफ़ाइल अभी छुपी है'}</span>
+          <span class="badge">${u.isActive !== false ? '🟢 सक्रिय' : '🔴 छुपी प्रोफ़ाइल'}</span>
+        </div>
+        <div class="notice-badge" style="margin-top:10px;background:#fffbeb;border-left-color:var(--gold);color:#78350f;">
+          🎁 रेफरल कोड: <strong>${escapeHtml(u.referralCode || '')}</strong> • जुड़े यूजर: <strong>${escapeHtml(refCount)}/10</strong> • रेफरल बोनस: <strong>₹${escapeHtml(refEarned)}</strong> (10 जोड़ने पर ₹50)
         </div>
         ${!u.verifiedByAdmin ? `
           <div class="notice-badge" style="margin-top:12px;margin-bottom:0;background:#fff8e1;color:#92400e;border-left-color:#f59e0b;">
-            🔒 एडमिन सत्यापन लंबित (PENDING_VERIFICATION): किसानों के मोबाइल नंबर व फसल बिक्री लिस्टिंग सुरक्षा हेतु एडमिन सत्यापन के बाद ही यहाँ दिखेंगी। तब तक आप अपनी खरीद प्रोफ़ाइल तैयार कर सकते हैं।
+            🔒 एडमिन सत्यापन लंबित (PENDING_VERIFICATION): डिलीवरी पार्टनर संपर्क व किसानों की फसल लिस्टिंग एडमिन सत्यापन के बाद दिखेंगी। तब तक अपनी दुकान व सामान प्रोफ़ाइल सेव करें।
           </div>
         ` : ''}
       </div>
 
       <div class="card" style="background:linear-gradient(135deg,#f0fdf4,#fefce8);border:1.5px solid var(--leaf);">
-        <h3 style="margin-bottom:10px;color:var(--forest);">✏️ मेरी व्यापारी प्रोफ़ाइल व फसल खरीद विवरण (किसानों को यही दिखेगा)</h3>
+        <h3 style="margin-bottom:10px;color:var(--forest);">✏️ मेरी दुकान / व्यापारी प्रोफ़ाइल (किसान व डिलीवरी पार्टनर को दिखेगा)</h3>
         <form id="vap-profile-form" class="form-grid">
           <div class="form-full">
-            <label for="vp-name">व्यापारी / दुकान का नाम</label>
+            <label for="vp-seller-type">दुकान की श्रेणी</label>
+            <select id="vp-seller-type">
+              <option value="crop_buyer" ${sellerType === 'crop_buyer' ? 'selected' : ''}>🌾 फसल खरीदार व्यापारी</option>
+              <option value="dawai_khad" ${sellerType === 'dawai_khad' ? 'selected' : ''}>🧪 दवाई, खाद व बीज विक्रेता (डिलीवरी पार्टनर से संपर्क)</option>
+              <option value="both" ${sellerType === 'both' ? 'selected' : ''}>🏪 दोनों (फसल खरीद + दवाई, खाद व बीज दुकान)</option>
+            </select>
+          </div>
+          <div class="form-full">
+            <label for="vp-name">व्यापारी / दवाई-खाद दुकान का नाम</label>
             <input id="vp-name" type="text" maxlength="80" value="${escapeHtml(u.name || '')}" required />
           </div>
           <div>
@@ -3360,7 +3422,7 @@
             <input id="vp-village" type="text" maxlength="60" value="${escapeHtml(u.village || '')}" required />
           </div>
           <div>
-            <label for="vp-timings">खरीद समय</label>
+            <label for="vp-timings">खुलने का समय</label>
             <input id="vp-timings" type="text" maxlength="80" value="${escapeHtml(u.timings || 'सुबह 8 से शाम 7 बजे')}" placeholder="जैसे: सुबह 8 से शाम 7 बजे" />
           </div>
           <div class="form-full">
@@ -3368,22 +3430,58 @@
             <input id="vp-address" type="text" maxlength="200" value="${escapeHtml(u.address || '')}" required />
           </div>
           <div class="form-full">
-            <label for="vp-crops">कौन-कौन सी फसलें खरीदते हैं? (कॉमा से लिखें)</label>
-            <input id="vp-crops" type="text" maxlength="240" value="${escapeHtml(cropsStr)}" placeholder="जैसे: गेहूँ, सोयाबीन, चना, सरसों, धान" required />
+            <label for="vp-crops">कौन सी दवाई/खाद बेचते हैं या फसल खरीदते हैं? (कॉमा से लिखें)</label>
+            <input id="vp-crops" type="text" maxlength="240" value="${escapeHtml(cropsStr)}" placeholder="जैसे: यूरिया, DAP, इफको खाद, कीटनाशक या गेहूँ, सोयाबीन" required />
           </div>
           <div class="form-full">
-            <label for="vp-rate-note">भाव व सुविधा नोट (किसानों के लिए)</label>
-            <input id="vp-rate-note" type="text" maxlength="140" value="${escapeHtml(u.rateNote || 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद')}" placeholder="जैसे: मंडी से ऊपर रेट, तुरंत UPI भुगतान, घर से गाड़ी सुविधा" />
+            <label for="vp-rate-note">भाव व सुविधा नोट</label>
+            <input id="vp-rate-note" type="text" maxlength="140" value="${escapeHtml(u.rateNote || 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद')}" placeholder="जैसे: सही रेट, तुरंत UPI भुगतान" />
           </div>
           <div class="form-full" style="display:flex;align-items:center;gap:8px;">
             <input id="vp-active" type="checkbox" style="width:22px;height:22px;" ${u.isActive !== false ? 'checked' : ''} />
-            <label for="vp-active" style="margin:0;cursor:pointer;">🟢 किसानों के "घर से व्यापारी को बेचें" पेज पर मेरी जानकारी दिखाएं</label>
+            <label for="vp-active" style="margin:0;cursor:pointer;">🟢 किसानों व डिलीवरी पार्टनर को मेरी दुकान की जानकारी दिखाएं</label>
           </div>
           <div class="form-full">
-            <button type="submit" id="btn-save-vap" class="btn btn-primary btn-block">💾 मेरा व्यापारी विवरण सेव / अपडेट करें</button>
+            <button type="submit" id="btn-save-vap" class="btn btn-primary btn-block">💾 मेरा विवरण सेव / अपडेट करें</button>
           </div>
         </form>
       </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:10px;">🚚 सत्यापित डिलीवरी पार्टनर्स — दवाई/खाद भेजने के लिए संपर्क (${deliveryPartners.length})</h3>
+        <div class="cards-grid">
+          ${deliveryPartners.length ? deliveryPartners.map(dp => `
+            <div class="item-card" style="border-color:#0284c7;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>🚚 ${escapeHtml(dp.name)}</strong>
+                <span class="badge">✅ सत्यापित डिलीवरी</span>
+              </div>
+              <div>📱 मोबाइल: <strong>${escapeHtml(dp.phone)}</strong></div>
+              <div style="font-size:13px;">🚛 ${escapeHtml(dp.vehicleType)} (${escapeHtml(dp.vehicleNumber)})</div>
+              <div style="font-size:13px;">📍 क्षेत्र: ${escapeHtml(dp.serviceArea)} • कुल डिलीवरी: ${escapeHtml(dp.deliveredOrdersCount || 0)}</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                <a href="tel:${escapeHtml(safeTel(dp.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 कॉल करें</a>
+                <button type="button" class="btn btn-primary btn-sm vap-msg-del-btn" data-id="${escapeHtml(dp.id)}" data-name="${escapeHtml(dp.name)}" style="flex:1;">📦 पिकअप भेजें</button>
+              </div>
+            </div>
+          `).join('') : `<p style="color:var(--muted);">${u.verifiedByAdmin ? 'अभी कोई सत्यापित डिलीवरी पार्टनर ऑनलाइन नहीं है।' : 'सत्यापन के बाद डिलीवरी पार्टनर्स से सीधा संपर्क खुलेगा।'}</p>`}
+        </div>
+      </div>
+
+      ${partnerMsgs.length ? `
+        <div class="card">
+          <h3 style="margin-bottom:10px;">💬 डिलीवरी पार्टनर संदेश (${partnerMsgs.length})</h3>
+          <div class="cards-grid">
+            ${partnerMsgs.map(m => `
+              <div class="item-card">
+                <strong>${escapeHtml(m.fromName)} → ${escapeHtml(m.toName)}</strong>
+                <div style="font-size:13px;">${escapeHtml(m.note)}</div>
+                <a href="tel:${escapeHtml(safeTel(m.fromId === u.id ? m.toPhone : m.fromPhone))}" class="btn btn-outline btn-sm">📞 कॉल करें (${escapeHtml(m.fromId === u.id ? m.toPhone : m.fromPhone)})</a>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
 
       <div class="card">
         <h3 style="margin-bottom:10px;">🚜 आपके पास आए किसानों के "घर से बेचें" अनुरोध (${reqs.length})</h3>
@@ -3414,6 +3512,25 @@
       </div>
     `;
 
+    $('vayapari-dashboard').querySelectorAll('.vap-msg-del-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const note = prompt(`${btn.dataset.name} को डिलीवरी पिकअप जानकारी लिखें:`, 'मेरी दुकान पर खाद/दवाई पार्सल तैयार है — कृपया पिकअप करें');
+        if (!note) return;
+        try {
+          const res = await api('/api/partner/contact', {
+            method: 'POST',
+            body: JSON.stringify({ recipientId: btn.dataset.id, note })
+          });
+          if (!state.overview.partnerMessages) state.overview.partnerMessages = [];
+          state.overview.partnerMessages.unshift(res.partnerMessage);
+          renderVayapariPortal();
+          showToast('✅ डिलीवरी पार्टनर को पिकअप सूचना भेज दी गई!');
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        }
+      });
+    });
+
     $('vap-profile-form').addEventListener('submit', async e => {
       e.preventDefault();
       const btn = $('btn-save-vap');
@@ -3422,6 +3539,7 @@
         const res = await api('/api/vayapari/profile', {
           method: 'POST',
           body: JSON.stringify({
+            sellerType: $('vp-seller-type').value,
             name: $('vp-name').value.trim(),
             state: $('vp-state').value.trim(),
             district: $('vp-district').value.trim(),
@@ -3536,6 +3654,12 @@
 
   async function boot() {
     localStorage.removeItem('mk_token');
+    const urlRef = (new URLSearchParams(window.location.search).get('ref') || '').trim().toUpperCase();
+    if (urlRef) {
+      if ($('k-referral')) $('k-referral').value = urlRef;
+      if ($('v-referral')) $('v-referral').value = urlRef;
+      if ($('d-referral')) $('d-referral').value = urlRef;
+    }
     applyWebsiteSettings();
     initLanguages();
     syncAdminRoute();

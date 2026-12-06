@@ -111,9 +111,42 @@ async function run() {
     fetchFn: mockOpenAiCrop
   });
   assert.strictEqual(oai200.ok, true);
+  assert.strictEqual(oai200.photoType, 'crop');
   assert.strictEqual(oai200.cropDetected, 'टमाटर (Tomato)');
   assert.strictEqual(oai200.healthyPct, 55);
   assert.strictEqual(oai200.damagedPct, 45);
+
+  // 7b. Mock OpenAI diagnosing farm soil photo WITHOUT cropHint -> 200 (photoType: 'soil')
+  const mockOpenAiSoil = async () => ({
+    ok: true,
+    json: async () => ({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            isCropPhoto: true,
+            photoType: 'soil',
+            detectedSubject: 'खेत की दोमट मिट्टी',
+            rejectionReason: '',
+            cropDetected: 'खेत की काली दोमट मिट्टी',
+            healthyPct: 62,
+            damagedPct: 38,
+            severity: 'मध्यम',
+            visualEvidence: 'मिट्टी सूखी व सफेद क्षारीय परत हल्की दिखाई दे रही है',
+            issue: 'मिट्टी में नमी व कार्बनिक खाद की कमी',
+            steps: ['1. प्रति एकड़ 4 क्विंटल वर्मीकम्पोस्ट या गोबर की सड़ी खाद मिलाएं।', '2. ट्राइकोडर्मा 2 किलो/एकड़ से मिट्टी उपचार करें।']
+          })
+        }
+      }]
+    })
+  });
+  const soil200 = await analyzeCropPhotoWithAi({
+    cfg: { provider: 'openai', openaiApiKey: 'sk-mock', openaiModel: 'gpt-4o-mini' },
+    imageDataUrl: validJpeg,
+    fetchFn: mockOpenAiSoil
+  });
+  assert.strictEqual(soil200.ok, true);
+  assert.strictEqual(soil200.photoType, 'soil');
+  assert(soil200.cropDetected.includes('मिट्टी'));
 
   // 8. Chatbot AI integration
   const chatOut = await answerFarmerChatWithAi({

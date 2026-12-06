@@ -161,6 +161,36 @@ function normalizeDbShape(parsed) {
     parsed.purgedDemoV3 = true;
   }
 
+  if (!Array.isArray(parsed.commissionLedger)) parsed.commissionLedger = [];
+  if (!Array.isArray(parsed.partnerMessages)) parsed.partnerMessages = [];
+  delete parsed.otps;
+  delete parsed.smsConfig;
+  delete parsed.n8nWebhookUrl;
+  delete parsed.n8nEventsWebhookUrl;
+
+  for (const u of (parsed.users || [])) {
+    if (!u || typeof u !== 'object') continue;
+    if (!u.referralCode) {
+      u.referralCode = generateReferralCode(u.id || u.phone || u.name);
+    }
+    if (!Array.isArray(u.referredUserPhones)) u.referredUserPhones = [];
+    const rc = Math.max(Math.floor(Number(u.referralCount || 0) || 0), u.referredUserPhones.length);
+    u.referralCount = Number.isFinite(rc) && rc >= 0 ? rc : 0;
+    u.referralRewardEarned = Math.floor(u.referralCount / 10) * 50;
+    u.deliveredOrdersCount = Math.max(0, Math.floor(Number(u.deliveredOrdersCount || 0) || 0));
+    u.deliveryCommissionEarned = Math.max(0, Math.round(Number(u.deliveryCommissionEarned || 0) || 0));
+    if (u.role === 'vayapari' && !['crop_buyer', 'dawai_khad', 'both'].includes(u.sellerType)) {
+      u.sellerType = 'crop_buyer';
+    }
+  }
+
+  for (const v of (parsed.vayapariDirectory || [])) {
+    if (!v || typeof v !== 'object') continue;
+    if (!['crop_buyer', 'dawai_khad', 'both'].includes(v.sellerType)) {
+      v.sellerType = 'crop_buyer';
+    }
+  }
+
   const defaultPayment = DEFAULT_DB.paymentConfig;
   if (!parsed.paymentConfig || typeof parsed.paymentConfig !== 'object') {
     parsed.paymentConfig = { ...defaultPayment };
@@ -178,6 +208,16 @@ function normalizeDbShape(parsed) {
     parsed.aiConfig = { ...defaultAi, ...parsed.aiConfig };
   }
   return parsed;
+}
+
+function generateReferralCode(seed) {
+  return 'MK' + crypto.createHash('sha256').update(String(seed || crypto.randomBytes(8).toString('hex'))).digest('hex').slice(0, 6).toUpperCase();
+}
+
+function computeDeliveryCommission(orderTotal) {
+  const amt = Number(orderTotal || 0);
+  if (!Number.isFinite(amt) || amt <= 0) return 0;
+  return Math.max(30, Math.min(500, Math.round(amt * 0.08)));
 }
 
 function getEffectivePaymentConfig(db) {
@@ -322,7 +362,10 @@ function loadLocalDb() {
     }
     const raw = fs.readFileSync(DB_PATH, 'utf8');
     const rawParsed = JSON.parse(raw);
-    const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3 || !rawParsed.sessionSecret;
+    const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3 || !rawParsed.sessionSecret ||
+      'otps' in rawParsed || 'smsConfig' in rawParsed || 'n8nWebhookUrl' in rawParsed ||
+      'n8nEventsWebhookUrl' in rawParsed || !Array.isArray(rawParsed.commissionLedger) ||
+      !Array.isArray(rawParsed.partnerMessages);
     const parsed = normalizeDbShape(rawParsed);
     memoryDb = parsed;
     if (needsPersist) saveLocalDb(parsed);
@@ -366,7 +409,10 @@ async function loadDb(options = {}) {
       if (res.statusCode === 200 && res.stream) {
         const raw = await new Response(res.stream).text();
         const rawParsed = JSON.parse(raw);
-        const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3 || !rawParsed.sessionSecret;
+        const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3 || !rawParsed.sessionSecret ||
+      'otps' in rawParsed || 'smsConfig' in rawParsed || 'n8nWebhookUrl' in rawParsed ||
+      'n8nEventsWebhookUrl' in rawParsed || !Array.isArray(rawParsed.commissionLedger) ||
+      !Array.isArray(rawParsed.partnerMessages);
         const parsed = normalizeDbShape(rawParsed);
         memoryDb = parsed;
         lastBlobEtag = res.blob.etag;
@@ -538,6 +584,8 @@ module.exports = {
   DEFAULT_DB,
   loadDb,
   saveDb,
+  generateReferralCode,
+  computeDeliveryCommission,
   getSigningSecret,
   verifyAdminPin,
   getEffectivePaymentConfig,

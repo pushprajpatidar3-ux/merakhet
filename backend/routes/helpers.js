@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { loadDb, getSessionUser, getSigningSecret } = require('../../database/db');
+const { loadDb, getSessionUser, getSigningSecret, generateReferralCode, computeDeliveryCommission } = require('../../database/db');
 const {
   otpFailures,
   getClientIp,
@@ -80,12 +80,18 @@ function parseCropsBuying(raw) {
   return [...new Set(arr.map(x => cleanText(x, 40)).filter(Boolean))].slice(0, 20);
 }
 
+function parseSellerType(raw) {
+  const v = String(raw || '').trim();
+  return (v === 'dawai_khad' || v === 'both') ? v : 'crop_buyer';
+}
+
 function buildTraderDirectoryItem(user) {
   const isVerified = user.verifiedByAdmin === true;
   return {
     id: user.id,
     name: user.name,
     phone: user.phone,
+    sellerType: parseSellerType(user.sellerType),
     village: user.village || 'मुख्य मंडी',
     district: user.district || '',
     state: user.state || '',
@@ -122,7 +128,64 @@ function recordPasswordFailure(failKey) {
   otpFailures.set(failKey, fails);
 }
 
-function resolveSignUpUser(db, { role, phone, password, name = '', createDefaults }) {
+function applyReferralAttribution(db, newUser, rawRefCode) {
+  const code = cleanText(rawRefCode || '', 24).toUpperCase();
+  if (!code || !newUser || newUser.referredByUserId) return;
+  if ((db.users || []).some(u => u && u.phone === newUser.phone && u.referredByUserId && u.id !== newUser.id)) return;
+  const referrer = (db.users || []).find(u =>
+    u && !u.suspended && u.role !== 'admin' && u.phone !== newUser.phone &&
+    String(u.referralCode || '').toUpperCase() === code
+  );
+  if (!referrer) return;
+  if (!Array.isArray(referrer.referredUserPhones)) referrer.referredUserPhones = [];
+  if (referrer.referredUserPhones.includes(newUser.phone)) return;
+  referrer.referredUserPhones.push(newUser.phone);
+  referrer.referralCount = referrer.referredUserPhones.length;
+  const prevReward = Number(referrer.referralRewardEarned || 0);
+  const nextReward = Math.floor(referrer.referralCount / 10) * 50;
+  referrer.referralRewardEarned = nextReward;
+  newUser.referredByUserId = referrer.id;
+  newUser.referredByCode = referrer.referralCode;
+  if (nextReward > prevReward) {
+    if (!Array.isArray(db.commissionLedger)) db.commissionLedger = [];
+    db.commissionLedger.unshift({
+      id: `REF-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      type: 'referral',
+      userId: referrer.id,
+      userName: referrer.name,
+      milestoneCount: referrer.referralCount,
+      amount: nextReward - prevReward,
+      createdAt: new Date().toISOString()
+    });
+  }
+}
+
+function applyOrderDeliveryCommission(db, deliveryUser, order) {
+  const isDelivered = /डिलीवर\s*हो\s*गया|delivered/i.test(String(order.status || ''));
+  if (!isDelivered || order.commissionCredited) return 0;
+  const comm = computeDeliveryCommission(order.total);
+  if (comm <= 0) return 0;
+  order.deliveredByUserId = deliveryUser.id;
+  order.deliveredByPhone = deliveryUser.phone;
+  order.deliveredAt = new Date().toISOString();
+  order.deliveryCommissionAmount = comm;
+  order.commissionCredited = true;
+  deliveryUser.deliveredOrdersCount = Math.max(0, Number(deliveryUser.deliveredOrdersCount || 0)) + 1;
+  deliveryUser.deliveryCommissionEarned = Math.max(0, Number(deliveryUser.deliveryCommissionEarned || 0)) + comm;
+  if (!Array.isArray(db.commissionLedger)) db.commissionLedger = [];
+  db.commissionLedger.unshift({
+    id: `COM-${order.id}`,
+    type: 'delivery',
+    userId: deliveryUser.id,
+    userName: deliveryUser.name,
+    orderId: order.id,
+    amount: comm,
+    createdAt: order.deliveredAt
+  });
+  return comm;
+}
+
+function resolveSignUpUser(db, { role, phone, password, name = '', referralCode = '', createDefaults }) {
   const failKey = `signup:${role}:${phone}`;
   if (checkPasswordLock(failKey)) {
     return { status: 429, error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' };
@@ -159,17 +222,25 @@ function resolveSignUpUser(db, { role, phone, password, name = '', createDefault
         error: 'यह पासवर्ड बहुत आसान है (जैसे 12345678, क्रमबद्ध अक्षर, आपका नाम या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं।'
       };
     }
+    const uid = `${role}-${crypto.randomBytes(4).toString('hex')}`;
     user = {
-      id: `${role}-${crypto.randomBytes(4).toString('hex')}`,
+      id: uid,
       role,
       passwordHash: hashPassword(password),
       verifiedByAdmin: false,
       verificationStatus: (role === 'vayapari' || role === 'delivery') ? 'PENDING_VERIFICATION' : 'ACTIVE',
       suspended: false,
+      referralCode: generateReferralCode(`${uid}:${phone}`),
+      referredUserPhones: [],
+      referralCount: 0,
+      referralRewardEarned: 0,
+      deliveredOrdersCount: 0,
+      deliveryCommissionEarned: 0,
       createdAt: new Date().toISOString(),
       ...(createDefaults || {})
     };
     db.users.push(user);
+    applyReferralAttribution(db, user, referralCode);
   }
   otpFailures.delete(failKey);
   return { ok: true, user };
@@ -223,10 +294,12 @@ module.exports = {
   normalizeStoreOrderItems,
   formatFarmerAddress,
   parseCropsBuying,
+  parseSellerType,
   buildTraderDirectoryItem,
   getRequestOrigin,
   checkPasswordLock,
   recordPasswordFailure,
+  applyOrderDeliveryCommission,
   resolveSignUpUser,
   readSignupCredentials,
   requireRole

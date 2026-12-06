@@ -1,6 +1,6 @@
-const { loadDb, saveDb } = require('../database/db');
+const { loadDb, saveDb, generateReferralCode, computeDeliveryCommission } = require('../database/db');
 const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../database/catalog');
-const { cleanText } = require('./security');
+const { cleanText, hasDisallowedChars } = require('./security');
 const INDIA_LOCATIONS = require('../database/india-locations');
 
 const STATIC_CATALOG = {
@@ -744,51 +744,212 @@ const agentGuardState = {
   lastCheckedAt: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true }),
   checkedMandiCount: 0,
   checkedProductCount: 0,
+  checkedListingsCount: 0,
+  checkedOrdersCount: 0,
+  checkedUsersCount: 0,
   anomaliesFixed: 0,
+  lastAutoHealSummary: 'वेबसाइट सुरक्षित और सामान्य स्थिति में है',
   alerts: [],
   status: 'सक्रिय (हर 1 सेकंड में जांच जारी)'
 };
 
-async function runOneSecondRateGuard() {
-  const db = await loadDb({ maxAgeMs: 5000 });
+function auditAndRepairWebsiteDb(db) {
   let dbDirty = false;
+  let fixedCount = 0;
   const alerts = [];
+  const fixes = [];
+  const nowStr = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+  const pushFix = (item, oldVal, newVal, reason) => {
+    fixedCount += 1;
+    dbDirty = true;
+    fixes.push(`${item}: ${reason}`);
+    if (!Array.isArray(db.agentAuditLog)) db.agentAuditLog = [];
+    db.agentAuditLog.unshift({
+      time: nowStr,
+      item,
+      oldRate: String(oldVal),
+      newRate: String(newVal),
+      source: '🤖 MeraKhet AI वेबसाइट सुरक्षा एजेंट (Auto-Heal)',
+      status: `🛠️ ${reason}`
+    });
+  };
 
-  for (const [crop, ov] of Object.entries(db.customPrices.mandi || {})) {
-    const min = Number(ov.min);
-    const max = Number(ov.max);
-    const modal = Number(ov.modal);
-    if (Number.isNaN(modal) || modal <= 0 || Number.isNaN(min) || Number.isNaN(max) || min > max) {
+  if (!db.customPrices || typeof db.customPrices !== 'object') {
+    db.customPrices = { mandi: {}, products: {} };
+    dbDirty = true;
+  }
+  if (!db.customPrices.mandi || typeof db.customPrices.mandi !== 'object') {
+    db.customPrices.mandi = {};
+    dbDirty = true;
+  }
+  if (!db.customPrices.products || typeof db.customPrices.products !== 'object') {
+    db.customPrices.products = {};
+    dbDirty = true;
+  }
+
+  for (const [crop, ov] of Object.entries(db.customPrices.mandi)) {
+    const min = Number(ov && ov.min);
+    const max = Number(ov && ov.max);
+    const modal = Number(ov && ov.modal);
+    const msp = VERIFIED_MSP_FLOOR[crop];
+    if (!ov || !Number.isFinite(modal) || modal <= 0 || !Number.isFinite(min) || !Number.isFinite(max) || min > max || modal < min || modal > max) {
       delete db.customPrices.mandi[crop];
-      agentGuardState.anomaliesFixed += 1;
-      dbDirty = true;
+      pushFix(crop, ov && ov.modal ? `₹${ov.modal}` : 'अमान्य', 'कैटलॉग सुरक्षित भाव', 'गलत/अमान्य मंडी भाव हटाया गया');
       alerts.push(`${crop}: गलत/अमान्य भाव हटाया गया (Auto-Fixed)`);
-    } else if (VERIFIED_MSP_FLOOR[crop] && modal < VERIFIED_MSP_FLOOR[crop]) {
-      alerts.push(`${crop}: आपका भाव ₹${modal} सरकारी MSP ₹${VERIFIED_MSP_FLOOR[crop]} से कम है`);
+    } else if (msp && modal < msp) {
+      db.customPrices.mandi[crop] = {
+        min: Math.max(min, msp),
+        max: Math.max(max, msp),
+        modal: msp
+      };
+      pushFix(crop, `₹${modal}`, `₹${msp}`, `सरकारी MSP (₹${msp}) से कम भाव सुधारा गया`);
+      alerts.push(`${crop}: भाव MSP ₹${msp} पर सुधारा गया`);
     }
   }
 
-  for (const [id, rawPrice] of Object.entries(db.customPrices.products || {})) {
+  for (const [id, rawPrice] of Object.entries(db.customPrices.products)) {
     const p = Number(rawPrice);
-    if (Number.isNaN(p) || p <= 0) {
+    const statCap = STATUTORY_FERTILIZER_MRP[id];
+    if (!Number.isFinite(p) || p <= 0) {
       delete db.customPrices.products[id];
-      agentGuardState.anomaliesFixed += 1;
-      dbDirty = true;
+      pushFix(`स्टोर उत्पाद ${id}`, String(rawPrice), 'कैटलॉग MRP', 'अमान्य स्टोर कीमत हटाई गई');
       alerts.push(`उत्पाद ${id}: अमान्य कीमत हटाई गई (Auto-Fixed)`);
-    } else if (STATUTORY_FERTILIZER_MRP[id] && p > STATUTORY_FERTILIZER_MRP[id].maxMrp) {
-      alerts.push(`${STATUTORY_FERTILIZER_MRP[id].name}: कीमत ₹${p} सरकारी MRP ₹${STATUTORY_FERTILIZER_MRP[id].maxMrp} से अधिक है`);
+    } else if (statCap && p > statCap.maxMrp) {
+      db.customPrices.products[id] = statCap.maxMrp;
+      pushFix(statCap.name, `₹${p}`, `₹${statCap.maxMrp}`, `सरकारी अधिकतम MRP ₹${statCap.maxMrp} से अधिक कीमत सुधारी गई`);
+      alerts.push(`${statCap.name}: कीमत सरकारी MRP ₹${statCap.maxMrp} पर लाई गई`);
     }
+  }
+
+  // Clean invalid/XSS cropListings & repair numbers
+  if (Array.isArray(db.cropListings)) {
+    const cleanedListings = [];
+    for (const l of db.cropListings) {
+      if (!l || typeof l !== 'object') { fixedCount += 1; dbDirty = true; continue; }
+      const cropClean = cleanText(l.crop || '', 60);
+      const qty = Number(l.quantityQuintal);
+      const price = Number(l.expectedPrice);
+      if (!cropClean || hasDisallowedChars(l.crop || '') || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
+        pushFix(cropClean || 'फसल लिस्टिंग', String(l.expectedPrice || '-'), 'हटाया गया', 'अमान्य/खराब फसल लिस्टिंग साफ की गई');
+        continue;
+      }
+      const nextFarmerName = cleanText(l.farmerName || 'किसान', 80);
+      if (nextFarmerName !== l.farmerName) { l.farmerName = nextFarmerName; dbDirty = true; }
+      cleanedListings.push(l);
+    }
+    if (cleanedListings.length !== db.cropListings.length) db.cropListings = cleanedListings;
+  }
+
+  // Repair Store Orders & auto-credit missing delivery commissions
+  if (Array.isArray(db.storeOrders)) {
+    const prodMap = new Map(WORLD_PRODUCTS.map(p => [p.id, p]));
+    for (const o of db.storeOrders) {
+      if (!o || typeof o !== 'object') continue;
+      if ((!Number.isFinite(Number(o.total)) || Number(o.total) <= 0) && Array.isArray(o.items) && o.items.length) {
+        const calc = o.items.reduce((sum, it) => {
+          const catP = prodMap.get(it && it.id);
+          const unit = catP ? Number(catP.price) : Number(it && it.price || 0);
+          const q = Math.max(1, Math.round(Number(it && it.qty || 1)));
+          return sum + (Number.isFinite(unit) && unit > 0 ? unit * q : 0);
+        }, 0);
+        if (calc > 0) {
+          pushFix(`ऑर्डर ${o.id || ''}`, String(o.total || 0), `₹${calc}`, 'अमान्य ऑर्डर कुल राशि सही की गई');
+          o.total = calc;
+        }
+      }
+      if (/डिलीवर\s*हो\s*गया|delivered/i.test(String(o.status || '')) && o.deliveredByUserId && !o.commissionCredited) {
+        const dp = (db.users || []).find(u => u && u.id === o.deliveredByUserId && u.role === 'delivery' && u.verifiedByAdmin === true && !u.suspended);
+        if (dp) {
+          const comm = computeDeliveryCommission(o.total);
+          o.deliveryCommissionAmount = comm;
+          o.commissionCredited = true;
+          dp.deliveredOrdersCount = Math.max(0, Number(dp.deliveredOrdersCount || 0)) + 1;
+          dp.deliveryCommissionEarned = Math.max(0, Number(dp.deliveryCommissionEarned || 0)) + comm;
+          if (!Array.isArray(db.commissionLedger)) db.commissionLedger = [];
+          db.commissionLedger.unshift({
+            id: `COM-${o.id}`,
+            type: 'delivery',
+            userId: dp.id,
+            userName: dp.name,
+            orderId: o.id,
+            amount: comm,
+            createdAt: o.deliveredAt || new Date().toISOString()
+          });
+          pushFix(`डिलीवरी कमीशन ${o.id}`, '₹0', `₹${comm}`, 'बकाया डिलीवरी कमीशन ऑटो-क्रेडिट किया गया');
+        }
+      }
+    }
+  }
+
+  // Ensure users have referral codes, valid counters & sync directory suspended users
+  const suspendedUserIds = new Set();
+  for (const u of (db.users || [])) {
+    if (!u || typeof u !== 'object') continue;
+    if (u.suspended) suspendedUserIds.add(u.id);
+    if (!u.referralCode) {
+      u.referralCode = generateReferralCode(u.id || u.phone || u.name);
+      dbDirty = true;
+    }
+    const expectedReward = Math.floor(Math.max(0, Number(u.referralCount || 0)) / 10) * 50;
+    if (u.referralRewardEarned !== expectedReward) {
+      u.referralRewardEarned = expectedReward;
+      dbDirty = true;
+    }
+    if ((u.role === 'vayapari' || u.role === 'delivery') && !u.verificationStatus) {
+      u.verificationStatus = u.verifiedByAdmin ? 'VERIFIED' : 'PENDING_VERIFICATION';
+      dbDirty = true;
+    }
+  }
+
+  if (Array.isArray(db.vayapariDirectory)) {
+    for (const v of db.vayapariDirectory) {
+      if (!v) continue;
+      if (suspendedUserIds.has(v.id) && v.isActive !== false) {
+        v.isActive = false;
+        pushFix(v.name || 'व्यापारी', 'सक्रिय', 'छुपाया गया', 'निलंबित खाते की डायरेक्टरी छुपाई गई');
+      }
+    }
+  }
+
+  if (Array.isArray(db.agentAuditLog) && db.agentAuditLog.length > 80) {
+    db.agentAuditLog = db.agentAuditLog.slice(0, 80);
+    dbDirty = true;
+  }
+  if (Array.isArray(db.commissionLedger) && db.commissionLedger.length > 500) {
+    db.commissionLedger = db.commissionLedger.slice(0, 500);
+    dbDirty = true;
+  }
+  if (Array.isArray(db.partnerMessages) && db.partnerMessages.length > 200) {
+    db.partnerMessages = db.partnerMessages.slice(0, 200);
+    dbDirty = true;
   }
 
   const mandiSnapshot = buildMandiCatalog('', '', '', marketState.tickId);
   agentGuardState.checksRun += 1;
-  agentGuardState.lastCheckedAt = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
+  agentGuardState.lastCheckedAt = nowStr;
   agentGuardState.checkedMandiCount = mandiSnapshot.items.length;
   agentGuardState.checkedProductCount = WORLD_PRODUCTS.length;
+  agentGuardState.checkedListingsCount = (db.cropListings || []).length;
+  agentGuardState.checkedOrdersCount = (db.storeOrders || []).length;
+  agentGuardState.checkedUsersCount = (db.users || []).length;
+  agentGuardState.anomaliesFixed += fixedCount;
   agentGuardState.alerts = alerts;
-  agentGuardState.status = alerts.length ? `⚠️ ${alerts.length} चेतावनी — एडमिन जांचें` : '✅ सभी भाव 100% सत्यापित';
+  agentGuardState.lastAutoHealSummary = fixes.length
+    ? `🛠️ AI एजेंट ने ${fixes.length} त्रुटियाँ खुद ठीक कीं`
+    : '✅ पूरी वेबसाइट (भाव, ऑर्डर, लिस्टिंग, खाते व सुरक्षा) 100% सही है';
+  agentGuardState.status = alerts.length
+    ? `🛠️ ${alerts.length} सुधार/चेतावनी — एजेंट सक्रिय`
+    : '✅ पूरी वेबसाइट 100% सत्यापित व सुरक्षित';
   marketState.lastUpdated = agentGuardState.lastCheckedAt;
-  if (dbDirty) await saveDb(db);
+
+  return { dbDirty, fixedCount, alerts, fixes };
+}
+
+async function runOneSecondRateGuard() {
+  const db = await loadDb({ maxAgeMs: 5000 });
+  const audit = auditAndRepairWebsiteDb(db);
+  if (audit.dbDirty) await saveDb(db);
+  return audit;
 }
 
 function startBackgroundWatchers() {
@@ -877,16 +1038,19 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
     );
   }
 
-  // 4. User Personal Account Activity (Orders, Subsidies, Requests)
-  if (/मेरा|ऑर्डर|आवेदन|खाता|order|status|application|मेरे/.test(q)) {
+  // 4. User Personal Account Activity (Orders, Referrals, Commissions, Requests)
+  if (/मेरा|ऑर्डर|आवेदन|खाता|कमीशन|रेफरल|order|status|referral|commission|मेरे/.test(q)) {
     const myOrders = (db.storeOrders || []).filter(o => o.phone === user.phone);
-    const mySubs = (db.subsidyApplications || []).filter(s => s.phone === user.phone);
     const myReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone || r.vayapariPhone === user.phone);
+    const refCount = Number(user.referralCount || 0);
+    const refEarned = Number(user.referralRewardEarned || 0);
+    const delEarned = Number(user.deliveryCommissionEarned || 0);
     return (
       `📋 **आपका लाइव खाता सारांश (${user.name}):**\n` +
       `🛒 **स्टोर ऑर्डर (${myOrders.length}):** ${myOrders.length ? myOrders.slice(0, 3).map(o => `${o.id} (₹${o.total} - ${o.status})`).join(', ') : 'अभी कोई ऑर्डर नहीं'}\n` +
-      `💰 **सब्सिडी आवेदन (${mySubs.length}):** ${mySubs.length ? mySubs.slice(0, 3).map(s => `${s.id} (${s.subsidyName} - ₹${s.subsidyAmount})`).join(', ') : 'अभी कोई आवेदन नहीं'}\n` +
-      `🤝 **व्यापारी अनुरोध (${myReqs.length}):** ${myReqs.length ? myReqs.slice(0, 2).map(r => `${r.crop} (${r.status})`).join(', ') : 'कोई लंबित अनुरोध नहीं'}`
+      `🤝 **व्यापारी अनुरोध (${myReqs.length}):** ${myReqs.length ? myReqs.slice(0, 2).map(r => `${r.crop} (${r.status})`).join(', ') : 'कोई लंबित अनुरोध नहीं'}\n` +
+      `🎁 **रेफरल (${refCount}/10 जुड़े):** कोड ${user.referralCode || '-'} • कमाई **₹${refEarned}** (10 यूजर जोड़ने पर ₹50)` +
+      (user.role === 'delivery' ? `\n🚚 **डिलीवरी कमीशन:** कुल कमाई **₹${delEarned}** (${user.deliveredOrdersCount || 0} डिलीवरी)` : '')
     );
   }
 
@@ -1061,6 +1225,7 @@ module.exports = {
   VERIFIED_MANDI_REF,
   VERIFIED_STORE_REF,
   verifyAgentRateStrictly,
+  auditAndRepairWebsiteDb,
   runOneSecondRateGuard,
   startBackgroundWatchers,
   buildChatbotReply

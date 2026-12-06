@@ -19,6 +19,7 @@ const {
 const {
   getClientIp,
   parseCropsBuying,
+  parseSellerType,
   buildTraderDirectoryItem,
   checkPasswordLock,
   recordPasswordFailure,
@@ -109,6 +110,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       phone,
       password,
       name,
+      referralCode: body.referralCode || '',
       createDefaults: { aiSubscribed: false }
     });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
@@ -180,21 +182,33 @@ async function handleAuthRoutes(req, res, { urlPath }) {
         (cropsBuying && hasDisallowedChars(Array.isArray(cropsBuying) ? cropsBuying.join(',') : cropsBuying))) {
       return sendJson(res, 400, { error: 'कृपया नाम, पता व मंडी विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
-    const resUser = resolveSignUpUser(db, { role: 'vayapari', phone, password, name });
+    const sellerType = parseSellerType(body.sellerType);
+    const resUser = resolveSignUpUser(db, {
+      role: 'vayapari',
+      phone,
+      password,
+      name,
+      referralCode: body.referralCode || ''
+    });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
     const user = resUser.user;
     user.name = sanitizeStrictName(name, 80);
     user.phone = phone;
+    user.sellerType = sellerType;
     user.village = sanitizeStrictName(village || 'मुख्य मंडी', 60) || 'मुख्य मंडी';
     if (district) user.district = sanitizeStrictName(district, 60);
     if (state) user.state = sanitizeStrictName(state, 60);
     user.address = cleanText(address, 200);
     const parsedCrops = parseCropsBuying(cropsBuying);
     if (parsedCrops.length) user.cropsBuying = parsedCrops;
-    else if (!Array.isArray(user.cropsBuying) || !user.cropsBuying.length) user.cropsBuying = ['गेहूँ', 'सोयाबीन', 'चना'];
+    else if (!Array.isArray(user.cropsBuying) || !user.cropsBuying.length) {
+      user.cropsBuying = sellerType === 'dawai_khad' ? ['यूरिया, DAP, NPK खाद', 'कीटनाशक व फफूंदनाशक दवाई', 'उन्नत बीज'] : ['गेहूँ', 'सोयाबीन', 'चना'];
+    }
     if (rateNote) user.rateNote = cleanText(rateNote, 140);
-    else if (!user.rateNote) user.rateNote = 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद';
+    else if (!user.rateNote) {
+      user.rateNote = sellerType === 'dawai_khad' ? 'दवाई व खाद विक्रेता - डिलीवरी पार्टनर संपर्क उपलब्ध' : 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद';
+    }
     if (timings) user.timings = cleanText(timings, 80);
     if (typeof user.isActive !== 'boolean') user.isActive = true;
     if (typeof user.verifiedByAdmin !== 'boolean') user.verifiedByAdmin = false;
@@ -224,7 +238,13 @@ async function handleAuthRoutes(req, res, { urlPath }) {
         hasDisallowedChars(vehicleType) || hasDisallowedChars(vehicleNumber)) {
       return sendJson(res, 400, { error: 'कृपया नाम, क्षेत्र व वाहन विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
-    const resUser = resolveSignUpUser(db, { role: 'delivery', phone, password, name });
+    const resUser = resolveSignUpUser(db, {
+      role: 'delivery',
+      phone,
+      password,
+      name,
+      referralCode: body.referralCode || ''
+    });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
     const user = resUser.user;
