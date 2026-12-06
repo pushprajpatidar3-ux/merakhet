@@ -380,9 +380,63 @@
   }
 
   const activeLocationRefreshers = [];
+  function attachSelectSearch(selectEl, placeholder) {
+    if (!selectEl) return () => {};
+    let searchEl = selectEl._searchInput;
+    if (!searchEl || !searchEl.isConnected) {
+      searchEl = document.createElement('input');
+      searchEl.type = 'search';
+      searchEl.className = 'select-search-box';
+      searchEl.placeholder = placeholder || '🔍 खोजें...';
+      searchEl.setAttribute('aria-label', placeholder || 'Search options');
+      selectEl.parentNode.insertBefore(searchEl, selectEl);
+      selectEl._searchInput = searchEl;
+    } else if (placeholder) {
+      searchEl.placeholder = placeholder;
+    }
+
+    const syncOptions = (clearQuery = false) => {
+      if (clearQuery) searchEl.value = '';
+      selectEl._allOptSpecs = [...selectEl.options].map(o => ({
+        value: o.value,
+        text: o.textContent,
+        en: (o.dataset && o.dataset.en) || ''
+      }));
+    };
+    selectEl._syncSearchOptions = syncOptions;
+
+    if (!searchEl._boundFilter) {
+      searchEl._boundFilter = true;
+      searchEl.addEventListener('input', () => {
+        const specs = selectEl._allOptSpecs || [];
+        const q = searchEl.value.trim().toLowerCase();
+        const prevVal = selectEl.value;
+        const filtered = !q
+          ? specs
+          : specs.filter(o => !o.value || o.value === '__custom__' || `${o.text} ${o.en}`.toLowerCase().includes(q));
+        selectEl.innerHTML = filtered.map(o =>
+          `<option value="${escapeHtml(o.value)}"${o.en ? ` data-en="${escapeHtml(o.en)}"` : ''}>${escapeHtml(o.text)}</option>`
+        ).join('');
+        const realMatches = filtered.filter(o => o.value && o.value !== '__custom__');
+        if (q && q.length >= 2 && realMatches.length === 1 && selectEl.value !== realMatches[0].value) {
+          selectEl.value = realMatches[0].value;
+          selectEl.dispatchEvent(new Event('change'));
+        } else if (filtered.some(o => o.value === prevVal)) {
+          selectEl.value = prevVal;
+        }
+      });
+    }
+
+    syncOptions(false);
+    return syncOptions;
+  }
+
   function setupLocationPicker({ stateSel, districtSel, villageSel, villageCustomInput, initialState, initialDistrict, initialVillage }) {
     const locData = window.MK_INDIA_LOCATIONS || { states: [], popularVillages: {}, parseDistrictEntry: x => ({ en: x, hi: x }) };
     let villageFetchSeq = 0;
+    const syncStateSearch = attachSelectSearch(stateSel, '🔍 राज्य खोजें (Search State)...');
+    const syncDistrictSearch = attachSelectSearch(districtSel, '🔍 जिला खोजें (Search District)...');
+    const syncVillageSearch = attachSelectSearch(villageSel, '🔍 गाँव खोजें (Search Village)...');
 
     const getLabel = (hi, en) => (state.lang === 'en' ? en : (hi === en ? hi : `${hi} (${en})`));
 
@@ -395,6 +449,7 @@
         const match = [...stateSel.options].find(o => o.value === prev || o.dataset.en === prev);
         if (match) stateSel.value = match.value;
       }
+      syncStateSearch(false);
     };
 
     const setCustomVillageVisible = show => {
@@ -444,6 +499,7 @@
         } else {
           setCustomVillageVisible(false);
         }
+        syncVillageSearch(false);
       };
 
       const wantVal = selectedVal !== undefined ? selectedVal : villageSel.value;
@@ -482,16 +538,19 @@
           districtSel.value = prevD;
         }
       }
+      syncDistrictSearch(false);
       populateVillages(preserveVillage);
     };
 
     stateSel.addEventListener('change', () => {
       if (villageCustomInput) villageCustomInput.value = '';
       populateDistricts('', '');
+      syncDistrictSearch(true);
     });
     districtSel.addEventListener('change', () => {
       if (villageCustomInput) villageCustomInput.value = '';
       populateVillages('');
+      syncVillageSearch(true);
     });
     villageSel.addEventListener('change', () => {
       const isCustom = villageSel.value === '__custom__';
@@ -587,6 +646,7 @@
 
     if ($('auth-mode-tabs')) $('auth-mode-tabs').classList.toggle('hidden', isAdmin);
     if ($('auth-role-tabs')) $('auth-role-tabs').classList.toggle('hidden', isAdmin);
+    if ($('admin-entry-wrap')) $('admin-entry-wrap').classList.toggle('hidden', isAdmin);
 
     if ($('mode-signup')) $('mode-signup').classList.toggle('active', authMode === 'signup');
     if ($('mode-signin')) $('mode-signin').classList.toggle('active', authMode === 'signin');
@@ -621,6 +681,12 @@
   $('tab-kissan').addEventListener('click', () => switchAuthTab('kissan'));
   $('tab-vayapari').addEventListener('click', () => switchAuthTab('vayapari'));
   if ($('tab-delivery')) $('tab-delivery').addEventListener('click', () => switchAuthTab('delivery'));
+  if ($('btn-open-admin-login')) {
+    $('btn-open-admin-login').addEventListener('click', () => {
+      window.location.hash = '#admin';
+      syncAdminRoute();
+    });
+  }
   if ($('btn-admin-back')) {
     $('btn-admin-back').addEventListener('click', () => {
       if (window.history && window.history.replaceState) {
@@ -1383,6 +1449,8 @@
     `;
     bindBack();
 
+    const syncWxState = attachSelectSearch($('wx-state'), '🔍 राज्य खोजें (Search State)...');
+    const syncWxDistrict = attachSelectSearch($('wx-district'), '🔍 जिला खोजें (Search District)...');
     const populateWxDistricts = (stateVal, preselectDist) => {
       const sObj = (locData.states || []).find(s => s.en === stateVal || s.hi === stateVal) || locData.states[0];
       const distSel = $('wx-district');
@@ -1391,10 +1459,15 @@
       distSel.innerHTML = list.map(d =>
         `<option value="${escapeHtml(d.en)}" ${d.en === preselectDist || d.hi === preselectDist ? 'selected' : ''}>${escapeHtml(d.hi)} (${escapeHtml(d.en)})</option>`
       ).join('');
+      syncWxDistrict(false);
     };
+    syncWxState(false);
     populateWxDistricts($('wx-state').value, u.district || '');
 
-    $('wx-state').addEventListener('change', () => populateWxDistricts($('wx-state').value, ''));
+    $('wx-state').addEventListener('change', () => {
+      populateWxDistricts($('wx-state').value, '');
+      syncWxDistrict(true);
+    });
     $('btn-wx-check').addEventListener('click', async () => {
       const btn = $('btn-wx-check');
       btn.disabled = true;
@@ -2534,6 +2607,7 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 प्राइस एजेंट (${pCount})</button>
+              <button type="button" id="adm-tab-control" class="btn ${activeTab === 'control' ? 'btn-primary' : 'btn-outline'} btn-sm">🎛️ रखें / हटाएं कंट्रोल</button>
               <button type="button" id="adm-tab-users" class="btn ${activeTab === 'users' ? 'btn-primary' : 'btn-outline'} btn-sm">👥 उपयोगकर्ता / सत्यापन${uCount ? ` (${uCount})` : ''}</button>
               <button type="button" id="adm-tab-payments" class="btn ${activeTab === 'payments' ? 'btn-primary' : 'btn-outline'} btn-sm">💳 पेमेंट गेटवे</button>
               <button type="button" id="adm-tab-ai" class="btn ${activeTab === 'ai' ? 'btn-primary' : 'btn-outline'} btn-sm">📸 AI विज़न</button>
@@ -2547,6 +2621,14 @@
       `;
 
       $('adm-tab-agent').addEventListener('click', () => { activeTab = 'agent'; draw(); });
+      $('adm-tab-control').addEventListener('click', async () => {
+        activeTab = 'control';
+        try {
+          const latest = await api('/api/admin/content-summary');
+          if (latest && latest.ok) state.overview.adminControl = latest;
+        } catch {}
+        draw();
+      });
       $('adm-tab-users').addEventListener('click', async () => {
         activeTab = 'users';
         try {
@@ -2799,6 +2881,110 @@
             }
           });
         });
+      } else if (activeTab === 'control') {
+        const ctrl = state.overview.adminControl || {
+          users: state.overview.adminUsers || [],
+          cropListings: state.overview.cropListings || [],
+          storeOrders: state.overview.storeOrders || [],
+          feedbacks: state.overview.feedbacks || [],
+          products: prods,
+          yojanas: state.overview.yojanas || [],
+          subsidies: state.overview.subsidies || []
+        };
+        const filterKinds = [
+          ['all', '🌐 सभी'],
+          ['user', `👥 उपयोगकर्ता (${(ctrl.users || []).length})`],
+          ['cropListing', `🌾 फसल लिस्टिंग (${(ctrl.cropListings || []).length})`],
+          ['product', `🛒 स्टोर सामान (${(ctrl.products || []).length})`],
+          ['storeOrder', `📦 ऑर्डर्स (${(ctrl.storeOrders || []).length})`],
+          ['feedback', `💬 फीडबैक (${(ctrl.feedbacks || []).length})`],
+          ['yojana', `🏛️ योजनाएं (${(ctrl.yojanas || []).length})`],
+          ['subsidy', `💰 सब्सिडी (${(ctrl.subsidies || []).length})`]
+        ];
+        if (!renderAdminPortal._ctrlKind) renderAdminPortal._ctrlKind = 'all';
+        body.innerHTML = `
+          <div class="card">
+            <h3 style="margin-bottom:6px;color:var(--forest);">🎛️ पूरा वेबसाइट कंट्रोल — किसको रखना है और किसको हटाना है</h3>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">यहाँ से आप किसी भी किसान/व्यापारी/डिलीवरी खाते, फसल लिस्टिंग, स्टोर उत्पाद, ऑर्डर, फीडबैक, सरकारी योजना या सब्सिडी को वेबसाइट पर रख (✅), छुपा (🚫) या स्थायी रूप से हटा (🗑️) सकते हैं।</p>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;" id="adm-ctrl-kinds">
+              ${filterKinds.map(([k, lbl]) => `<button type="button" class="btn ${renderAdminPortal._ctrlKind === k ? 'btn-primary' : 'btn-outline'} btn-sm adm-ctrl-kbtn" data-kind="${k}">${escapeHtml(lbl)}</button>`).join('')}
+            </div>
+            <input id="adm-ctrl-search" type="search" placeholder="🔍 नाम, फसल, उत्पाद, मोबाइल या योजना खोजें..." style="margin-bottom:14px;" />
+            <div id="adm-ctrl-list" class="cards-grid"></div>
+          </div>
+        `;
+        const renderCtrlCards = () => {
+          const kFilter = renderAdminPortal._ctrlKind || 'all';
+          const q = ($('adm-ctrl-search') ? $('adm-ctrl-search').value : '').trim().toLowerCase();
+          const allCards = [];
+          const pushItem = (kind, id, title, meta, isHidden, canDelete) => {
+            if (kFilter !== 'all' && kFilter !== kind) return;
+            if (q && !`${title} ${meta}`.toLowerCase().includes(q)) return;
+            allCards.push({ kind, id, title, meta, isHidden, canDelete });
+          };
+          for (const usr of (ctrl.users || [])) {
+            pushItem('user', usr.id, `${usr.name || 'उपयोगकर्ता'} (${usr.phone || '-'})`, `${usr.role} • ${usr.village || usr.serviceArea || ''}`, !!usr.suspended, true);
+          }
+          for (const l of (ctrl.cropListings || [])) {
+            pushItem('cropListing', l.id, `🌾 ${l.crop} — ${l.quantityQuintal} क्विं (₹${l.expectedPrice})`, `👨‍🌾 ${l.farmerName} • ${l.village || ''}`, !!l.hidden, true);
+          }
+          for (const p of (ctrl.products || [])) {
+            pushItem('product', p.id, `🛒 ${p.name} (₹${p.price})`, p.category || '', !!p.hidden, false);
+          }
+          for (const o of (ctrl.storeOrders || [])) {
+            pushItem('storeOrder', o.id, `📦 ऑर्डर ${o.id} — ₹${o.total}`, `${o.farmerName || ''} (${o.phone || ''}) • ${o.status || ''}`, !!o.hidden, true);
+          }
+          for (const f of (ctrl.feedbacks || [])) {
+            pushItem('feedback', f.id, `💬 ${f.userName || ''} (${f.rating || 5}⭐)`, f.message || '', !!f.hidden, true);
+          }
+          for (const y of (ctrl.yojanas || [])) {
+            pushItem('yojana', y.id, `🏛️ ${y.name}`, y.category || '', !!y.hidden, false);
+          }
+          for (const s of (ctrl.subsidies || [])) {
+            pushItem('subsidy', s.id, `💰 ${s.name}`, s.category || '', !!s.hidden, false);
+          }
+          $('adm-ctrl-list').innerHTML = allCards.map(c => `
+            <div class="item-card" style="border-color:${c.isHidden ? '#ef4444' : 'var(--leaf)'};">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span class="badge">${escapeHtml(c.kind)}</span>
+                <span class="badge">${c.isHidden ? '🚫 हटाया/छुपाया गया' : '✅ वेबसाइट पर चालू'}</span>
+              </div>
+              <strong>${escapeHtml(c.title)}</strong>
+              <div style="font-size:12px;color:var(--muted);">${escapeHtml(c.meta)}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                <button type="button" class="btn ${c.isHidden ? 'btn-primary' : 'btn-outline'} btn-sm adm-manage-btn" data-type="${escapeHtml(c.kind)}" data-id="${escapeHtml(c.id)}" data-act="${c.isHidden ? 'keep' : 'hide'}" style="flex:1;">
+                  ${c.isHidden ? '✅ वापस रखें' : '🚫 हटाएं / छुपाएं'}
+                </button>
+                ${c.canDelete ? `<button type="button" class="btn btn-danger btn-sm adm-manage-btn" data-type="${escapeHtml(c.kind)}" data-id="${escapeHtml(c.id)}" data-act="delete">🗑️ स्थायी मिटाएं</button>` : ''}
+              </div>
+            </div>
+          `).join('') || '<p style="color:var(--muted);">कोई आइटम नहीं मिला।</p>';
+
+          $('adm-ctrl-list').querySelectorAll('.adm-manage-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              try {
+                await api('/api/admin/manage-item', {
+                  method: 'POST',
+                  body: JSON.stringify({ type: btn.dataset.type, id: btn.dataset.id, action: btn.dataset.act })
+                });
+                const latest = await api('/api/admin/content-summary');
+                if (latest && latest.ok) {
+                  state.overview.adminControl = latest;
+                  state.overview.adminUsers = latest.users || state.overview.adminUsers;
+                }
+                showToast(btn.dataset.act === 'keep' ? '✅ आइटम वेबसाइट पर सक्रिय (Keep) कर दिया गया!' : '🗑️ आइटम हटा दिया गया!');
+                draw();
+              } catch (err) {
+                showToast('❌ ' + err.message);
+              }
+            });
+          });
+        };
+        body.querySelectorAll('.adm-ctrl-kbtn').forEach(b => {
+          b.addEventListener('click', () => { renderAdminPortal._ctrlKind = b.dataset.kind; draw(); });
+        });
+        $('adm-ctrl-search').addEventListener('input', renderCtrlCards);
+        renderCtrlCards();
       } else if (activeTab === 'users') {
         const usersList = state.overview.adminUsers || [];
         body.innerHTML = `
@@ -2824,15 +3010,28 @@
                         ${usr.verifiedByAdmin ? '❌ सत्यापन हटाएं' : '✅ सत्यापित करें'}
                       </button>
                     ` : ''}
-                    <button type="button" class="btn ${usr.suspended ? 'btn-gold' : 'btn-danger'} btn-sm adm-usr-suspend" data-id="${escapeHtml(usr.id)}" data-next="${usr.suspended ? '0' : '1'}" style="flex:1;">
+                    <button type="button" class="btn ${usr.suspended ? 'btn-gold' : 'btn-outline'} btn-sm adm-usr-suspend" data-id="${escapeHtml(usr.id)}" data-next="${usr.suspended ? '0' : '1'}" style="flex:1;">
                       ${usr.suspended ? '🔓 बहाल करें' : '⛔ ब्लॉक करें'}
                     </button>
+                    <button type="button" class="btn btn-danger btn-sm adm-usr-delete" data-id="${escapeHtml(usr.id)}">🗑️ हटाएं</button>
                   </div>
                 </div>
               `).join('') : '<p style="color:var(--muted);">अभी कोई पंजीकृत उपयोगकर्ता नहीं है।</p>'}
             </div>
           </div>
         `;
+        body.querySelectorAll('.adm-usr-delete').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            try {
+              await api('/api/admin/manage-item', { method: 'POST', body: JSON.stringify({ type: 'user', id: btn.dataset.id, action: 'delete' }) });
+              state.overview.adminUsers = (state.overview.adminUsers || []).filter(x => x.id !== btn.dataset.id);
+              showToast('🗑️ उपयोगकर्ता स्थायी रूप से हटा दिया गया!');
+              draw();
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            }
+          });
+        });
         body.querySelectorAll('.adm-usr-verify, .adm-usr-suspend').forEach(btn => {
           btn.addEventListener('click', async () => {
             const payload = { userId: btn.dataset.id };
@@ -3415,7 +3614,8 @@
           </div>
           <div>
             <label for="vp-district">जिला</label>
-            <input id="vp-district" type="text" maxlength="60" value="${escapeHtml(u.district || '')}" placeholder="जैसे: सीहोर / इंदौर" />
+            <input id="vp-district" list="vp-district-list" type="text" maxlength="60" value="${escapeHtml(u.district || '')}" placeholder="🔍 जिला खोजें या लिखें (जैसे: इंदौर)" />
+            <datalist id="vp-district-list"></datalist>
           </div>
           <div>
             <label for="vp-village">गाँव / मंडी का नाम</label>
@@ -3511,6 +3711,21 @@
         </div>
       </div>
     `;
+
+    const syncVpStateSearch = attachSelectSearch($('vp-state'), '🔍 राज्य खोजें (Search State)...');
+    const populateVpDistrictList = () => {
+      const sVal = $('vp-state') ? $('vp-state').value : '';
+      const sObj = (locData.states || []).find(s => s.hi === sVal || s.en === sVal);
+      const list = sObj ? (sObj.districts || []).map(locData.parseDistrictEntry) : [];
+      if ($('vp-district-list')) {
+        $('vp-district-list').innerHTML = list.map(d => `<option value="${escapeHtml(d.hi)}">${escapeHtml(d.hi)} (${escapeHtml(d.en)})</option>`).join('');
+      }
+    };
+    if ($('vp-state')) {
+      syncVpStateSearch(false);
+      populateVpDistrictList();
+      $('vp-state').addEventListener('change', populateVpDistrictList);
+    }
 
     $('vayapari-dashboard').querySelectorAll('.vap-msg-del-btn').forEach(btn => {
       btn.addEventListener('click', async () => {

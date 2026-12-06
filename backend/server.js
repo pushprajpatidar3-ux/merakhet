@@ -18,6 +18,7 @@ const { handlePublicRoutes } = require('./routes/public');
 const { handleAuthRoutes } = require('./routes/auth');
 const { handlePaymentRoutes } = require('./routes/payments');
 const { handleAdminRoutes } = require('./routes/admin');
+const { handleAdminControlRoutes } = require('./routes/admin-controls');
 const { handleFarmerRoutes } = require('./routes/farmer');
 const INDIA_LOCATIONS = require('../database/india-locations');
 
@@ -49,6 +50,7 @@ const ROUTE_HANDLERS = [
   handleAuthRoutes,
   handlePaymentRoutes,
   handleAdminRoutes,
+  handleAdminControlRoutes,
   handleFarmerRoutes
 ];
 

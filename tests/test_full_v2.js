@@ -119,6 +119,8 @@ async function runTests() {
     assert(!html.includes('hdr-account') && !html.includes('hdr-settings') && !html.includes('hdr-feedback'), 'Topbar must not duplicate drawer utility buttons');
     assert(html.includes('nav-account') && html.includes('nav-feedback') && html.includes('nav-settings') && html.includes('btn-logout'), 'Three-line drawer must contain Account, Feedback, Settings & Logout');
     assert(html.includes('chat-fab') && html.includes('chat-logo-fab'), 'Single right-side AI chatbot logo must exist');
+    assert(html.includes('btn-open-admin-login'), 'Visible Admin login trigger must exist');
+    assert(appJs.includes('attachSelectSearch') && appJs.includes('adm-tab-control'), 'State/district search and full Admin Keep/Remove control tab must exist');
 
     // Old n8n endpoints removed
     const n8nGone = await fetch(`${baseUrl}/api/n8n/config`);
@@ -296,6 +298,29 @@ async function runTests() {
     const healRes = await postJson('/api/admin/site-heal', {}, admToken);
     assert.strictEqual(healRes.status, 200);
     assert(healRes.data.siteAudit.fixedCount >= 1, 'Website AI Agent must auto-repair statutory MRP violation');
+
+    // Admin full Keep/Hide/Delete Content Control
+    const ctrlDenied = await fetch(`${baseUrl}/api/admin/content-summary`, { headers: { 'x-auth-token': kToken } });
+    assert.strictEqual(ctrlDenied.status, 403);
+    const ctrlRes = await (await fetch(`${baseUrl}/api/admin/content-summary`, { headers: { 'x-auth-token': admToken } })).json();
+    assert.strictEqual(ctrlRes.ok, true);
+    assert(ctrlRes.products.length > 0 && ctrlRes.yojanas.length > 0);
+
+    // Hide a product -> vanishes from overview; restore (keep) -> comes back
+    const hideProd = await postJson('/api/admin/manage-item', { type: 'product', id: 'f-3', action: 'hide' }, admToken);
+    assert.strictEqual(hideProd.status, 200);
+    const ovHidden = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': kToken } })).json();
+    assert(!ovHidden.products.some(p => p.id === 'f-3'), 'Hidden product must not appear in farmer overview');
+    const keepProd = await postJson('/api/admin/manage-item', { type: 'product', id: 'f-3', action: 'keep' }, admToken);
+    assert.strictEqual(keepProd.status, 200);
+    const ovKept = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': kToken } })).json();
+    assert(ovKept.products.some(p => p.id === 'f-3'), 'Restored product must appear again in farmer overview');
+
+    // Delete a non-admin user -> permanently removed
+    const delUser = await postJson('/api/admin/manage-item', { type: 'user', id: dkSignup.data.user.id, action: 'delete' }, admToken);
+    assert.strictEqual(delUser.status, 200);
+    const ctrlAfterDel = await (await fetch(`${baseUrl}/api/admin/content-summary`, { headers: { 'x-auth-token': admToken } })).json();
+    assert(!ctrlAfterDel.users.some(u => u.id === dkSignup.data.user.id), 'Deleted user must be removed permanently');
 
     console.log('FULL_V2_HTTP_TESTS_OK');
   } finally {

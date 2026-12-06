@@ -294,6 +294,15 @@ select {
   text-overflow: ellipsis;
 }
 
+.select-search-box {
+  min-height: 38px !important;
+  padding: 7px 12px !important;
+  font-size: 14px !important;
+  margin-bottom: 6px;
+  background: #f0fdf4 !important;
+  border-color: #86efac !important;
+}
+
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--leaf);

@@ -33,6 +33,9 @@ const DEFAULT_DB = {
   feedbacks: [],
   purgedFakeSeedV2: true,
   purgedDemoV3: true,
+  hiddenProductIds: [],
+  hiddenYojanaIds: [],
+  hiddenSubsidyIds: [],
   customPrices: {
     mandi: {},
     products: {}
@@ -163,6 +166,9 @@ function normalizeDbShape(parsed) {
 
   if (!Array.isArray(parsed.commissionLedger)) parsed.commissionLedger = [];
   if (!Array.isArray(parsed.partnerMessages)) parsed.partnerMessages = [];
+  if (!Array.isArray(parsed.hiddenProductIds)) parsed.hiddenProductIds = [];
+  if (!Array.isArray(parsed.hiddenYojanaIds)) parsed.hiddenYojanaIds = [];
+  if (!Array.isArray(parsed.hiddenSubsidyIds)) parsed.hiddenSubsidyIds = [];
   delete parsed.otps;
   delete parsed.smsConfig;
   delete parsed.n8nWebhookUrl;

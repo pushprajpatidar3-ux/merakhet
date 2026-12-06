@@ -59,11 +59,13 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
   if (urlPath === '/api/schemes/live' && req.method === 'GET') {
     const fullUrl = new URL(req.url, `http://localhost:${port}`);
     const force = fullUrl.searchParams.get('refresh') === '1';
-    const liveSchemes = await fetchLiveGovtSchemes(force);
+    const [liveSchemes, db] = await Promise.all([fetchLiveGovtSchemes(force), loadDb({ maxAgeMs: 5000 })]);
+    const hYoj = new Set(db.hiddenYojanaIds || []);
+    const hSub = new Set(db.hiddenSubsidyIds || []);
     return sendJson(res, 200, {
       ok: true,
-      yojanas: STATIC_CATALOG.yojanas,
-      subsidies: SUBSIDIES,
+      yojanas: STATIC_CATALOG.yojanas.filter(y => !hYoj.has(y.id)),
+      subsidies: SUBSIDIES.filter(s => !hSub.has(s.id)),
       schemeUpdates: liveSchemes.updates || [],
       lastSyncedAt: liveSchemes.lastSyncedAt || ''
     }), true;
@@ -104,9 +106,10 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
           })
       : [];
 
-    const visibleCropListings = canViewFarmerListings(user) ? (db.cropListings || []) : [];
+    const activeListings = (db.cropListings || []).filter(l => l && !l.hidden);
+    const visibleCropListings = canViewFarmerListings(user) ? activeListings : [];
 
-    const publicFeedbacks = (db.feedbacks || []).map(f => ({
+    const publicFeedbacks = (db.feedbacks || []).filter(f => f && !f.hidden).map(f => ({
       id: f.id,
       userName: f.userName,
       rating: f.rating,
@@ -149,24 +152,28 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
         scopedReqs = db.vayapariRequests || [];
         scopedOrders = db.storeOrders || [];
       } else if (user.role === 'vayapari') {
-        scopedReqs = (db.vayapariRequests || []).filter(r => r.vayapariId === user.id || r.vayapariPhone === user.phone);
+        scopedReqs = (db.vayapariRequests || []).filter(r => r && !r.hidden && (r.vayapariId === user.id || r.vayapariPhone === user.phone));
       } else if (user.role === 'delivery') {
-        scopedOrders = user.verifiedByAdmin === true ? (db.storeOrders || []) : [];
+        scopedOrders = user.verifiedByAdmin === true ? (db.storeOrders || []).filter(o => o && !o.hidden) : [];
       } else {
-        scopedReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone);
-        scopedOrders = (db.storeOrders || []).filter(o => o.phone === user.phone);
+        scopedReqs = (db.vayapariRequests || []).filter(r => r && !r.hidden && r.farmerPhone === user.phone);
+        scopedOrders = (db.storeOrders || []).filter(o => o && !o.hidden && o.phone === user.phone);
       }
     }
 
     const pendingPaymentOrder = user && user.role === 'kissan'
       ? (db.paymentOrders || []).find(o => o && o.userId === user.id && o.status === 'created') || null
       : null;
+    const hProd = new Set(db.hiddenProductIds || []);
+    const hYoj = new Set(db.hiddenYojanaIds || []);
+    const hSub = new Set(db.hiddenSubsidyIds || []);
 
     return sendJson(res, 200, {
       ...STATIC_CATALOG,
+      yojanas: STATIC_CATALOG.yojanas.filter(y => !hYoj.has(y.id)),
       weather: liveWeather,
-      products: applyCustomProductPrices(WORLD_PRODUCTS, db),
-      subsidies: SUBSIDIES,
+      products: applyCustomProductPrices(WORLD_PRODUCTS, db).filter(p => !hProd.has(p.id)),
+      subsidies: SUBSIDIES.filter(s => !hSub.has(s.id)),
       schemeUpdates: liveSchemes.updates || [],
       schemeSyncedAt: liveSchemes.lastSyncedAt || '',
       mandiBhav: applyCustomMandiPrices(mandiData.items, db),
