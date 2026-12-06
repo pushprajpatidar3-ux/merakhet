@@ -2,6 +2,10 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-06] Gemini Vision Model Upgrade (`gemini-3.5-flash-lite`)
+- **Action:** Upgraded default Gemini Vision model from deprecated `gemini-2.5-flash` to active `gemini-3.5-flash-lite` across [`backend/ai-vision.js`](../backend/ai-vision.js), [`database/db.js`](../database/db.js), [`frontend/app.js`](../frontend/app.js), [`.env.example`](../.env.example), and [`wiki/modules/ai-vision.md`](modules/ai-vision.md) after live key verification returned `400/502` on `gemini-2.5-flash` and `200 OK` on `gemini-3.5-flash-lite`.
+- **Verified By:** Live `testAiVisionConnection` & real `analyzeCropPhotoWithAi` test on `gemini-3.5-flash-lite` + `npm run harness`.
+
 ## [2026-12-06] Full Admin Keep/Hide/Remove Center (`admin-controls.js`) & State/District Live Search
 - **Action:** Added modular route [`backend/routes/admin-controls.js`](../backend/routes/admin-controls.js) (`GET /api/admin/content-summary`, `POST /api/admin/manage-item`), registered in [`backend/server.js`](../backend/server.js), and added `hiddenProductIds` / `hiddenYojanaIds` / `hiddenSubsidyIds` in [`database/db.js`](../database/db.js) + public visibility filters in [`backend/routes/public.js`](../backend/routes/public.js) so Admin can keep, hide, or permanently remove users, crop listings, orders, feedbacks, products, schemes, and subsidies.
 - **Action:** Added direct `#btn-open-admin-login` button on the auth screen, the `#adm-tab-control` Keep/Remove center + `#adm-tab-users` delete control, and universal `attachSelectSearch(...)` State/District/Village live search inputs across Sign-Up, Account, Weather, and Vayapari views in [`frontend/index.html`](../frontend/index.html), [`frontend/styles.css`](../frontend/styles.css), and [`frontend/app.js`](../frontend/app.js); updated [`wiki/modules/server.md`](modules/server.md) and [`tests/test_full_v2.js`](../tests/test_full_v2.js).

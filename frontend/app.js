@@ -3322,7 +3322,7 @@
                   </div>
                   <div>
                     <label for="adm-ai-gemini-model">Gemini Model</label>
-                    <input id="adm-ai-gemini-model" type="text" value="${escapeHtml(ai.geminiModel || 'gemini-2.5-flash')}" />
+                    <input id="adm-ai-gemini-model" type="text" value="${escapeHtml(ai.geminiModel || 'gemini-3.5-flash-lite')}" />
                   </div>
                 </div>
               </div>

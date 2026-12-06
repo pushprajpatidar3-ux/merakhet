@@ -14,11 +14,11 @@ Replaces all synthetic/pixel-heuristic crop diagnosis with **real multimodal AI 
 ## 3. Strict Crop-Only Gate & Diagnosis (`analyzeCropPhotoWithAi`)
 - When AI config is missing (`provider === 'none'` or no key), rejects with `HTTP 503` (`code: 'AI_VISION_NOT_CONFIGURED'`) — **never returns fake diagnoses**.
 - Sends inline base64 image + strict JSON schema prompt (`temperature: 0.2`) to:
-  - **Gemini:** `POST https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent` (`x-goog-api-key` header, `responseMimeType: 'application/json'`). Default model: `gemini-2.5-flash`.
+  - **Gemini:** `POST https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent` (`x-goog-api-key` header, `responseMimeType: 'application/json'`). Default model: `gemini-3.5-flash-lite`.
   - **OpenAI:** `POST https://api.openai.com/v1/chat/completions` (`Authorization: Bearer`, `response_format: { type: 'json_object' }`). Default model: `gpt-4o-mini`.
-- Enforces `parsed.isCropPhoto === true`:
-  - **Non-crop images rejected (`HTTP 422`, `notCropPhoto: true`):** Human faces/selfies, vehicles, walls/rooms, screenshots, documents/ID cards, animals alone, blank frames, or green non-plant objects return `detectedSubject` + Hindi error and zero treatment steps.
-  - **Valid crop images (`HTTP 200`):** Returns visually assessed `cropDetected`, `healthyPct` (`0..100`), `damagedPct` (`100 - healthyPct`), `severity`, `visualEvidence` (spots/rust/blight visible in the uploaded photo), `issue`, and `steps[]` (exact medicine names, doses per litre/acre, organic options, prevention).
+- Enforces crop OR farm soil only (`photoType: 'crop' | 'soil'`, keeping `isCropPhoto: true` for valid crop/soil):
+  - **Non-crop/non-soil images rejected (`HTTP 422`, `notCropPhoto: true`):** Human faces/selfies, vehicles, walls/rooms, screenshots, documents/ID cards, animals alone, blank frames, or green non-plant objects return `detectedSubject` + Hindi error and zero treatment steps.
+  - **Valid crop or soil images (`HTTP 200`):** Auto-identifies crop/soil without manual crop hint and returns `photoType`, `cropDetected`, `healthyPct` (`0..100`), `damagedPct` (`100 - healthyPct`), `severity`, `visualEvidence`, `issue`, and `steps[]` (exact medicine/fungicide OR soil amendment dosages in Hindi).
 
 ## 4. Grounded Live Chat & Connection Testing
 - `answerFarmerChatWithAi` injects live weather, mandi rates, real active traders, 14 schemes, live scheme news, and the farmer's own record counts into the prompt when an AI key is active (falling back to `buildChatbotReply` in `[[services]]` if AI is unconfigured or errors).

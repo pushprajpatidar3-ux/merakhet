@@ -64,7 +64,7 @@ const DEFAULT_DB = {
   aiConfig: {
     provider: 'none',
     geminiApiKey: '',
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: 'gemini-3.5-flash-lite',
     openaiApiKey: '',
     openaiModel: 'gpt-4o-mini'
   }
@@ -299,7 +299,8 @@ function getPublicPaymentStatus(db) {
 function getEffectiveAiConfig(db) {
   const saved = (db && db.aiConfig) || {};
   const geminiApiKey = String(process.env.GEMINI_API_KEY || saved.geminiApiKey || '').trim();
-  const geminiModel = String(process.env.GEMINI_MODEL || saved.geminiModel || 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
+  const rawGeminiModel = String(process.env.GEMINI_MODEL || saved.geminiModel || 'gemini-3.5-flash-lite').trim();
+  const geminiModel = (!rawGeminiModel || rawGeminiModel === 'gemini-2.5-flash') ? 'gemini-3.5-flash-lite' : rawGeminiModel;
   const openaiApiKey = String(process.env.OPENAI_API_KEY || saved.openaiApiKey || '').trim();
   const openaiModel = String(process.env.OPENAI_MODEL || saved.openaiModel || 'gpt-4o-mini').trim() || 'gpt-4o-mini';
 

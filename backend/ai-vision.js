@@ -82,7 +82,7 @@ async function callVisionProvider({ cfg, systemText, userText, image, jsonMode =
     if (!cfg.geminiApiKey) {
       return { ok: false, status: 503, code: 'AI_VISION_NOT_CONFIGURED', error: '⚠️ Gemini API Key कॉन्फ़िगर नहीं है।' };
     }
-    const model = cfg.geminiModel || 'gemini-2.5-flash';
+    const model = cfg.geminiModel || 'gemini-3.5-flash-lite';
     const parts = [];
     if (image) {
       parts.push({ inlineData: { mimeType: image.mimeType, data: image.base64Data } });
