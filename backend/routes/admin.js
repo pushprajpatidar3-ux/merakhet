@@ -9,19 +9,10 @@ const {
 } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
 const { sanitizeUser, isWeakAdminPin, hashPassword, sendJson, readBody, cleanText } = require('../security');
-const {
-  fetchLiveGoogleMandiNews,
-  marketState,
-  VERIFIED_MSP_FLOOR,
-  STATUTORY_FERTILIZER_MRP,
-  VERIFIED_MANDI_REF,
-  VERIFIED_STORE_REF,
-  buildAndApplyAiVerifiedPrices,
-  auditAndRepairWebsiteDb,
-  agentGuardState
-} = require('../services');
+const { marketState, auditAndRepairWebsiteDb, agentGuardState } = require('../services');
+const { syncAiPricesIfNeeded } = require('../price-agent');
 const { testPaymentGatewayConnection } = require('../payments');
-const { refineAgentPricesWithAi, testAiVisionConnection } = require('../ai-vision');
+const { testAiVisionConnection } = require('../ai-vision');
 const { applyConfigFields, buildTraderDirectoryItem, validateMandiPriceInput, validateProductPriceInput, requireRole } = require('./helpers');
 
 async function handleAdminRoutes(req, res, { urlPath }) {
@@ -95,42 +86,7 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक (Admin) ही प्राइस एजेंट चला सकते हैं।');
     if (!auth) return true;
     const { db } = auth;
-    const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
-    const curMandi = applyCustomMandiPrices(mandiData.items, db);
-    const curProds = applyCustomProductPrices(WORLD_PRODUCTS, db);
-
-    const liveGoogle = await fetchLiveGoogleMandiNews();
-    const mandiCandidates = curMandi.filter(m => VERIFIED_MANDI_REF[m.crop]).map(m => ({
-      crop: m.crop,
-      mandi: m.mandi,
-      suggestedMin: VERIFIED_MANDI_REF[m.crop].min,
-      suggestedMax: VERIFIED_MANDI_REF[m.crop].max,
-      suggestedModal: VERIFIED_MANDI_REF[m.crop].modal,
-      source: VERIFIED_MANDI_REF[m.crop].source
-    }));
-    const productCandidates = curProds.filter(p => VERIFIED_STORE_REF[p.id]).map(p => ({
-      id: p.id,
-      name: p.name,
-      suggestedPrice: VERIFIED_STORE_REF[p.id].price,
-      source: VERIFIED_STORE_REF[p.id].source
-    }));
-
-    const aiRefined = await refineAgentPricesWithAi({
-      cfg: getEffectiveAiConfig(db),
-      mandiCandidates,
-      productCandidates,
-      liveHeadlines: liveGoogle.headlines || [],
-      mspFloor: VERIFIED_MSP_FLOOR,
-      mrpCaps: STATUTORY_FERTILIZER_MRP
-    });
-
-    const { autoAppliedCount, siteAudit } = buildAndApplyAiVerifiedPrices({
-      db,
-      curMandi,
-      curProds,
-      liveGoogle,
-      aiRefined
-    });
+    const { autoAppliedCount, siteAudit } = await syncAiPricesIfNeeded(db, { force: true });
     await saveDb(db);
     const updatedCatalog = buildMandiCatalog('', '', '', marketState.tickId, {
       customMandiPrices: db.customPrices && db.customPrices.mandi,

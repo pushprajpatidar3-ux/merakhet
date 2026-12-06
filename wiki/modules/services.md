@@ -1,6 +1,6 @@
 # Domain Services, Weather, RSS & Watchdogs (`backend/services.js`)
 
-> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Source: [`backend/services.js`](../../backend/services.js) • Related: `[[system-overview]]` • `[[database]]` • `[[ai-vision]]`
+> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Sources: [`backend/services.js`](../../backend/services.js), [`backend/price-agent.js`](../../backend/price-agent.js) • Related: `[[system-overview]]` • `[[database]]` • `[[ai-vision]]`
 
 ## 1. Static Curated Knowledge (`STATIC_CATALOG`)
 - `helpline`: `'1800-180-1551'`
@@ -17,6 +17,6 @@
 - `fetchLiveGoogleMandiNews()` parses Hindi Google News RSS headlines & extracts numeric crop prices within verified bounds.
 - `fetchLiveGovtSchemes(force)` caches up to 8 live Hindi govt scheme news updates for 30 minutes (`TTL_MS = 30 * 60 * 1000`).
 - `fetchDistrictVillages(state, district, db)` merges curated `popularVillages`, real DB villages, and live `api.postalpincode.in/postoffice/{district}` entries (6-hour cache).
-- `verifyAgentRateStrictly()` & `buildAndApplyAiVerifiedPrices()` enforce strict Govt `VERIFIED_MSP_FLOOR` and `STATUTORY_FERTILIZER_MRP` bounds and apply 100% AI-verified mandi & fertilizer rates directly into `db.customPrices` with zero manual review holding queues.
+- `verifyAgentRateStrictly()`, `buildAndApplyAiVerifiedPrices()`, & `syncAiPricesIfNeeded()` ([`backend/price-agent.js`](../../backend/price-agent.js)) automatically run every 30 minutes & on fresh overview/refresh loads (without any Admin button clicks) to cross-check live Google RSS + Gemini/OpenAI + Govt `VERIFIED_MSP_FLOOR` & `STATUTORY_FERTILIZER_MRP` bounds and apply verified rates directly to `db.customPrices`.
 - `runOneSecondRateGuard()` checks custom Admin mandi/store rates against `VERIFIED_MSP_FLOOR` & `STATUTORY_FERTILIZER_MRP` and cleans invalid custom entries automatically (`startBackgroundWatchers()` skips timers on serverless Vercel).
 - `buildChatbotReply(rawQuestion, user, ctx)` provides deterministic structured Hindi answers directly from live DB, weather, mandi, traders, schemes, and personal user records when Gemini/OpenAI chat keys are not configured.

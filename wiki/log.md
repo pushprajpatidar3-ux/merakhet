@@ -2,6 +2,10 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-07] Zero-Click Automatic AI Price Verification (`backend/price-agent.js`)
+- **Action:** Created [`backend/price-agent.js`](../backend/price-agent.js) (`syncAiPricesIfNeeded`, 30-minute cooldown + in-flight mutex) wired into `GET /api/data/overview` & `POST /api/market/refresh` ([`backend/routes/public.js`](../backend/routes/public.js)) and `POST /api/admin/agent-suggest` ([`backend/routes/admin.js`](../backend/routes/admin.js)) so AI automatically fetches live headlines, checks Govt 2026–27 MSP & statutory fertilizer MRP bounds, and applies verified prices with zero Admin clicks required; updated Admin UI status banner in [`frontend/app.js`](../frontend/app.js) and bumped `?v=20261207e` in [`frontend/index.html`](../frontend/index.html).
+- **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
+
 ## [2026-12-07] All-India Big & Small Mandis Directory (All States, Districts & Block Sub-Mandis + Crops Bought & Prices)
 - **Action:** Added [`database/india-mandis.js`](../database/india-mandis.js) covering all 36 Indian States/UTs and 740+ Districts with 900+ principal district APMCs & block/town sub-mandis, mapped each mandi to its regional `cropsBought` (`STATE_CROP_PROFILES` + `CURATED_MANDIS`) and verified APMC/MSP/AI prices (`buildMandiCatalog` in [`database/catalog.js`](../database/catalog.js)), added optional `DATA_GOV_API_KEY` Agmarknet sync (`fetchLiveAgmarknetRecords` in [`backend/services.js`](../backend/services.js)), updated `/api/mandi/search` + `/api/data/overview` in [`backend/routes/public.js`](../backend/routes/public.js), and upgraded `renderMandiView` in [`frontend/app.js`](../frontend/app.js) + [`frontend/styles.css`](../frontend/styles.css) with State/District/Mandi-size filters, clickable bought-crop pills, and crop-rate tables.
 - **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).

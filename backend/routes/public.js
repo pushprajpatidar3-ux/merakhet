@@ -21,6 +21,7 @@ const {
   auditAndRepairWebsiteDb,
   runOneSecondRateGuard
 } = require('../services');
+const { syncAiPricesIfNeeded } = require('../price-agent');
 const { canViewFarmerListings, filterActiveTraders } = require('./helpers');
 
 let lastManualMarketRefreshMs = 0;
@@ -85,16 +86,17 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
   if (urlPath === '/api/data/overview' && req.method === 'GET') {
     const db = await loadDb();
     const siteAudit = auditAndRepairWebsiteDb(db);
-    if (siteAudit.dbDirty) await saveDb(db);
     const user = getSessionUser(req, db);
+    const [aiSync, liveWeather, liveSchemes] = await Promise.all([
+      syncAiPricesIfNeeded(db),
+      fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
+      fetchLiveGovtSchemes(false)
+    ]);
+    if (siteAudit.dbDirty || aiSync.dirty) await saveDb(db);
     const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {
       customMandiPrices: db.customPrices && db.customPrices.mandi,
       limit: 24
     });
-    const [liveWeather, liveSchemes] = await Promise.all([
-      fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
-      fetchLiveGovtSchemes(false)
-    ]);
 
     const realBuyers = user
       ? filterActiveTraders(db)
@@ -256,6 +258,8 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     if (now - lastManualMarketRefreshMs >= 10000) {
       lastManualMarketRefreshMs = now;
       marketState.tickId += 1;
+      const aiSync = await syncAiPricesIfNeeded(db, { force: true });
+      if (aiSync.dirty) await saveDb(db);
       await runOneSecondRateGuard();
     }
     const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {

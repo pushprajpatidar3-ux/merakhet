@@ -2933,22 +2933,22 @@
             </div>
             <div class="card" style="background:var(--cream);margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
               <div>
-                <strong>🤖 100% स्वायत्त AI प्राइस एजेंट सक्रिय (बिना रिव्यू)</strong>
-                <div style="font-size:12px;color:var(--muted);">AI खुद लाइव Google मंडी खबरों, सरकारी 2026–27 MSP और खाद के वैधानिक MRP की जांच करके 100% सही भाव सीधे वेबसाइट पर डालता है — रिव्यू करने की ज़रूरत नहीं।</div>
+                <strong>🤖 100% स्वचालित (Zero-Click) AI प्राइस एजेंट सक्रिय — क्लिक करने की ज़रूरत नहीं</strong>
+                <div style="font-size:12px;color:var(--muted);">वेबसाइट खुलते ही और हर 30 मिनट में AI अपने-आप लाइव Google मंडी खबरें, सरकारी 2026–27 MSP और खाद MRP की जांच करके 100% सही भाव वेबसाइट पर लागू कर देता है।</div>
               </div>
-              <span class="badge" style="background:#dcfce7;color:#14532d;font-weight:800;">✅ AI ऑटो-मोड हमेशा चालू</span>
+              <span class="badge" style="background:#dcfce7;color:#14532d;font-weight:800;">✅ स्वतः सत्यापन हमेशा चालू</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
               <div>
-                <h3 style="color:var(--forest);">🤖 AI प्राइस एजेंट</h3>
-                <p style="font-size:13px;color:var(--muted);">एक क्लिक में AI सभी मंडी फसलों और खाद-बीज के 100% सटीक व सत्यापित भाव अपडेट कर देगा।</p>
+                <h3 style="color:var(--forest);">🤖 AI प्राइस एजेंट (स्वतः संचालित)</h3>
+                <p style="font-size:13px;color:var(--muted);">नीचे लाइव ऑडिट लॉग में देखें कि AI ने बिना किसी क्लिक के कौन-कौन से भाव अभी सत्यापित व अपडेट किए हैं।</p>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" id="btn-run-agent-auto" class="btn btn-gold btn-sm">🤖 AI से 100% सही भाव डालें</button>
+                <button type="button" id="btn-run-agent-auto" class="btn btn-outline btn-sm">🔄 अभी ताज़ा AI जांच करें (वैकल्पिक)</button>
                 <button type="button" id="btn-run-site-heal" class="btn btn-primary btn-sm">🛡️ पूरी वेबसाइट AI जांच & सुधार</button>
               </div>
             </div>
-            ${pending.generatedAt ? `<div class="notice-badge" style="margin-bottom:14px;">🕒 अंतिम AI अपडेट: ${escapeHtml(pending.generatedAt)}${pending.lastAutoAppliedCount ? ` • ✅ लागू भाव: ${escapeHtml(pending.lastAutoAppliedCount)}` : ''}${pending.aiModelUsed ? ` • मॉडल: ${escapeHtml(pending.aiModelUsed)}` : ''}</div>` : ''}
+            ${pending.generatedAt ? `<div class="notice-badge" style="margin-bottom:14px;">🕒 स्वतः सत्यापित: ${escapeHtml(pending.generatedAt)}${pending.lastAutoAppliedCount ? ` • ✅ लागू भाव: ${escapeHtml(pending.lastAutoAppliedCount)}` : ''}${pending.aiModelUsed ? ` • मॉडल: ${escapeHtml(pending.aiModelUsed)}` : ''}</div>` : ''}
 
             ${(pending.liveHeadlines && pending.liveHeadlines.length) ? `
               <div class="card" style="background:#f8fafc;margin-bottom:14px;">

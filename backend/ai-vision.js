@@ -68,7 +68,7 @@ function extractJsonObject(text) {
   }
 }
 
-async function callVisionProvider({ cfg, systemText, userText, image, jsonMode = true, maxTokens = 900, fetchFn = fetch }) {
+async function callVisionProvider({ cfg, systemText, userText, image, jsonMode = true, maxTokens = 900, timeoutMs = 20000, fetchFn = fetch }) {
   if (!cfg || cfg.provider === 'none') {
     return {
       ok: false,
@@ -110,7 +110,7 @@ async function callVisionProvider({ cfg, systemText, userText, image, jsonMode =
           'x-goog-api-key': cfg.geminiApiKey
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(20000)
+        signal: AbortSignal.timeout(timeoutMs)
       }
     );
     const data = await res.json().catch(() => ({}));
@@ -157,7 +157,7 @@ async function callVisionProvider({ cfg, systemText, userText, image, jsonMode =
         Authorization: `Bearer ${cfg.openaiApiKey}`
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20000)
+      signal: AbortSignal.timeout(timeoutMs)
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -325,7 +325,7 @@ async function testAiVisionConnection({ cfg, fetchFn = fetch }) {
  * Uses the configured Gemini/OpenAI provider to cross-check and refine mandi & fertilizer
  * prices against live Google News headlines and statutory MSP/MRP bounds.
  */
-async function refineAgentPricesWithAi({ cfg, mandiCandidates, productCandidates, liveHeadlines, mspFloor = {}, mrpCaps = {}, fetchFn = fetch }) {
+async function refineAgentPricesWithAi({ cfg, mandiCandidates, productCandidates, liveHeadlines, mspFloor = {}, mrpCaps = {}, timeoutMs = 8000, fetchFn = fetch }) {
   if (!cfg || cfg.provider === 'none') {
     return { ok: false, mandiMap: {}, productMap: {}, modelUsed: '' };
   }
@@ -351,6 +351,7 @@ async function refineAgentPricesWithAi({ cfg, mandiCandidates, productCandidates
       image: null,
       jsonMode: true,
       maxTokens: 1200,
+      timeoutMs,
       fetchFn
     });
     if (!res.ok) return { ok: false, mandiMap: {}, productMap: {}, modelUsed: '' };

@@ -133,7 +133,7 @@ async function runTests() {
     assert(html.includes('btn-open-admin-login'), 'Visible Admin login trigger must exist');
     assert(appJs.includes('attachSelectSearch') && appJs.includes('adm-tab-control'), 'State/district search and full Admin Keep/Remove control tab must exist');
     assert(!appJs.includes('btn-run-price-agent') && !appJs.includes('chk-agent-auto') && !appJs.includes('रिव्यू मोड'), 'Admin Price Agent must not contain review mode UI');
-    assert(appJs.includes('btn-run-agent-auto') && appJs.includes('AI प्राइस एजेंट'), 'Autonomous AI Price Agent controls must exist');
+    assert(appJs.includes('btn-run-agent-auto') && appJs.includes('AI प्राइस एजेंट') && appJs.includes('क्लिक करने की ज़रूरत नहीं'), 'Zero-click Autonomous AI Price Agent UI must exist');
     assert(appJs.includes('mandi-district') && appJs.includes('mandi-tier') && appJs.includes('mandi-rate-table'), 'Mandi UI must expose State/District/Mandi-size filters and crop rate table');
     assert(appJs.includes('mountAllIndiaMandiExplorer') && appJs.includes('adm-mandi-explorer'), 'Admin Mandi tab must also expose shared All-India Mandi Explorer');
     assert(!appJs.includes('तहसील'), 'Frontend must adhere to non-tehsil naming policy');
@@ -266,6 +266,11 @@ async function runTests() {
     const admRes = await postJson('/api/auth/admin-login', { name: 'Owner', pin: '2026', ...ch });
     assert.strictEqual(admRes.status, 200);
     const admToken = admRes.data.token;
+
+    // Zero-click AI Price Verification must ALREADY be populated automatically without manual button press
+    const admAutoOv = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': admToken } })).json();
+    assert(admAutoOv.pendingAgentPrices && admAutoOv.pendingAgentPrices.generatedAt && admAutoOv.pendingAgentPrices.autoVerifiedMode === true, 'AI must automatically verify prices on overview without any Admin click');
+    assert(Array.isArray(admAutoOv.agentAuditLog) && admAutoOv.agentAuditLog.length >= 16, 'Zero-click AI price audit log must be populated automatically');
 
     await postJson('/api/admin/users/moderate', { userId: dSignup.data.user.id, verifiedByAdmin: true }, admToken);
     await postJson('/api/admin/users/moderate', { userId: dkSignup.data.user.id, verifiedByAdmin: true }, admToken);
