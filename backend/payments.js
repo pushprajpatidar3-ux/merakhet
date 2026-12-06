@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const SUBSCRIPTION_AMOUNT_INR = 1;
+const SUBSCRIPTION_AMOUNT_INR = 100;
 const SUBSCRIPTION_AMOUNT_PAISE = SUBSCRIPTION_AMOUNT_INR * 100;
 const CASHFREE_API_VERSION = '2025-01-01';
 
@@ -127,7 +127,7 @@ async function createGatewaySubscriptionOrder({ cfg, user, origin, fetchFn = fet
         order_meta: {
           return_url: returnUrl
         },
-        order_note: 'MeraKhet AI Crop Doctor Subscription (Rs 1)'
+        order_note: 'MeraKhet AI Crop Doctor Subscription (Rs 100)'
       }),
       signal: AbortSignal.timeout(10000)
     });
@@ -203,7 +203,7 @@ async function verifyRazorpayPaymentWithServer({ cfg, orderId, paymentId, signat
     return { ok: false, status: 400, error: 'भुगतान इस ऑर्डर से मेल नहीं खाता।' };
   }
   if (Number(payment.amount) < SUBSCRIPTION_AMOUNT_PAISE || String(payment.currency).toUpperCase() !== 'INR') {
-    return { ok: false, status: 400, error: 'भुगतान राशि ₹1 INR से कम या अमान्य है।' };
+    return { ok: false, status: 400, error: 'भुगतान राशि ₹100 INR से कम या अमान्य है।' };
   }
 
   if (payment.status === 'authorized') {
@@ -269,7 +269,7 @@ async function syncRazorpayOrderFromServer({ cfg, orderId, fetchFn = fetch }) {
     }
   }
   if (!paid) {
-    return { ok: false, status: 402, error: 'इस ऑर्डर पर अभी ₹1 का सफल भुगतान प्राप्त नहीं हुआ है।' };
+    return { ok: false, status: 402, error: 'इस ऑर्डर पर अभी ₹100 का सफल भुगतान प्राप्त नहीं हुआ है।' };
   }
   const summary = summarizeRazorpayPayment(paid);
   return {
@@ -303,7 +303,7 @@ async function verifyCashfreeOrderWithServer({ cfg, orderId, fetchFn = fetch }) 
     return { ok: false, status: 402, error: `भुगतान अभी पूरा नहीं हुआ है (स्थिति: ${order.order_status || 'ACTIVE'})।` };
   }
   if (Number(order.order_amount) < SUBSCRIPTION_AMOUNT_INR || String(order.order_currency).toUpperCase() !== 'INR') {
-    return { ok: false, status: 400, error: 'ऑर्डर राशि ₹1 INR से कम या अमान्य है।' };
+    return { ok: false, status: 400, error: 'ऑर्डर राशि ₹100 INR से कम या अमान्य है।' };
   }
 
   let paymentId = String(order.cf_order_id || order.order_id);

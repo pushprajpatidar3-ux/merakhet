@@ -15,7 +15,7 @@ Served directly as static files (`index.html`, `styles.css`, `app.js`, `i18n.js`
   - `weather` (State/District selector fetching `/api/weather/live`, explicit unavailable state on failure)
   - `yojana` (**14** schemes + search + `/api/schemes/live` sync) & `subsidy` (**10** subsidies, **zero calculator**)
   - `guide` (**20** crop-disease cards with seasonal `whenOccurs`)
-  - `ai-doctor` (Real Razorpay/Cashfree ₹1 checkout + `?cf_order_id=` UPI return handler + canvas `1024px` JPEG compressor + strict `422` non-crop/non-soil rejection error banner)
+  - `ai-doctor` (Real Razorpay/Cashfree ₹100 checkout + `?cf_order_id=` UPI return handler + canvas `1024px` JPEG compressor + strict `422` non-crop/non-soil rejection error banner)
   - `account` (name/state/district/village edit only) & `settings` (direct live AI Chatbot without webhook URLs)
 - **Vayapari Portal (`vayapari-dashboard`):** Live trader profile form (`#vap-profile-form`) + incoming farmer pickup requests.
 - **Delivery Portal (`delivery-dashboard`):** Real store order status updates unlocked only after Admin verification (`verifiedByAdmin: true`).

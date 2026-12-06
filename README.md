@@ -16,7 +16,7 @@ A fast, zero-bloat Indian AgriTech web platform built with **Node.js (v20+)**, *
 - **Sell From Home to Real Traders:** Lists real active traders (`db.vayapariDirectory`), with trader profile editing (`POST /api/vayapari/profile`), Admin verification badges, and direct call/pickup requests.
 - **Govt Schemes (14) & Subsidies (10) + Live Updates:** Complete eligibility, dates, documents, apply steps, official URLs, and cooldown-protected Google News RSS updates.
 - **Crop & Disease Guide (20 Entries):** Seasonal timing (`whenOccurs`), symptoms, and solutions.
-- **AI Crop Doctor (₹1 Razorpay / Cashfree + Strict Crop-Only Vision AI):** Unlocked after real HMAC-verified Razorpay/Cashfree payment (with duplicate `paymentId` replay block); validates real JPG/PNG/WEBP magic bytes and uses Gemini/OpenAI Vision to inspect the actual crop photo and reject non-crop images (`HTTP 422`).
+- **AI Crop Doctor (₹100 Razorpay / Cashfree + Strict Crop-Only Vision AI):** Unlocked after real HMAC-verified Razorpay/Cashfree payment (with duplicate `paymentId` replay block); validates real JPG/PNG/WEBP magic bytes and uses Gemini/OpenAI Vision to inspect the actual crop photo and reject non-crop images (`HTTP 422`).
 - **Live Website Chatbot:** Role- and verification-scoped assistant grounded directly in live DB/weather/mandi/trader/scheme data inside Settings & floating widget (powered by Gemini/OpenAI when configured, or structured live DB answers).
 
 ## Harness, Security & Wiki Architecture

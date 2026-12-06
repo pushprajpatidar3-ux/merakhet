@@ -18,7 +18,7 @@
 
 ## Core End-to-End Flows (`wiki/flows/`)
 - [Auth, Roles & Scoping](flows/auth-and-roles.md) (`[[auth-and-roles]]`) — 4-role authentication lifecycle, brute-force locks, and role-scoped overview filtering.
-- [₹1 Subscription & AI Crop Doctor](flows/subscription-and-crop-doctor.md) (`[[subscription-and-crop-doctor]]`) — Real gateway payment -> signature/webhook unlock -> mandatory crop-only Vision AI diagnosis.
+- [₹100 Subscription & AI Crop Doctor](flows/subscription-and-crop-doctor.md) (`[[subscription-and-crop-doctor]]`) — Real gateway payment -> signature/webhook unlock -> mandatory crop-only Vision AI diagnosis.
 
 ## Operations & Maintenance
 - [Deployment, Env & Verification](operations/deployment-and-env.md) (`[[deployment-and-env]]`) — `.env.example`, Vercel Blob & env vars, Admin Razorpay/Cashfree/Gemini setup, `npm run harness` & live checks.

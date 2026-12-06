@@ -50,7 +50,7 @@ MeraKhet is a **zero-bundler, minimal-dependency Indian AgriTech platform** engi
 - **Open-Meteo Geocoding & Forecast:** Real Indian weather (`countryCode=IN` + state filtering).
 - **India Post Postal API (`api.postalpincode.in`):** District village/post-office lookup cached for 6 hours.
 - **Google News RSS:** Live Hindi agri headlines (`mandi+bhav+today` & `PM Kisan / Krishi Subsidy`).
-- **Razorpay & Cashfree:** Real ₹1 subscription checkout, server-side status check, HMAC verification, and webhooks.
+- **Razorpay & Cashfree:** Real ₹100 subscription checkout, server-side status check, HMAC verification, and webhooks.
 - **Google Gemini Vision / OpenAI Vision:** Crop photo authentication (`isCropPhoto === true`), visual disease diagnosis, and grounded Q&A.
 
 See `[[server]]`, `[[database]]`, `[[deployment-and-env]]`.
