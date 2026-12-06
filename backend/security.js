@@ -307,6 +307,12 @@ async function verifyHuman(body, secretOverride = '', options = {}) {
       return { ok: false, reason: 'Cloudflare सुरक्षा जांच से संपर्क नहीं हो सका — कृपया पुनः प्रयास करें।' };
     }
     if (!result || result.success !== true || result.action !== expectedAction || !tsCfg.expectedHostnames.has(result.hostname)) {
+      console.warn('[Turnstile siteverify rejected]', {
+        success: Boolean(result && result.success),
+        errorCodes: result && result['error-codes'] ? result['error-codes'] : [],
+        action: result && result.action,
+        hostname: result && result.hostname
+      });
       return { ok: false, reason: 'Cloudflare सुरक्षा जांच अमान्य है — कृपया दोबारा टिक करके प्रयास करें।' };
     }
     pruneUsedChallenges(now);

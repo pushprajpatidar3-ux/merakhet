@@ -88,6 +88,15 @@
           </button>
         </div>
 
+        <!-- SHARED CLOUDFLARE TURNSTILE WIDGET (PERSISTS ACROSS TAB SWITCHES) -->
+        <div id="shared-human-box" class="hidden" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);margin-bottom:14px;">
+          <div style="font-size:12px;font-weight:700;color:var(--forest);margin-bottom:6px;" data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</div>
+          <div id="shared-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
+          <div id="k-turnstile-slot"></div>
+          <div id="shared-turnstile-status" class="hidden" style="font-size:13px;margin-top:8px;color:#991b1b;font-weight:600;" aria-live="polite"></div>
+          <button type="button" id="btn-retry-turnstile" class="btn btn-outline btn-sm hidden" style="margin-top:8px;">🔄 सुरक्षा जांच दोबारा शुरू करें</button>
+        </div>
+
         <!-- FAST SIGN IN FORM (RETURNING USERS) -->
         <form id="form-signin" class="hidden">
           <div class="notice-badge"><span data-i18n="signInNote">पहले से खाता है? मोबाइल नंबर और पासवर्ड से तुरंत साइन इन करें</span> <strong id="si-role-indicator">(किसान)</strong></div>
@@ -108,7 +117,6 @@
             </div>
             <div id="si-human-box" class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
               <div id="si-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
-              <div id="si-turnstile-slot" class="hidden"></div>
               <div id="si-math-wrap" class="hidden">
                 <label for="si-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <img id="si-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="si-human-q">...</strong></label>
                 <div class="otp-row">
@@ -168,7 +176,6 @@
 
             <div id="k-human-box" class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
               <div id="k-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
-              <div id="k-turnstile-slot" class="hidden"></div>
               <div id="k-math-wrap" class="hidden">
                 <label for="k-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="k-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="k-human-q">...</strong></label>
                 <div class="otp-row">
@@ -223,7 +230,6 @@
 
             <div id="v-human-box" class="form-full" style="background:var(--gold-soft);padding:12px;border-radius:12px;border:1.5px solid var(--saffron);">
               <div id="v-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
-              <div id="v-turnstile-slot" class="hidden"></div>
               <div id="v-math-wrap" class="hidden">
                 <label for="v-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="v-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="v-human-q">...</strong></label>
                 <div class="otp-row">
@@ -287,7 +293,6 @@
 
             <div id="d-human-box" class="form-full" style="background:#e0f2fe;padding:12px;border-radius:12px;border:1.5px solid #0284c7;">
               <div id="d-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
-              <div id="d-turnstile-slot" class="hidden"></div>
               <div id="d-math-wrap" class="hidden">
                 <label for="d-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="d-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="d-human-q">...</strong></label>
                 <div class="otp-row">
@@ -320,7 +325,6 @@
             </div>
             <div id="a-human-box" class="form-full" style="background:#fef2f2;padding:12px;border-radius:12px;border:1.5px solid #dc2626;">
               <div id="a-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
-              <div id="a-turnstile-slot" class="hidden"></div>
               <div id="a-math-wrap" class="hidden">
                 <label for="a-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <img id="a-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="a-human-q">...</strong></label>
                 <div class="otp-row">

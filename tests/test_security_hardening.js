@@ -203,6 +203,7 @@ async function testHttpSecurityFlows() {
     assert(html.includes('si-role-indicator'), 'Sign-In form must show role indicator');
     assert(html.includes('minlength="8"'), 'Signup forms must enforce 8+ char minlength');
     assert(html.includes('k-turnstile-slot'), 'HTML must provide Turnstile widget containers');
+    assert(html.includes('shared-human-box') && html.includes('btn-retry-turnstile'), 'HTML must provide persistent shared Turnstile box and retry button');
     assert(html.includes('k-pw-status') && html.includes('v-pw-status') && html.includes('d-pw-status'), 'HTML must provide live password feedback elements');
     assert(!html.includes('यहाँ केवल किसान ही लॉगिन कर सकते हैं'), 'Stale farmer-only login notice must be updated');
 
@@ -212,7 +213,7 @@ async function testHttpSecurityFlows() {
     const appJs = await (await fetch(`${baseUrl}/app.js`)).text();
     assert(appJs.includes('challenges.cloudflare.com/turnstile/v0/api.js'), 'app.js must support Cloudflare Turnstile');
     assert(appJs.includes('setupLivePasswordStrength'), 'app.js must provide live password strength validation');
-    assert(appJs.includes('renderedTurnstilePrefix'), 'app.js must guard Turnstile widget across tab switches');
+    assert(appJs.includes('renderedTurnstilePrefix') && appJs.includes('btn-retry-turnstile'), 'app.js must keep Turnstile widget persistent across tab switches with explicit retry');
     assert(!appJs.includes("localStorage.setItem('mk_token'"), 'Browser JS must not store session token in localStorage');
     for (const reqEsc of ['escapeHtml(l.village)', 'escapeHtml(f.message)', 'escapeHtml(v.name)', 'escapeHtml(o.deliveryAddress)']) {
       assert(appJs.includes(reqEsc), `Missing escapeHtml guard: ${reqEsc}`);

@@ -27,45 +27,83 @@
     return 'k';
   }
 
-  function renderActiveTurnstile() {
-    if (state.humanMode !== 'turnstile' || !state.turnstileSiteKey) return;
-    if (!window.turnstile || typeof window.turnstile.render !== 'function') return;
-    const activePrefix = getActiveAuthPrefix();
-    const targetSlot = $(`${activePrefix}-turnstile-slot`);
-    for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
-      const slot = $(`${prefix}-turnstile-slot`);
-      if (slot) slot.classList.toggle('hidden', prefix !== activePrefix);
+  function setTurnstileStatus(msg, showRetry = false) {
+    const statusEl = $('shared-turnstile-status');
+    const retryBtn = $('btn-retry-turnstile');
+    if (statusEl) {
+      statusEl.textContent = msg || '';
+      statusEl.classList.toggle('hidden', !msg);
     }
-    if (state.turnstileWidgetId !== null && state.renderedTurnstilePrefix === activePrefix && targetSlot && targetSlot.childElementCount > 0) {
-      return;
-    }
-    if (state.turnstileWidgetId !== null) {
+    if (retryBtn) retryBtn.classList.toggle('hidden', !showRetry);
+  }
+
+  function removeTurnstileWidget() {
+    state.turnstileToken = '';
+    state.renderedTurnstilePrefix = null;
+    if (window.turnstile && state.turnstileWidgetId !== null) {
       try { window.turnstile.remove(state.turnstileWidgetId); } catch {}
       state.turnstileWidgetId = null;
     }
-    state.renderedTurnstilePrefix = null;
-    state.turnstileToken = '';
-    for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
-      const slot = $(`${prefix}-turnstile-slot`);
-      if (slot && prefix !== activePrefix) slot.innerHTML = '';
-    }
+    const slot = $('k-turnstile-slot');
+    if (slot) slot.innerHTML = '';
+  }
+
+  function renderActiveTurnstile() {
+    if (state.humanMode !== 'turnstile' || !state.turnstileSiteKey) return;
+    if ($('auth-section') && $('auth-section').classList.contains('hidden')) return;
+    if (!window.turnstile || typeof window.turnstile.render !== 'function') return;
+    const sharedBox = $('shared-human-box');
+    const targetSlot = $('k-turnstile-slot');
     if (!targetSlot) return;
+    if (sharedBox) sharedBox.classList.remove('hidden');
+    targetSlot.classList.remove('hidden');
+    // Keep one persistent Turnstile widget mounted across Sign Up / Sign In / role tabs to avoid 300010/300030 teardown errors.
+    if (state.turnstileWidgetId !== null && state.renderedTurnstilePrefix === 'shared' && targetSlot.childElementCount > 0) {
+      return;
+    }
+    removeTurnstileWidget();
+    setTurnstileStatus('', false);
     state.turnstileWidgetId = window.turnstile.render(targetSlot, {
       sitekey: state.turnstileSiteKey,
       action: state.turnstileAction || 'auth',
       theme: 'light',
-      callback: token => { state.turnstileToken = token || ''; },
-      'expired-callback': () => { state.turnstileToken = ''; },
-      'error-callback': () => { state.turnstileToken = ''; }
+      retry: 'auto',
+      'retry-interval': 3000,
+      'refresh-expired': 'auto',
+      'refresh-timeout': 'auto',
+      callback: token => {
+        state.turnstileToken = token || '';
+        setTurnstileStatus('', false);
+      },
+      'expired-callback': () => {
+        state.turnstileToken = '';
+        setTurnstileStatus('⏳ सुरक्षा जांच की समय-सीमा समाप्त — पुनः सत्यापन हो रहा है...', true);
+      },
+      'timeout-callback': () => {
+        state.turnstileToken = '';
+        setTurnstileStatus('⚠️ सुरक्षा जांच में अधिक समय लगा — कृपया नीचे "दोबारा शुरू करें" दबाएँ।', true);
+      },
+      'error-callback': errCode => {
+        state.turnstileToken = '';
+        const codeTxt = errCode ? ` (कोड: ${errCode})` : '';
+        setTurnstileStatus(`⚠️ Cloudflare सुरक्षा जांच पूरी नहीं हो सकी${codeTxt} — कृपया "दोबारा शुरू करें" दबाएँ या Ad-Blocker/VPN बंद करें।`, true);
+        return false;
+      }
     });
-    state.renderedTurnstilePrefix = activePrefix;
+    state.renderedTurnstilePrefix = 'shared';
   }
 
   function resetHumanChallenge() {
     if (state.humanMode === 'turnstile') {
       state.turnstileToken = '';
+      setTurnstileStatus('', false);
       if (window.turnstile && state.turnstileWidgetId !== null) {
-        try { window.turnstile.reset(state.turnstileWidgetId); } catch { renderActiveTurnstile(); }
+        try { window.turnstile.reset(state.turnstileWidgetId); } catch {
+          removeTurnstileWidget();
+          renderActiveTurnstile();
+        }
+      } else {
+        renderActiveTurnstile();
       }
       return;
     }
@@ -75,50 +113,55 @@
   async function loadHumanChallenge() {
     try {
       const c = await api('/api/security/challenge');
+      const sharedBox = $('shared-human-box');
+      const sharedLoad = $('shared-human-loading');
       if (c && c.mode === 'turnstile' && c.siteKey) {
         state.humanMode = 'turnstile';
         state.turnstileSiteKey = c.siteKey;
         state.turnstileAction = c.action || 'auth';
         state.turnstileToken = '';
         for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+          const box = $(`${prefix}-human-box`);
           const wrap = $(`${prefix}-math-wrap`);
           const ansEl = $(`${prefix}-human-ans`);
+          if (box) box.classList.add('hidden');
           if (wrap) wrap.classList.add('hidden');
           if (ansEl) { ansEl.required = false; ansEl.disabled = true; ansEl.value = ''; }
         }
+        if (sharedBox) sharedBox.classList.remove('hidden');
+        if (sharedLoad) {
+          sharedLoad.textContent = '🛡️ सुरक्षा जांच लोड हो रही है...';
+          sharedLoad.classList.remove('hidden');
+        }
+        setTurnstileStatus('', false);
         try {
           await loadExternalScript(
             'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
             () => typeof window.turnstile === 'object' && typeof window.turnstile.render === 'function',
-            'Cloudflare Turnstile सुरक्षा विजेट लोड नहीं हो सका। कृपया पेज रीलोड करें।'
+            'Cloudflare Turnstile सुरक्षा विजेट लोड नहीं हो सका। कृपया इंटरनेट जांचें और दोबारा प्रयास करें।'
           );
-          for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
-            const loadEl = $(`${prefix}-human-loading`);
-            if (loadEl) loadEl.classList.add('hidden');
-          }
+          if (sharedLoad) sharedLoad.classList.add('hidden');
           renderActiveTurnstile();
         } catch (err) {
-          for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
-            const loadEl = $(`${prefix}-human-loading`);
-            if (loadEl) loadEl.textContent = '⚠️ ' + err.message;
-          }
+          if (sharedLoad) sharedLoad.classList.add('hidden');
+          setTurnstileStatus('⚠️ ' + err.message, true);
         }
         return;
       }
 
       state.humanMode = 'svg-math';
-      state.turnstileWidgetId = null;
-      state.renderedTurnstilePrefix = null;
+      removeTurnstileWidget();
+      if (sharedBox) sharedBox.classList.add('hidden');
       state.humanToken = (c && c.token) || '';
       for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+        const box = $(`${prefix}-human-box`);
         const loadEl = $(`${prefix}-human-loading`);
-        const slot = $(`${prefix}-turnstile-slot`);
         const wrap = $(`${prefix}-math-wrap`);
         const qEl = $(`${prefix}-human-q`);
         const imgEl = $(`${prefix}-human-img`);
         const ansEl = $(`${prefix}-human-ans`);
+        if (box) box.classList.remove('hidden');
         if (loadEl) loadEl.classList.add('hidden');
-        if (slot) { slot.classList.add('hidden'); slot.innerHTML = ''; }
         if (wrap) wrap.classList.remove('hidden');
         if (ansEl) { ansEl.disabled = false; ansEl.required = true; ansEl.value = ''; }
         if (imgEl && c && c.svgDataUri) {
@@ -134,13 +177,23 @@
           if (qEl) qEl.textContent = (c && c.question) || '';
         }
       }
-    } catch {}
+    } catch (err) {
+      const sharedBox = $('shared-human-box');
+      const sharedLoad = $('shared-human-loading');
+      if (sharedBox) sharedBox.classList.remove('hidden');
+      if (sharedLoad) sharedLoad.classList.add('hidden');
+      setTurnstileStatus('⚠️ सुरक्षा जांच लोड नहीं हो सकी — कृपया इंटरनेट जांचें और "दोबारा शुरू करें" दबाएँ।', true);
+    }
   }
 
   function appendHumanPayload(payload, prefix) {
     if (state.humanMode === 'turnstile') {
       if (!state.turnstileToken) {
-        showToast('❌ कृपया पहले Cloudflare "Verify you are human" सुरक्षा जांच पूरी करें!');
+        const box = $('shared-human-box');
+        if (box && typeof box.scrollIntoView === 'function') {
+          box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        showToast('❌ कृपया ऊपर Cloudflare सुरक्षा जांच (हरा टिक "Success!") पूरा होने दें या "दोबारा शुरू करें" दबाएँ।');
         return false;
       }
       payload['cf-turnstile-response'] = state.turnstileToken;
@@ -590,6 +643,12 @@
     : null;
 
   // Refresh challenge & show/hide password toggles
+  if ($('btn-retry-turnstile')) {
+    $('btn-retry-turnstile').addEventListener('click', () => {
+      removeTurnstileWidget();
+      loadHumanChallenge();
+    });
+  }
   if ($('k-refresh-challenge')) $('k-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('v-refresh-challenge')) $('v-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('d-refresh-challenge')) $('d-refresh-challenge').addEventListener('click', loadHumanChallenge);
@@ -773,12 +832,7 @@
     state.authenticated = false;
     state.user = null;
     state.cart = [];
-    state.turnstileToken = '';
-    state.renderedTurnstilePrefix = null;
-    if (window.turnstile && state.turnstileWidgetId !== null) {
-      try { window.turnstile.remove(state.turnstileWidgetId); } catch {}
-      state.turnstileWidgetId = null;
-    }
+    removeTurnstileWidget();
     $('btn-logout').classList.add('hidden');
     if ($('hdr-helpline')) $('hdr-helpline').classList.add('hidden');
     if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
@@ -806,8 +860,7 @@
 
   async function enterApp() {
     state.overview = await api('/api/data/overview');
-    state.turnstileToken = '';
-    state.renderedTurnstilePrefix = null;
+    removeTurnstileWidget();
     $('auth-section').classList.add('hidden');
     $('btn-logout').classList.remove('hidden');
     if ($('hdr-helpline')) $('hdr-helpline').classList.remove('hidden');
@@ -3486,18 +3539,19 @@
     applyWebsiteSettings();
     initLanguages();
     syncAdminRoute();
-    loadHumanChallenge();
     try {
       const res = await api('/api/auth/session');
       if (res && res.authenticated && res.user) {
         state.authenticated = true;
         state.user = res.user;
         await enterApp();
+        return;
       }
     } catch {
       state.authenticated = false;
       state.user = null;
     }
+    await loadHumanChallenge();
   }
 
   boot();
