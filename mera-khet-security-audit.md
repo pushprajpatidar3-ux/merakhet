@@ -1,0 +1,50 @@
+# MeraKhet Verified Security Audit & Remediation Report
+
+> Audited & Remediated on: **2026-12-06** • Target: `mera-khet.store` / `c:\Users\Mark\OneDrive\Desktop\merakhet`  
+> Verified against [`AGENTS.md`](AGENTS.md), [`HARNESS.md`](HARNESS.md), [`raw/merakhet-requirements.md`](raw/merakhet-requirements.md), and [`wiki/operations/security-audit.md`](wiki/operations/security-audit.md).
+
+---
+
+## Executive Summary
+
+When cross-checking the passive DOM security audit (`#1`–`#7`) directly against the real MeraKhet source code:
+- **Real vulnerabilities found & fixed in code:** CAPTCHA token replay, DOM math scraping, missing Admin PIN brute-force lock, hardcoded `CHALLENGE_SECRET` literal fallback, unauthenticated/unverified PII exposure (`cropListings` & `storeOrders`), weak/common passwords (`123456`, `000000`, phone matches), Stored XSS across unescaped `innerHTML` views and `value="..."` attributes, `localStorage` session storage, missing HSTS / `Cache-Control: no-store` / `Permissions-Policy` headers, and the Sign Up button mislabeling bug (`लॉगिन करें` shown on the Sign Up tab).
+- **Passive audit false alarms (already protected on backend):** Passwords already used salted per-user `crypto.scryptSync` + `crypto.timingSafeEqual` (not plaintext/MD5/SHA-1); CAPTCHA already validated HMAC-SHA256 + 600ms bot delay + 15-min TTL + honeypot.
+- **Intentional Product Rules preserved ([`AGENTS.md`](AGENTS.md)):** SMS OTP and Aadhaar verification remain permanently excluded, minimum password length remains `6+` characters (`scrypt`), and CSP remains strictly self-hosted without third-party frontend bundlers or tracking scripts.
+
+---
+
+## Findings Matrix & Applied Solutions
+
+| # | Audit Item | Real Status Before Fix | Exact Action Taken | Primary Files |
+| --- | --- | --- | --- | --- |
+| 1 | Missing Mobile OTP Verification | **Intentional Exclusion** (`AGENTS.md` §4 removes OTP/Aadhaar for rural reliability). Gap: IP rate limits on auth routes were coarse (`60/min`) and unauthenticated callers saw `cropListings`/`vayapariDirectory`. | Added `ipAuthHits` (`12 POST/min/IP` on `/api/auth/*`), `verifiedByAdmin` gating on Delivery orders, and redacted pre-login PII in `/api/data/overview`. | `backend/server.js`, `backend/routes/auth.js`, `backend/routes/public.js` |
+| 2 | Plain-Text Arithmetic CAPTCHA & Automation | **Partially Real:** Server had HMAC + 600ms check + honeypot, **but** tokens lacked single-use nonces (replayable) and math appeared in plain DOM text. | Added 6-byte single-use `nonce` + `usedChallenges` anti-replay store + `timingSafeEqual`; added server-generated SVG image (`svgDataUri`) rendered via `<img src="data:image/svg+xml...">` and auto-refresh on failed login. | `backend/security.js`, `frontend/index.html`, `frontend/app.js` |
+| 3 | Weak Password Policy & Brute Force | **Partially Real:** Already `scrypt` hashed, **but** allowed `123456`/`000000`/phone-as-password on signup, and `admin-login` lacked lockout. | Added `isWeakPassword(pw, phone)` denylist on signup (`123456`, repeated digits, common patterns, phone matches), plus 5-attempt lockout on `/api/auth/admin-login` (`HTTP 429`) and IP+phone lock on `signin`. | `backend/security.js`, `backend/routes/helpers.js`, `backend/routes/auth.js`, `frontend/app.js` |
+| 4 | Unrestricted Self-Registration (`व्यापारी` / `डिलीवरी`) | **Real Privacy/Logic Gap:** Self-registered `delivery` users immediately read all `storeOrders` (farmer names, phones, addresses) and updated statuses; `users` had no admin moderation UI. | Newly registered `delivery` users start `verifiedByAdmin: false` (`storeOrders` hidden & status update returns `403` until Admin approves). Added Admin `👥 उपयोगकर्ता / सत्यापन` tab (`GET /api/admin/users`, `POST /api/admin/users/moderate`) to verify partners or suspend accounts, and trust badges on `home-sell`. | `backend/routes/public.js`, `backend/routes/farmer.js`, `backend/routes/admin.js`, `frontend/app.js` |
+| 5 | Unsanitized User Inputs (`अन्य गाँव`, `पूरा नाम`) — Stored XSS | **Real High-Risk Bug:** `backend/security.js` only stripped `<>`, while `frontend/app.js` rendered `l.farmerName`, `l.village`, `v.name`, `v.address`, `f.userName`, `f.message`, `o.deliveryAddress`, `value="${u.name}"` unescaped into `innerHTML`. | Hardened `cleanText()` to strip control chars + normalized whitespace, added `safeHttpUrl()` & `safeTel()`, and escaped all dynamic/user fields with `escapeHtml(...)` across all Kissan, Vayapari, Delivery, and Admin views. | `backend/security.js`, `frontend/app.js` |
+| 6 | Sign-Up Button Label Mismatch (`लॉगिन करें` on Sign Up Tab) | **Real UI Bug:** Sign Up forms displayed `लॉगिन करें` / `Login` buttons and ambiguous notice copy across locales. | Updated Sign Up labels & notices (`नया किसान खाता बनाएं`, `नया व्यापारी खाता बनाएं`, `नया डिलीवरी खाता बनाएं`), added Sign In active-role badge `#si-role-indicator`, and synced translations across all 23 locales. | `frontend/index.html`, `frontend/i18n.js`, `frontend/app.js` |
+| 7 | HTTP Security Headers & Session Token Storage | **Real Hardening Gap:** Missing `Strict-Transport-Security`, `Permissions-Policy`, API `Cache-Control: no-store`, token expiration, hardcoded `CHALLENGE_SECRET` fallback string, and browser tokens stored in `localStorage`. | Removed hardcoded fallback string in favor of CSPRNG + persistent `db.sessionSecret`, added 7-day `exp` claim + strict Admin DB lookup in `getSessionUser`, added `HttpOnly; SameSite=Lax; Secure` `mk_session` cookies + `POST /api/auth/logout`, removed `localStorage.setItem('mk_token')`, and enforced HSTS + `Permissions-Policy` + `Cache-Control: no-store`. | `backend/security.js`, `database/db.js`, `backend/routes/auth.js`, `frontend/app.js` |
+
+---
+
+## Deeper Vulnerabilities Found & Fixed During Code Audit
+
+1. **Publicly Hardcoded Token Signing Fallback (`CHALLENGE_SECRET`):**
+   - *Before:* `backend/security.js` fell back to `'merakhet-stable-secret-2026'` when `CHALLENGE_SECRET` env var was unset, and `database/db.js` trusted any valid `mk1.` token even if `user` was absent in DB.
+   - *Fix:* Replaced static fallback string with CSPRNG secret (`crypto.randomBytes(32)`) + persistent `db.sessionSecret`, required `role === 'admin'` to match DB user record, and prevented offline token forgery.
+2. **Feedback Phone Leak:**
+   - *Before:* `/api/data/overview` included full `db.feedbacks` objects containing `phone` numbers.
+   - *Fix:* Mapped public feedbacks to `{ id, userName, rating, category, message, createdAt }` only.
+3. **Invalid Numeric Bounds in Crop Listings:**
+   - *Before:* `POST /api/crops/sell` only checked truthiness instead of positive finite numbers.
+   - *Fix:* Enforced `Number.isFinite` and `> 0` bounds on `quantityQuintal` and `expectedPrice`.
+
+---
+
+## Verification Gate
+
+Verified after final edits via `npm run harness`:
+- `lint:harness` (`scripts/harness-check.js --harness`): architecture DAG boundaries, secret-leak checks, zero-demo checks, HSTS/cookie/no-hardcoded-secret checks.
+- `lint:wiki` (`scripts/harness-check.js --wiki`): zero broken links or orphan wiki pages.
+- `npm test` (`tests/run-all.js`): all auth, catalog/weather, Razorpay/Cashfree, AI Vision, and security hardening tests pass.

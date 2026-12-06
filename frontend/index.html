@@ -90,7 +90,7 @@
 
         <!-- FAST SIGN IN FORM (RETURNING USERS) -->
         <form id="form-signin" class="hidden">
-          <div class="notice-badge" data-i18n="signInNote">पहले से खाता है? मोबाइल नंबर और पासवर्ड से तुरंत साइन इन करें</div>
+          <div class="notice-badge"><span data-i18n="signInNote">पहले से खाता है? मोबाइल नंबर और पासवर्ड से तुरंत साइन इन करें</span> <strong id="si-role-indicator">(किसान)</strong></div>
           <div class="form-grid">
             <div class="form-full">
               <label for="si-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
@@ -99,7 +99,7 @@
             <div class="form-full">
               <label for="si-password" data-i18n="enterPassword">पासवर्ड डालें (कम से कम 6 अक्षर)</label>
               <div class="otp-row">
-                <input id="si-password" type="password" minlength="6" autocomplete="current-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक का पासवर्ड" required />
+                <input id="si-password" type="password" minlength="6" maxlength="100" autocomplete="current-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक (जैसे: ram@45)" required />
                 <button type="button" class="btn btn-outline btn-sm toggle-pw-btn" data-target="si-password" aria-label="Show password">👁️</button>
               </div>
             </div>
@@ -107,7 +107,7 @@
               <input id="si-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
             <div class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
-              <label for="si-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <strong id="si-human-q">...</strong></label>
+              <label for="si-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <img id="si-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="si-human-q">...</strong></label>
               <div class="otp-row">
                 <input id="si-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
                 <button type="button" id="si-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
@@ -121,11 +121,11 @@
 
         <!-- KISSAN LOGIN FORM -->
         <form id="form-kissan">
-          <div class="notice-badge" data-i18n="kissanOnlyNote">यहाँ केवल किसान ही लॉगिन कर सकते हैं</div>
+          <div class="notice-badge" data-i18n="kissanOnlyNote">किसान नया खाता (Sign Up) — फसल बिक्री, मंडी भाव, योजनाएं व AI फसल डॉक्टर के लिए</div>
           <div class="form-grid">
             <div class="form-full">
               <label for="k-name" data-i18n="fullName">पूरा नाम</label>
-              <input id="k-name" type="text" placeholder="जैसे: अपना पूरा नाम लिखें" required />
+              <input id="k-name" type="text" maxlength="80" placeholder="जैसे: अपना पूरा नाम लिखें" required />
             </div>
 
             <div class="form-full">
@@ -134,9 +134,9 @@
             </div>
 
             <div class="form-full">
-              <label for="k-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 6 अक्षर)</label>
+              <label for="k-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 6 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
               <div class="otp-row">
-                <input id="k-password" type="password" minlength="6" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक का पासवर्ड" required />
+                <input id="k-password" type="password" minlength="6" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक (जैसे: ram@45)" required />
                 <button type="button" class="btn btn-outline btn-sm toggle-pw-btn" data-target="k-password" aria-label="Show password">👁️</button>
               </div>
             </div>
@@ -154,7 +154,7 @@
             <div class="form-full">
               <label for="k-village-select" data-i18n="village">आप कौन से गाँव से हैं?</label>
               <select id="k-village-select" required></select>
-              <input id="k-village" class="hidden" type="text" placeholder="अपने गाँव का नाम लिखें" style="margin-top:8px;" />
+              <input id="k-village" class="hidden" type="text" maxlength="60" placeholder="अपने गाँव का नाम लिखें" style="margin-top:8px;" />
             </div>
 
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
@@ -162,7 +162,7 @@
             </div>
 
             <div class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
-              <label for="k-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <strong id="k-human-q">...</strong></label>
+              <label for="k-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="k-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="k-human-q">...</strong></label>
               <div class="otp-row">
                 <input id="k-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
                 <button type="button" id="k-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
@@ -170,18 +170,18 @@
             </div>
 
             <div class="form-full">
-              <button type="submit" class="btn btn-primary btn-block" data-i18n="loginBtn">लॉगिन करें</button>
+              <button type="submit" class="btn btn-primary btn-block" data-i18n="loginBtn">नया किसान खाता बनाएं</button>
             </div>
           </div>
         </form>
 
         <!-- VAYAPARI LOGIN FORM -->
         <form id="form-vayapari" class="hidden">
-          <div class="notice-badge" style="background:var(--gold-soft);color:#92400e;border-left-color:var(--saffron);" data-i18n="vayapariNote">व्यापारी लॉगिन (मोबाइल नंबर और पासवर्ड के साथ)</div>
+          <div class="notice-badge" style="background:var(--gold-soft);color:#92400e;border-left-color:var(--saffron);" data-i18n="vayapariNote">व्यापारी नया खाता (रजिस्ट्रेशन के बाद अपनी फसल खरीद सूची दर्ज करें)</div>
           <div class="form-grid">
             <div class="form-full">
               <label for="v-name" data-i18n="fullName">पूरा नाम / दुकान का नाम</label>
-              <input id="v-name" type="text" placeholder="जैसे: श्री गणेश ट्रेडर्स" required />
+              <input id="v-name" type="text" maxlength="80" placeholder="जैसे: श्री गणेश ट्रेडर्स" required />
             </div>
 
             <div class="form-full">
@@ -190,21 +190,21 @@
             </div>
 
             <div class="form-full">
-              <label for="v-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 6 अक्षर)</label>
+              <label for="v-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 6 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
               <div class="otp-row">
-                <input id="v-password" type="password" minlength="6" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक का पासवर्ड" required />
+                <input id="v-password" type="password" minlength="6" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक (जैसे: ram@45)" required />
                 <button type="button" class="btn btn-outline btn-sm toggle-pw-btn" data-target="v-password" aria-label="Show password">👁️</button>
               </div>
             </div>
 
             <div>
               <label for="v-village">गाँव / मंडी का नाम</label>
-              <input id="v-village" type="text" placeholder="जैसे: पिपरिया मंडी" required />
+              <input id="v-village" type="text" maxlength="60" placeholder="जैसे: पिपरिया मंडी" required />
             </div>
 
             <div>
               <label for="v-address" data-i18n="address">पूरा पता</label>
-              <input id="v-address" type="text" placeholder="मंडी रोड, जिला, राज्य, पिन" required />
+              <input id="v-address" type="text" maxlength="200" placeholder="मंडी रोड, जिला, राज्य" required />
             </div>
 
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
@@ -212,7 +212,7 @@
             </div>
 
             <div class="form-full" style="background:var(--gold-soft);padding:12px;border-radius:12px;border:1.5px solid var(--saffron);">
-              <label for="v-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <strong id="v-human-q">...</strong></label>
+              <label for="v-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="v-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="v-human-q">...</strong></label>
               <div class="otp-row">
                 <input id="v-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
                 <button type="button" id="v-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
@@ -220,18 +220,18 @@
             </div>
 
             <div class="form-full">
-              <button type="submit" class="btn btn-primary btn-block" data-i18n="vayapariLoginBtn">व्यापारी लॉगिन करें</button>
+              <button type="submit" class="btn btn-primary btn-block" data-i18n="vayapariLoginBtn">नया व्यापारी खाता बनाएं</button>
             </div>
           </div>
         </form>
 
         <!-- DELIVERY PARTNER LOGIN FORM -->
         <form id="form-delivery" class="hidden">
-          <div class="notice-badge" style="background:#e0f2fe;color:#075985;border-left-color:#0284c7;" data-i18n="deliveryNote">डिलीवरी पार्टनर लॉगिन (खाद, दवाई व खेती सामान घर पहुँचाने हेतु)</div>
+          <div class="notice-badge" style="background:#e0f2fe;color:#075985;border-left-color:#0284c7;" data-i18n="deliveryNote">डिलीवरी पार्टनर नया खाता (सुरक्षा हेतु किसानों के ऑर्डर एडमिन सत्यापन के बाद दिखेंगे)</div>
           <div class="form-grid">
             <div class="form-full">
               <label for="d-name" data-i18n="fullName">पूरा नाम</label>
-              <input id="d-name" type="text" placeholder="जैसे: अपना पूरा नाम लिखें" required />
+              <input id="d-name" type="text" maxlength="80" placeholder="जैसे: अपना पूरा नाम लिखें" required />
             </div>
 
             <div class="form-full">
@@ -240,9 +240,9 @@
             </div>
 
             <div class="form-full">
-              <label for="d-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 6 अक्षर)</label>
+              <label for="d-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 6 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
               <div class="otp-row">
-                <input id="d-password" type="password" minlength="6" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक का पासवर्ड" required />
+                <input id="d-password" type="password" minlength="6" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक (जैसे: ram@45)" required />
                 <button type="button" class="btn btn-outline btn-sm toggle-pw-btn" data-target="d-password" aria-label="Show password">👁️</button>
               </div>
             </div>
@@ -258,12 +258,12 @@
 
             <div>
               <label for="d-vehicle-num">गाड़ी नंबर</label>
-              <input id="d-vehicle-num" type="text" placeholder="जैसे: MP09AB1234" required />
+              <input id="d-vehicle-num" type="text" maxlength="30" placeholder="जैसे: MP09AB1234" required />
             </div>
 
             <div class="form-full">
               <label for="d-area">डिलीवरी क्षेत्र (गाँव व जिला)</label>
-              <input id="d-area" type="text" placeholder="जैसे: सीहोर, आष्टा क्षेत्र" required />
+              <input id="d-area" type="text" maxlength="100" placeholder="जैसे: सीहोर, आष्टा क्षेत्र" required />
             </div>
 
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
@@ -271,7 +271,7 @@
             </div>
 
             <div class="form-full" style="background:#e0f2fe;padding:12px;border-radius:12px;border:1.5px solid #0284c7;">
-              <label for="d-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <strong id="d-human-q">...</strong></label>
+              <label for="d-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="d-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="d-human-q">...</strong></label>
               <div class="otp-row">
                 <input id="d-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
                 <button type="button" id="d-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
@@ -279,7 +279,7 @@
             </div>
 
             <div class="form-full">
-              <button type="submit" class="btn btn-primary btn-block" data-i18n="deliveryLoginBtn">डिलीवरी लॉगिन करें</button>
+              <button type="submit" class="btn btn-primary btn-block" data-i18n="deliveryLoginBtn">नया डिलीवरी खाता बनाएं</button>
             </div>
           </div>
         </form>
@@ -290,7 +290,7 @@
           <div class="form-grid">
             <div class="form-full">
               <label for="a-name">मालिक का नाम</label>
-              <input id="a-name" type="text" value="पुष्पराज पाटीदार (मालिक)" required />
+              <input id="a-name" type="text" maxlength="80" value="पुष्पराज पाटीदार (मालिक)" required />
             </div>
             <div class="form-full">
               <label for="a-pin">गुप्त एडमिन PIN</label>
@@ -300,7 +300,7 @@
               <input id="a-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
             <div class="form-full" style="background:#fef2f2;padding:12px;border-radius:12px;border:1.5px solid #dc2626;">
-              <label for="a-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <strong id="a-human-q">...</strong></label>
+              <label for="a-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <img id="a-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="a-human-q">...</strong></label>
               <div class="otp-row">
                 <input id="a-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
                 <button type="button" id="a-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>

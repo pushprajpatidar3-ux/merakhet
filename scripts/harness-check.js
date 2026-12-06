@@ -119,7 +119,7 @@ function runHarnessChecks() {
   check(!html.includes('रामेश्वर') && !html.includes('तहसील'), 'Product invariant: fake seed or tehsil found in frontend/index.html');
 
   const appJs = readCode('frontend/app.js');
-  for (const banned of ['allowDemoCheckout', 'adm-pg-demo', 'MKDEMO', 'acc-tehsil', 'acc-pincode', 'set-n8n-url', 'sub-calc-result']) {
+  for (const banned of ['allowDemoCheckout', 'adm-pg-demo', 'MKDEMO', 'acc-tehsil', 'acc-pincode', 'set-n8n-url', 'sub-calc-result', "localStorage.setItem('mk_token'"]) {
     check(!appJs.includes(banned), `Frontend invariant violation: banned token "${banned}" found in frontend/app.js`);
   }
 
@@ -137,6 +137,8 @@ function runHarnessChecks() {
 
   const secJs = readCode('backend/security.js');
   check(secJs.includes('X-Content-Type-Options') && secJs.includes('X-Frame-Options'), 'Security header invariant missing');
+  check(secJs.includes('Strict-Transport-Security') && secJs.includes('HttpOnly') && secJs.includes('isWeakPassword'), 'Hardened header/cookie/password invariant missing');
+  check(!secJs.includes('merakhet-stable-secret-2026'), 'Hardcoded fallback secret literal must remain removed');
   check(secJs.includes('https://checkout.razorpay.com') && secJs.includes('https://sdk.cashfree.com'), 'CSP missing Razorpay/Cashfree SDK domains');
 
   // Scan code & docs for real leaked API keys (ignores placeholders like "AIza..." or "AIzaMock...")

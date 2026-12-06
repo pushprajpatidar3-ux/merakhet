@@ -1,6 +1,6 @@
 (function () {
   const state = {
-    token: localStorage.getItem('mk_token') || '',
+    authenticated: false,
     user: null,
     lang: localStorage.getItem('mk_lang') || 'hi',
     overview: null,
@@ -14,11 +14,24 @@
     try {
       const c = await api('/api/security/challenge');
       state.humanToken = c.token;
-      if ($('k-human-q')) $('k-human-q').textContent = c.question;
-      if ($('v-human-q')) $('v-human-q').textContent = c.question;
-      if ($('d-human-q')) $('d-human-q').textContent = c.question;
-      if ($('a-human-q')) $('a-human-q').textContent = c.question;
-      if ($('si-human-q')) $('si-human-q').textContent = c.question;
+      for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+        const qEl = $(`${prefix}-human-q`);
+        const imgEl = $(`${prefix}-human-img`);
+        const ansEl = $(`${prefix}-human-ans`);
+        if (ansEl) ansEl.value = '';
+        if (imgEl && c.svgDataUri) {
+          imgEl.src = c.svgDataUri;
+          imgEl.classList.remove('hidden');
+          if (qEl) qEl.textContent = '';
+          imgEl.onerror = () => {
+            imgEl.classList.add('hidden');
+            if (qEl) qEl.textContent = c.question;
+          };
+        } else {
+          if (imgEl) imgEl.classList.add('hidden');
+          if (qEl) qEl.textContent = c.question;
+        }
+      }
     } catch {}
   }
 
@@ -31,6 +44,15 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function safeHttpUrl(raw) {
+    const s = String(raw || '').trim();
+    return /^https?:\/\//i.test(s) ? s : '#';
+  }
+
+  function safeTel(raw) {
+    return String(raw || '').replace(/[^\d+]/g, '');
   }
 
   const externalScriptCache = {};
@@ -67,8 +89,7 @@
 
   async function api(url, opts = {}) {
     const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
-    if (state.token) headers['x-auth-token'] = state.token;
-    const res = await fetch(url, { ...opts, headers });
+    const res = await fetch(url, { credentials: 'same-origin', ...opts, headers });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error(data.error || 'अनुरोध असफल रहा');
@@ -84,6 +105,15 @@
     '8901234567', '9012345678', '1234567890', '0123456789'
   ]);
 
+  const WEAK_PASSWORDS_CLIENT = new Set([
+    '123456', '654321', '1234567', '7654321', '12345678', '87654321',
+    '123456789', '987654321', '1234567890', '0123456789',
+    '000000', '111111', '222222', '333333', '444444', '555555',
+    '666666', '777777', '888888', '999999', '112233', '121212',
+    'aaaaaa', 'password', 'password1', 'pass@123', 'qwerty', 'qwerty123',
+    'abc123', 'merakhet', 'admin123', 'kissan', 'farmer'
+  ]);
+
   function isValidIndianPhoneClient(raw) {
     const phone = String(raw || '').replace(/[\s-]/g, '').trim();
     if (!/^[6-9]\d{9}$/.test(phone)) return false;
@@ -95,13 +125,26 @@
     return String(raw || '').trim().length >= 6;
   }
 
-  function validateAuthCredentialsClient(phone, password) {
+  function isWeakPasswordClient(raw, phone = '') {
+    const pw = String(raw || '').trim().toLowerCase();
+    if (pw.length < 6) return true;
+    if (/^(.)\1+$/.test(pw)) return true;
+    if (WEAK_PASSWORDS_CLIENT.has(pw)) return true;
+    const p = String(phone || '').replace(/[\s-]/g, '').trim();
+    return p.length >= 6 && (pw === p || p.includes(pw) || pw.includes(p));
+  }
+
+  function validateAuthCredentialsClient(phone, password, isSignup = false) {
     if (!isValidIndianPhoneClient(phone)) {
       showToast('❌ गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।');
       return false;
     }
     if (!isValidPasswordClient(password)) {
       showToast('❌ पासवर्ड कम से कम 6 अक्षर या अंक का होना चाहिए!');
+      return false;
+    }
+    if (isSignup && isWeakPasswordClient(password, phone)) {
+      showToast('❌ यह पासवर्ड बहुत आसान है (जैसे 123456, 000000 या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं!');
       return false;
     }
     return true;
@@ -117,8 +160,8 @@
     const populateStates = preserveValue => {
       const prev = preserveValue !== undefined ? preserveValue : stateSel.value;
       const placeholder = state.lang === 'en' ? '-- Select State / UT --' : '-- अपना राज्य चुनें --';
-      stateSel.innerHTML = `<option value="">${placeholder}</option>` +
-        locData.states.map(s => `<option value="${s.hi}" data-en="${s.en}">${getLabel(s.hi, s.en)}</option>`).join('');
+      stateSel.innerHTML = `<option value="">${escapeHtml(placeholder)}</option>` +
+        locData.states.map(s => `<option value="${escapeHtml(s.hi)}" data-en="${escapeHtml(s.en)}">${escapeHtml(getLabel(s.hi, s.en))}</option>`).join('');
       if (prev) {
         const match = [...stateSel.options].find(o => o.value === prev || o.dataset.en === prev);
         if (match) stateSel.value = match.value;
@@ -143,7 +186,7 @@
       const loadingLbl = state.lang === 'en' ? 'Loading villages...' : 'गाँवों की सूची आ रही है...';
 
       if (!districtVal) {
-        villageSel.innerHTML = `<option value="">${choosePh}</option><option value="__custom__">${customLbl}</option>`;
+        villageSel.innerHTML = `<option value="">${escapeHtml(choosePh)}</option><option value="__custom__">${escapeHtml(customLbl)}</option>`;
         setCustomVillageVisible(false);
         return;
       }
@@ -151,9 +194,9 @@
       const seed = locData.popularVillages[districtEn] || [];
       const renderOptions = (items, currentChoice, isLoading) => {
         const unique = [...new Set(items.filter(Boolean))];
-        let html = `<option value="">${isLoading && !unique.length ? loadingLbl : choosePh}</option>`;
-        html += unique.map(v => `<option value="${v}">${v}</option>`).join('');
-        html += `<option value="__custom__">${customLbl}</option>`;
+        let html = `<option value="">${escapeHtml(isLoading && !unique.length ? loadingLbl : choosePh)}</option>`;
+        html += unique.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+        html += `<option value="__custom__">${escapeHtml(customLbl)}</option>`;
         villageSel.innerHTML = html;
 
         if (currentChoice === '__custom__') {
@@ -195,8 +238,8 @@
       const stObj = locData.states.find(s => s.hi === stateSel.value || s.en === stateSel.value);
       const placeholder = state.lang === 'en' ? '-- Select District --' : '-- अपना जिला चुनें --';
       const districts = stObj ? stObj.districts.map(locData.parseDistrictEntry) : [];
-      districtSel.innerHTML = `<option value="">${placeholder}</option>` +
-        districts.map(d => `<option value="${d.hi}" data-en="${d.en}">${getLabel(d.hi, d.en)}</option>`).join('');
+      districtSel.innerHTML = `<option value="">${escapeHtml(placeholder)}</option>` +
+        districts.map(d => `<option value="${escapeHtml(d.hi)}" data-en="${escapeHtml(d.en)}">${escapeHtml(getLabel(d.hi, d.en))}</option>`).join('');
       if (prevD) {
         const match = [...districtSel.options].find(o => o.value === prevD || o.dataset.en === prevD);
         if (match) {
@@ -327,6 +370,10 @@
     $('form-delivery').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'delivery');
     if ($('form-signin')) $('form-signin').classList.toggle('hidden', isAdmin || authMode !== 'signin');
     if ($('form-admin')) $('form-admin').classList.toggle('hidden', !isAdmin);
+    if ($('si-role-indicator')) {
+      const roleKey = authRole === 'vayapari' ? 'vayapariLoginTab' : (authRole === 'delivery' ? 'deliveryLoginTab' : 'kissanLoginTab');
+      $('si-role-indicator').textContent = `(${window.t(roleKey, state.lang)})`;
+    }
   }
 
   function syncAdminRoute() {
@@ -387,7 +434,7 @@
       e.preventDefault();
       const phone = $('si-phone').value.trim();
       const password = $('si-password').value.trim();
-      if (!validateAuthCredentialsClient(phone, password)) return;
+      if (!validateAuthCredentialsClient(phone, password, false)) return;
       try {
         const res = await api('/api/auth/signin', {
           method: 'POST',
@@ -400,12 +447,14 @@
             humanToken: state.humanToken
           })
         });
-        state.token = res.token;
+        state.authenticated = true;
         state.user = res.user;
-        localStorage.setItem('mk_token', res.token);
+        localStorage.removeItem('mk_token');
         showToast('✅ साइन इन सफल!');
+        loadHumanChallenge();
         await enterApp();
       } catch (err) {
+        loadHumanChallenge();
         showToast('❌ ' + err.message);
       }
     });
@@ -416,7 +465,7 @@
     e.preventDefault();
     const phone = $('k-phone').value.trim();
     const password = $('k-password').value.trim();
-    if (!validateAuthCredentialsClient(phone, password)) return;
+    if (!validateAuthCredentialsClient(phone, password, true)) return;
     const loc = kissanPicker
       ? kissanPicker.getValues()
       : {
@@ -439,12 +488,14 @@
           humanToken: state.humanToken
         })
       });
-      state.token = res.token;
+      state.authenticated = true;
       state.user = res.user;
-      localStorage.setItem('mk_token', res.token);
-      showToast('✅ किसान लॉगिन सफल!');
+      localStorage.removeItem('mk_token');
+      showToast('✅ किसान खाता तैयार व लॉगिन सफल!');
+      loadHumanChallenge();
       await enterApp();
     } catch (err) {
+      loadHumanChallenge();
       showToast('❌ ' + err.message);
     }
   });
@@ -454,7 +505,7 @@
     e.preventDefault();
     const phone = $('v-phone').value.trim();
     const password = $('v-password').value.trim();
-    if (!validateAuthCredentialsClient(phone, password)) return;
+    if (!validateAuthCredentialsClient(phone, password, true)) return;
     try {
       const res = await api('/api/auth/vayapari-login', {
         method: 'POST',
@@ -469,12 +520,14 @@
           humanToken: state.humanToken
         })
       });
-      state.token = res.token;
+      state.authenticated = true;
       state.user = res.user;
-      localStorage.setItem('mk_token', res.token);
-      showToast('✅ व्यापारी लॉगिन सफल!');
+      localStorage.removeItem('mk_token');
+      showToast('✅ व्यापारी खाता तैयार व लॉगिन सफल!');
+      loadHumanChallenge();
       await enterApp();
     } catch (err) {
+      loadHumanChallenge();
       showToast('❌ ' + err.message);
     }
   });
@@ -484,7 +537,7 @@
       e.preventDefault();
       const phone = $('d-phone').value.trim();
       const password = $('d-password').value.trim();
-      if (!validateAuthCredentialsClient(phone, password)) return;
+      if (!validateAuthCredentialsClient(phone, password, true)) return;
       try {
         const res = await api('/api/auth/delivery-login', {
           method: 'POST',
@@ -500,12 +553,14 @@
             humanToken: state.humanToken
           })
         });
-        state.token = res.token;
+        state.authenticated = true;
         state.user = res.user;
-        localStorage.setItem('mk_token', res.token);
-        showToast('✅ डिलीवरी पार्टनर लॉगिन सफल!');
+        localStorage.removeItem('mk_token');
+        showToast('✅ डिलीवरी खाता तैयार! एडमिन सत्यापन के बाद ऑर्डर दिखेंगे।');
+        loadHumanChallenge();
         await enterApp();
       } catch (err) {
+        loadHumanChallenge();
         showToast('❌ ' + err.message);
       }
     });
@@ -525,20 +580,23 @@
             humanToken: state.humanToken
           })
         });
-        state.token = res.token;
+        state.authenticated = true;
         state.user = res.user;
-        localStorage.setItem('mk_token', res.token);
+        localStorage.removeItem('mk_token');
         showToast('👑 वेबसाइट मालिक लॉगिन सफल!');
+        loadHumanChallenge();
         await enterApp();
       } catch (err) {
+        loadHumanChallenge();
         showToast('❌ ' + err.message);
       }
     });
   }
 
-  $('btn-logout').addEventListener('click', () => {
+  $('btn-logout').addEventListener('click', async () => {
+    await api('/api/auth/logout', { method: 'POST', body: '{}' }).catch(() => {});
     localStorage.removeItem('mk_token');
-    state.token = '';
+    state.authenticated = false;
     state.user = null;
     state.cart = [];
     $('btn-logout').classList.add('hidden');
@@ -562,6 +620,7 @@
     }
     authRole = 'kissan';
     authMode = 'signup';
+    loadHumanChallenge();
     renderAuthForms();
   });
 
@@ -648,15 +707,15 @@
     const updated = state.overview.marketUpdatedAt || '';
     const g = state.overview.agentGuard;
     ticker.innerHTML =
-      `<span>📍 ${T('tickerLabel')}</span>` +
+      `<span>📍 ${escapeHtml(T('tickerLabel'))}</span>` +
       top
         .map(
           it =>
-            `<span>${D(it.crop)} <strong>₹${it.modal}/${T('quintalShort')}</strong> (${it.trend})</span>`
+            `<span>${escapeHtml(D(it.crop))} <strong>₹${escapeHtml(it.modal)}/${escapeHtml(T('quintalShort'))}</strong> (${escapeHtml(it.trend)})</span>`
         )
         .join('') +
-      (g ? `<span style="color:#86efac;">🛡️ ${g.status} (#${g.checksRun})</span>` : '') +
-      (updated ? `<span style="color:#a7f3d0;">🕒 ${updated}</span>` : '') +
+      (g ? `<span style="color:#86efac;">🛡️ ${escapeHtml(g.status)} (#${escapeHtml(g.checksRun)})</span>` : '') +
+      (updated ? `<span style="color:#a7f3d0;">🕒 ${escapeHtml(updated)}</span>` : '') +
       `<button id="btn-refresh-market" type="button" style="background:#f59e0b;color:#111;border:none;border-radius:6px;padding:2px 8px;font-weight:800;cursor:pointer;font-size:12px;">🔄</button>`;
 
     const btn = $('btn-refresh-market');
@@ -685,7 +744,7 @@
 
     const agLive = $('ag-guard-live');
     if (agLive && res.agentGuard) {
-      agLive.innerHTML = `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${res.agentGuard.status} • <strong>कुल जांच:</strong> #${res.agentGuard.checksRun} • <strong>समय:</strong> ${res.agentGuard.lastCheckedAt} • <strong>जांचे गए भाव:</strong> ${res.agentGuard.checkedMandiCount} मंडी + ${res.agentGuard.checkedProductCount} स्टोर${res.agentGuard.alerts && res.agentGuard.alerts.length ? '<div style="color:#b91c1c;margin-top:6px;">⚠️ ' + res.agentGuard.alerts.join(' | ') + '</div>' : ''}`;
+      agLive.innerHTML = `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${escapeHtml(res.agentGuard.status)} • <strong>कुल जांच:</strong> #${escapeHtml(res.agentGuard.checksRun)} • <strong>समय:</strong> ${escapeHtml(res.agentGuard.lastCheckedAt)} • <strong>जांचे गए भाव:</strong> ${escapeHtml(res.agentGuard.checkedMandiCount)} मंडी + ${escapeHtml(res.agentGuard.checkedProductCount)} स्टोर${res.agentGuard.alerts && res.agentGuard.alerts.length ? '<div style="color:#b91c1c;margin-top:6px;">⚠️ ' + res.agentGuard.alerts.map(a => escapeHtml(a)).join(' | ') + '</div>' : ''}`;
     }
 
     if ((forceViewRefresh || pricesChanged) && state.user && state.user.role === 'kissan') {
@@ -702,7 +761,7 @@
   function startMarketPolling() {
     if (marketPollTimer) clearInterval(marketPollTimer);
     marketPollTimer = setInterval(async () => {
-      if (!state.token || !state.user) return;
+      if (!state.authenticated || !state.user) return;
       try {
         const res = await api('/api/market/live');
         applyMarketSnapshot(res);
@@ -805,10 +864,13 @@
 
   function formatUserAddress(u, boldVillage = false) {
     const T = k => window.t(k, state.lang);
+    const vSafe = escapeHtml(u.village || '');
+    const dSafe = escapeHtml(u.district || '');
+    const sSafe = escapeHtml(u.state || '');
     return [
-      u.village ? `${T('villageLbl')}: ${boldVillage ? `<strong>${u.village}</strong>` : u.village}` : '',
-      u.district ? `${T('districtLbl')}: ${u.district}` : '',
-      u.state || ''
+      u.village ? `${escapeHtml(T('villageLbl'))}: ${boldVillage ? `<strong>${vSafe}</strong>` : vSafe}` : '',
+      u.district ? `${escapeHtml(T('districtLbl'))}: ${dSafe}` : '',
+      sSafe
     ].filter(Boolean).join(', ');
   }
 
@@ -822,8 +884,8 @@
       <div class="home-split">
         <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:center;">
           <div>
-            <span class="badge">${u.aiSubscribed ? '✅ ' + T('aiActiveBadge') : '🌾 ' + T('farmerAccount')}</span>
-            <h2 style="color:var(--forest);font-size:24px;margin-top:8px;">🙏 ${T('namaste')}, ${u.name} ${T('ji')}</h2>
+            <span class="badge">${u.aiSubscribed ? '✅ ' + escapeHtml(T('aiActiveBadge')) : '🌾 ' + escapeHtml(T('farmerAccount'))}</span>
+            <h2 style="color:var(--forest);font-size:24px;margin-top:8px;">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)} ${escapeHtml(T('ji'))}</h2>
             <p style="color:var(--muted);font-size:14px;margin-top:4px;">
               📍 ${formatUserAddress(u, true)}
             </p>
@@ -959,13 +1021,13 @@
       $('mandi-cards').innerHTML = items.map(item => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <strong style="font-size:17px;">${D(item.crop)}</strong>
-            <span class="badge">${item.trend}</span>
+            <strong style="font-size:17px;">${escapeHtml(D(item.crop))}</strong>
+            <span class="badge">${escapeHtml(item.trend)}</span>
           </div>
-          <div style="font-size:12px;color:var(--muted);">${D(item.category || '')}</div>
-          <div class="price-big">₹${item.modal} <span style="font-size:13px;font-weight:600;">${D(item.unit)}</span></div>
-          <div style="font-size:14px;color:var(--muted);">${T('minLbl')}: ₹${item.min} | ${T('maxLbl')}: ₹${item.max}</div>
-          <div style="font-size:14px;">📍 ${D(item.mandi)} (${D(item.state)})</div>
+          <div style="font-size:12px;color:var(--muted);">${escapeHtml(D(item.category || ''))}</div>
+          <div class="price-big">₹${escapeHtml(item.modal)} <span style="font-size:13px;font-weight:600;">${escapeHtml(D(item.unit))}</span></div>
+          <div style="font-size:14px;color:var(--muted);">${escapeHtml(T('minLbl'))}: ₹${escapeHtml(item.min)} | ${escapeHtml(T('maxLbl'))}: ₹${escapeHtml(item.max)}</div>
+          <div style="font-size:14px;">📍 ${escapeHtml(D(item.mandi))} (${escapeHtml(D(item.state))})</div>
         </div>
       `).join('') || '<p>No results.</p>';
     };
@@ -1008,35 +1070,35 @@
       }
       const t = w.today;
       box.innerHTML = `
-        <div class="notice-badge">📡 ${w.source || 'लाइव मौसम'} ${w.observedAt ? `• 🕒 अपडेट: ${w.observedAt}` : ''}</div>
+        <div class="notice-badge">📡 ${escapeHtml(w.source || 'लाइव मौसम')} ${w.observedAt ? `• 🕒 अपडेट: ${escapeHtml(w.observedAt)}` : ''}</div>
         <div class="card" style="background:linear-gradient(135deg,#ecfdf5,#fefce8);">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
             <div>
-              <div style="font-size:13px;color:var(--muted);">📍 ${w.locationName || [u.village, u.district].filter(Boolean).join(', ')}</div>
-              <div style="font-size:42px;font-weight:900;color:var(--green-dark);">${t.temp || ''}</div>
-              <div style="font-size:18px;font-weight:700;">${D(t.condition || '')} ${t.feelsLike ? `<span style="font-size:13px;color:var(--muted);">(महसूस: ${t.feelsLike})</span>` : ''}</div>
+              <div style="font-size:13px;color:var(--muted);">📍 ${escapeHtml(w.locationName || [u.village, u.district].filter(Boolean).join(', '))}</div>
+              <div style="font-size:42px;font-weight:900;color:var(--green-dark);">${escapeHtml(t.temp || '')}</div>
+              <div style="font-size:18px;font-weight:700;">${escapeHtml(D(t.condition || ''))} ${t.feelsLike ? `<span style="font-size:13px;color:var(--muted);">(महसूस: ${escapeHtml(t.feelsLike)})</span>` : ''}</div>
             </div>
             <div style="font-size:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px 14px;min-width:240px;">
-              <div>💧 ${T('humidity')}: <strong>${t.humidity || '-'}</strong></div>
-              <div>🌬️ ${T('wind')}: <strong>${t.wind || '-'}</strong></div>
-              <div>🌧️ ${T('rainChance')}: <strong>${t.rainChance || '-'}</strong></div>
-              ${t.precipitationMm !== undefined ? `<div>☔ वर्षा: <strong>${t.precipitationMm}</strong></div>` : ''}
-              ${t.cloudCover !== undefined ? `<div>☁️ बादल: <strong>${t.cloudCover}</strong></div>` : ''}
-              ${t.pressure !== undefined ? `<div>🧭 दबाव: <strong>${t.pressure}</strong></div>` : ''}
-              ${t.sunrise ? `<div>🌅 सूर्योदय: <strong>${t.sunrise}</strong></div>` : ''}
-              ${t.sunset ? `<div>🌇 सूर्यास्त: <strong>${t.sunset}</strong></div>` : ''}
+              <div>💧 ${escapeHtml(T('humidity'))}: <strong>${escapeHtml(t.humidity || '-')}</strong></div>
+              <div>🌬️ ${escapeHtml(T('wind'))}: <strong>${escapeHtml(t.wind || '-')}</strong></div>
+              <div>🌧️ ${escapeHtml(T('rainChance'))}: <strong>${escapeHtml(t.rainChance || '-')}</strong></div>
+              ${t.precipitationMm !== undefined ? `<div>☔ वर्षा: <strong>${escapeHtml(t.precipitationMm)}</strong></div>` : ''}
+              ${t.cloudCover !== undefined ? `<div>☁️ बादल: <strong>${escapeHtml(t.cloudCover)}</strong></div>` : ''}
+              ${t.pressure !== undefined ? `<div>🧭 दबाव: <strong>${escapeHtml(t.pressure)}</strong></div>` : ''}
+              ${t.sunrise ? `<div>🌅 सूर्योदय: <strong>${escapeHtml(t.sunrise)}</strong></div>` : ''}
+              ${t.sunset ? `<div>🌇 सूर्यास्त: <strong>${escapeHtml(t.sunset)}</strong></div>` : ''}
             </div>
           </div>
-          <div class="notice-badge" style="margin-top:12px;margin-bottom:0;">🌱 ${T('farmAdvisory')}: ${D(t.advisory || '')}</div>
+          <div class="notice-badge" style="margin-top:12px;margin-bottom:0;">🌱 ${escapeHtml(T('farmAdvisory'))}: ${escapeHtml(D(t.advisory || ''))}</div>
         </div>
         <h3 style="margin:12px 0 8px;">📅 7 दिन का असली मौसम पूर्वानुमान</h3>
         <div class="cards-grid">
           ${(w.forecast || []).map(f => `
             <div class="item-card" style="text-align:center;">
-              <div style="font-size:32px;">${f.icon}</div>
-              <strong>${D(f.day)}</strong>
-              <div style="font-size:18px;font-weight:800;color:var(--green-dark);">${f.temp}</div>
-              <div style="font-size:13px;color:var(--muted);">${T('rainChance')}: ${f.rain}</div>
+              <div style="font-size:32px;">${escapeHtml(f.icon)}</div>
+              <strong>${escapeHtml(D(f.day))}</strong>
+              <div style="font-size:18px;font-weight:800;color:var(--green-dark);">${escapeHtml(f.temp)}</div>
+              <div style="font-size:13px;color:var(--muted);">${escapeHtml(T('rainChance'))}: ${escapeHtml(f.rain)}</div>
             </div>
           `).join('')}
         </div>
@@ -1105,13 +1167,13 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <div>
             <strong style="color:var(--forest);">🆕 समय-समय पर ताज़ा सरकारी योजना व सब्सिडी अपडेट्स</strong>
-            <div style="font-size:12px;color:var(--muted);">अंतिम सिंक: ${syncedAt || 'लाइव'}</div>
+            <div style="font-size:12px;color:var(--muted);">अंतिम सिंक: ${escapeHtml(syncedAt || 'लाइव')}</div>
           </div>
-          <button type="button" id="${refreshBtnId}" class="btn btn-gold btn-sm">🔄 नई योजनाएं अभी ताज़ा करें</button>
+          <button type="button" id="${escapeHtml(refreshBtnId)}" class="btn btn-gold btn-sm">🔄 नई योजनाएं अभी ताज़ा करें</button>
         </div>
         ${(updates && updates.length) ? `
           <ul style="padding-left:18px;margin-top:8px;font-size:13px;display:flex;flex-direction:column;gap:5px;">
-            ${updates.slice(0, 5).map(u => `<li><a href="${u.url}" target="_blank" rel="noopener" style="color:var(--green-dark);font-weight:700;">${u.title}</a> <span style="color:var(--muted);">(${u.publishedAt})</span></li>`).join('')}
+            ${updates.slice(0, 5).map(u => `<li><a href="${escapeHtml(safeHttpUrl(u.url))}" target="_blank" rel="noopener" style="color:var(--green-dark);font-weight:700;">${escapeHtml(u.title)}</a> <span style="color:var(--muted);">(${escapeHtml(u.publishedAt)})</span></li>`).join('')}
           </ul>
         ` : '<div style="font-size:13px;color:var(--muted);margin-top:6px;">सरकारी पोर्टल अपडेट्स सिंक करने के लिए ऊपर "ताज़ा करें" बटन दबाएं।</div>'}
       </div>
@@ -1151,29 +1213,29 @@
       );
       $('yojana-cards').innerHTML = list.map(y => `
         <div class="item-card">
-          ${y.category ? `<span class="badge">${y.category}</span>` : ''}
-          <strong style="font-size:18px;color:var(--green-dark);">${D(y.name)}</strong>
-          <p style="font-size:14px;">${D(y.benefit)}</p>
-          ${y.eligibility ? `<div style="font-size:13px;color:var(--forest);"><strong>✅ पात्रता:</strong> ${y.eligibility}</div>` : ''}
+          ${y.category ? `<span class="badge">${escapeHtml(y.category)}</span>` : ''}
+          <strong style="font-size:18px;color:var(--green-dark);">${escapeHtml(D(y.name))}</strong>
+          <p style="font-size:14px;">${escapeHtml(D(y.benefit))}</p>
+          ${y.eligibility ? `<div style="font-size:13px;color:var(--forest);"><strong>✅ पात्रता:</strong> ${escapeHtml(y.eligibility)}</div>` : ''}
           <div style="font-size:14px;background:#f9fafb;padding:8px;border-radius:8px;">
-            <div>📅 <strong>${T('startDate')}:</strong> ${D(y.startDate)}</div>
-            <div>⏳ <strong>${T('endDate')}:</strong> ${D(y.endDate)}</div>
+            <div>📅 <strong>${escapeHtml(T('startDate'))}:</strong> ${escapeHtml(D(y.startDate))}</div>
+            <div>⏳ <strong>${escapeHtml(T('endDate'))}:</strong> ${escapeHtml(D(y.endDate))}</div>
           </div>
           <div style="font-size:14px;">
-            <strong>📄 ${T('reqDocs')}:</strong>
+            <strong>📄 ${escapeHtml(T('reqDocs'))}:</strong>
             <ul style="padding-left:18px;margin-top:4px;">
-              ${(y.documents || []).map(d => `<li>${D(d)}</li>`).join('')}
+              ${(y.documents || []).map(d => `<li>${escapeHtml(D(d))}</li>`).join('')}
             </ul>
           </div>
           ${(y.steps && y.steps.length) ? `
             <div style="font-size:13px;background:#f0fdf4;padding:10px;border-radius:10px;border-left:3px solid var(--leaf);">
-              <strong style="color:var(--forest);">📋 ${T('howToApplyLbl')}</strong>
+              <strong style="color:var(--forest);">📋 ${escapeHtml(T('howToApplyLbl'))}</strong>
               <div style="margin-top:5px;display:flex;flex-direction:column;gap:4px;">
-                ${y.steps.map(st => `<div>${st}</div>`).join('')}
+                ${y.steps.map(st => `<div>${escapeHtml(st)}</div>`).join('')}
               </div>
             </div>
           ` : ''}
-          <a href="${y.officialUrl}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 ${T('openOfficialSite')}</a>
+          <a href="${escapeHtml(safeHttpUrl(y.officialUrl))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 ${escapeHtml(T('openOfficialSite'))}</a>
         </div>
       `).join('') || '<p style="color:var(--muted);">कोई योजना नहीं मिली।</p>';
     };
@@ -1249,27 +1311,27 @@
           ${subs.map(s => `
             <div class="item-card">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <span class="badge">${D(s.category)}</span>
-                <span class="badge" style="background:var(--gold-soft);color:#92400e;">${s.percentGeneral}%–${s.percentSmall}%</span>
+                <span class="badge">${escapeHtml(D(s.category))}</span>
+                <span class="badge" style="background:var(--gold-soft);color:#92400e;">${escapeHtml(s.percentGeneral)}%–${escapeHtml(s.percentSmall)}%</span>
               </div>
-              <strong style="font-size:17px;color:var(--forest);">${D(s.name)}</strong>
-              <p style="font-size:14px;">${D(s.benefit)}</p>
-              <div style="font-size:13px;">⏳ <strong>${T('lastDateLbl')}:</strong> ${D(s.lastDate)}</div>
+              <strong style="font-size:17px;color:var(--forest);">${escapeHtml(D(s.name))}</strong>
+              <p style="font-size:14px;">${escapeHtml(D(s.benefit))}</p>
+              <div style="font-size:13px;">⏳ <strong>${escapeHtml(T('lastDateLbl'))}:</strong> ${escapeHtml(D(s.lastDate))}</div>
               <div style="font-size:13px;">
-                <strong>📄 ${T('reqDocs')}:</strong>
+                <strong>📄 ${escapeHtml(T('reqDocs'))}:</strong>
                 <ul style="padding-left:18px;margin-top:4px;">
-                  ${s.documents.map(d => `<li>${D(d)}</li>`).join('')}
+                  ${s.documents.map(d => `<li>${escapeHtml(D(d))}</li>`).join('')}
                 </ul>
               </div>
               ${(s.steps && s.steps.length) ? `
                 <div style="font-size:13px;background:#f0fdf4;padding:10px;border-radius:10px;border-left:3px solid var(--leaf);">
-                  <strong style="color:var(--forest);">📋 ${T('howToApplyLbl')}</strong>
+                  <strong style="color:var(--forest);">📋 ${escapeHtml(T('howToApplyLbl'))}</strong>
                   <div style="margin-top:5px;display:flex;flex-direction:column;gap:4px;">
-                    ${s.steps.map(st => `<div>${st}</div>`).join('')}
+                    ${s.steps.map(st => `<div>${escapeHtml(st)}</div>`).join('')}
                   </div>
                 </div>
               ` : ''}
-              <a href="${s.officialUrl}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 ${T('openOfficialSite')}</a>
+              <a href="${escapeHtml(safeHttpUrl(s.officialUrl))}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 ${escapeHtml(T('openOfficialSite'))}</a>
             </div>
           `).join('')}
         </div>
@@ -1285,14 +1347,14 @@
       $('sub-apps-list').innerHTML = list.map(a => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>${a.id}</strong>
-            <span class="badge">${a.subsidyPercent}% (${a.status})</span>
+            <strong>${escapeHtml(a.id)}</strong>
+            <span class="badge">${escapeHtml(a.subsidyPercent)}% (${escapeHtml(a.status)})</span>
           </div>
-          <div><strong>${D(a.subsidyName)}</strong></div>
-          <div style="font-size:13px;color:var(--forest);">श्रेणी: ${a.farmerCategory || ''}${a.note ? ` • विवरण: ${a.note}` : ''}</div>
-          <div style="font-size:12px;color:var(--muted);">👨‍🌾 ${a.farmerName} • 📍 ${a.address}</div>
+          <div><strong>${escapeHtml(D(a.subsidyName))}</strong></div>
+          <div style="font-size:13px;color:var(--forest);">श्रेणी: ${escapeHtml(a.farmerCategory || '')}${a.note ? ` • विवरण: ${escapeHtml(a.note)}` : ''}</div>
+          <div style="font-size:12px;color:var(--muted);">👨‍🌾 ${escapeHtml(a.farmerName)} • 📍 ${escapeHtml(a.address)}</div>
         </div>
-      `).join('') || `<p style="color:var(--muted);">${T('noRequests')}</p>`;
+      `).join('') || `<p style="color:var(--muted);">${escapeHtml(T('noRequests'))}</p>`;
     };
     drawApps();
 
@@ -1350,12 +1412,12 @@
       <div class="card">
         ${backHeader('👤 ' + T('accountTitle'))}
         <div class="notice-badge">
-          📱 ${u.phone} • ${u.aiSubscribed ? '✅ ' + T('aiActiveBadge') : '🌾 ' + T('farmerAccount')}
+          📱 ${escapeHtml(u.phone)} • ${u.aiSubscribed ? '✅ ' + escapeHtml(T('aiActiveBadge')) : '🌾 ' + escapeHtml(T('farmerAccount'))}
         </div>
         <form id="account-form" class="form-grid" style="margin-bottom:18px;">
           <div class="form-full">
-            <label>${T('fullName')}</label>
-            <input id="acc-name" type="text" value="${u.name}" required />
+            <label>${escapeHtml(T('fullName'))}</label>
+            <input id="acc-name" type="text" maxlength="80" value="${escapeHtml(u.name || '')}" required />
           </div>
           <div>
             <label>${T('state')}</label>
@@ -1380,13 +1442,13 @@
           <div class="item-card">
             <strong>🛒 स्टोर ऑर्डर (${orders.length})</strong>
             <div style="font-size:13px;color:var(--muted);">
-              ${orders.length ? orders.slice(0, 3).map(o => `<div>• ${o.id} — ₹${o.total} (${o.status})</div>`).join('') : 'अभी कोई ऑर्डर नहीं।'}
+              ${orders.length ? orders.slice(0, 3).map(o => `<div>• ${escapeHtml(o.id)} — ₹${escapeHtml(o.total)} (${escapeHtml(o.status)})</div>`).join('') : 'अभी कोई ऑर्डर नहीं।'}
             </div>
           </div>
           <div class="item-card">
             <strong>💰 सब्सिडी आवेदन (${subs.length})</strong>
             <div style="font-size:13px;color:var(--muted);">
-              ${subs.length ? subs.slice(0, 3).map(s => `<div>• ${s.id} — ${s.subsidyName} (${s.status})</div>`).join('') : 'अभी कोई आवेदन नहीं।'}
+              ${subs.length ? subs.slice(0, 3).map(s => `<div>• ${escapeHtml(s.id)} — ${escapeHtml(s.subsidyName)} (${escapeHtml(s.status)})</div>`).join('') : 'अभी कोई आवेदन नहीं।'}
             </div>
           </div>
         </div>
@@ -1586,11 +1648,11 @@
       $('fb-list').innerHTML = items.map(f => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;">
-            <strong>👨‍🌾 ${f.userName}</strong>
-            <span class="badge">${'⭐'.repeat(f.rating)}</span>
+            <strong>👨‍🌾 ${escapeHtml(f.userName)}</strong>
+            <span class="badge">${'⭐'.repeat(Math.max(1, Math.min(5, Number(f.rating || 5))))}</span>
           </div>
-          <div style="font-size:12px;color:var(--muted);">${f.category}</div>
-          <p style="font-size:14px;">${f.message}</p>
+          <div style="font-size:12px;color:var(--muted);">${escapeHtml(f.category)}</div>
+          <p style="font-size:14px;">${escapeHtml(f.message)}</p>
         </div>
       `).join('') || '<p style="color:var(--muted);">अभी कोई फीडबैक नहीं है।</p>';
     };
@@ -1648,16 +1710,16 @@
       $('guide-cards').innerHTML = list.map(g => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span style="font-size:32px;">${g.emoji}</span>
+            <span style="font-size:32px;">${escapeHtml(g.emoji)}</span>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <span class="badge">${D(g.crop)}</span>
-              ${g.season ? `<span class="badge" style="background:var(--gold-soft);color:#92400e;">${g.season}</span>` : ''}
+              <span class="badge">${escapeHtml(D(g.crop))}</span>
+              ${g.season ? `<span class="badge" style="background:var(--gold-soft);color:#92400e;">${escapeHtml(g.season)}</span>` : ''}
             </div>
           </div>
-          <strong style="font-size:18px;color:var(--danger);">${D(g.disease)}</strong>
-          ${g.whenOccurs ? `<div style="font-size:13px;background:#fff8e1;padding:7px 9px;border-radius:8px;border-left:3px solid #f59e0b;">⏰ <strong>कब होती है:</strong> ${g.whenOccurs}</div>` : ''}
-          <p style="font-size:14px;"><strong>🔍 ${T('symptoms')}:</strong> ${D(g.symptoms)}</p>
-          <p style="font-size:14px;color:var(--green-dark);background:#f0fdf4;padding:8px 10px;border-radius:8px;"><strong>💊 ${T('treatment')}:</strong> ${D(g.solution)}</p>
+          <strong style="font-size:18px;color:var(--danger);">${escapeHtml(D(g.disease))}</strong>
+          ${g.whenOccurs ? `<div style="font-size:13px;background:#fff8e1;padding:7px 9px;border-radius:8px;border-left:3px solid #f59e0b;">⏰ <strong>कब होती है:</strong> ${escapeHtml(g.whenOccurs)}</div>` : ''}
+          <p style="font-size:14px;"><strong>🔍 ${escapeHtml(T('symptoms'))}:</strong> ${escapeHtml(D(g.symptoms))}</p>
+          <p style="font-size:14px;color:var(--green-dark);background:#f0fdf4;padding:8px 10px;border-radius:8px;"><strong>💊 ${escapeHtml(T('treatment'))}:</strong> ${escapeHtml(D(g.solution))}</p>
         </div>
       `).join('') || '<p style="color:var(--muted);">कोई रोग जानकारी नहीं मिली।</p>';
     };
@@ -1704,12 +1766,12 @@
       $('sell-listings').innerHTML = state.overview.cropListings.map(l => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;">
-            <strong style="font-size:17px;">🌾 ${D(l.crop)}</strong>
-            <span class="badge">${D(l.status)}</span>
+            <strong style="font-size:17px;">🌾 ${escapeHtml(D(l.crop))}</strong>
+            <span class="badge">${escapeHtml(D(l.status))}</span>
           </div>
-          <div class="price-big">₹${l.expectedPrice} <span style="font-size:13px;">${T('perQuintal')}</span></div>
-          <div>${T('qtyShort')}: <strong>${l.quantityQuintal} ${T('quintalsWord')}</strong></div>
-          <div style="font-size:13px;color:var(--muted);">👨‍🌾 ${l.farmerName} • 📍 ${l.village}, ${l.district}</div>
+          <div class="price-big">₹${escapeHtml(l.expectedPrice)} <span style="font-size:13px;">${escapeHtml(T('perQuintal'))}</span></div>
+          <div>${escapeHtml(T('qtyShort'))}: <strong>${escapeHtml(l.quantityQuintal)} ${escapeHtml(T('quintalsWord'))}</strong></div>
+          <div style="font-size:13px;color:var(--muted);">👨‍🌾 ${escapeHtml(l.farmerName)} • 📍 ${escapeHtml(l.village)}, ${escapeHtml(l.district)}</div>
         </div>
       `).join('') || '<p style="color:var(--muted);">अभी कोई सक्रिय फसल लिस्टिंग नहीं है — ऊपर फॉर्म से अपनी फसल दर्ज करें।</p>';
     };
@@ -1793,14 +1855,14 @@
       $('store-cards').innerHTML = filtered.map(p => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span class="badge">${D(p.category)}${p.subType ? ' • ' + D(p.subType) : ''}</span>
-            <span style="font-size:28px;">${p.emoji}</span>
+            <span class="badge">${escapeHtml(D(p.category))}${p.subType ? ' • ' + escapeHtml(D(p.subType)) : ''}</span>
+            <span style="font-size:28px;">${escapeHtml(p.emoji)}</span>
           </div>
-          <strong style="font-size:16px;">${D(p.name)}</strong>
-          ${p.use ? `<div style="font-size:13px;color:var(--forest);">🌱 ${D(p.use)}</div>` : ''}
-          <div class="price-big">₹${p.price}</div>
-          <div style="font-size:13px;color:var(--muted);">🚚 ${D(p.delivery)}</div>
-          <button class="btn btn-primary btn-sm add-cart-btn" data-id="${p.id}">➕ ${T('addToCart')}</button>
+          <strong style="font-size:16px;">${escapeHtml(D(p.name))}</strong>
+          ${p.use ? `<div style="font-size:13px;color:var(--forest);">🌱 ${escapeHtml(D(p.use))}</div>` : ''}
+          <div class="price-big">₹${escapeHtml(p.price)}</div>
+          <div style="font-size:13px;color:var(--muted);">🚚 ${escapeHtml(D(p.delivery))}</div>
+          <button class="btn btn-primary btn-sm add-cart-btn" data-id="${escapeHtml(p.id)}">➕ ${escapeHtml(T('addToCart'))}</button>
         </div>
       `).join('') || '<p>कोई सामान नहीं मिला।</p>';
 
@@ -1886,15 +1948,18 @@
       );
       $('trader-cards').innerHTML = list.map(v => `
         <div class="item-card">
-          <strong style="font-size:18px;color:var(--green-dark);">🏪 ${v.name}</strong>
-          <div>📱 ${T('mobileLbl')}: <strong>${v.phone}</strong></div>
-          <div>🏘️ ${T('villageLbl')}: <strong>${v.village}</strong> ${v.district ? `(${v.district}${v.state ? ', ' + D(v.state) : ''})` : (v.state ? `(${D(v.state)})` : '')}</div>
-          <div style="font-size:14px;">📍 ${v.address}</div>
-          <div style="font-size:13px;"><span class="badge">${T('buyingLbl')}: ${(v.cropsBuying || []).map(D).join(', ')}</span></div>
-          <div style="font-size:13px;color:var(--muted);">${D(v.rateNote || '')}${v.timings ? ` • 🕒 ${v.timings}` : ''}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong style="font-size:18px;color:var(--green-dark);">🏪 ${escapeHtml(v.name)}</strong>
+            <span class="badge">${v.verifiedByAdmin ? '✅ एडमिन सत्यापित व्यापारी' : '🆕 स्वयं पंजीकृत व्यापारी'}</span>
+          </div>
+          <div>📱 ${escapeHtml(T('mobileLbl'))}: <strong>${escapeHtml(v.phone)}</strong></div>
+          <div>🏘️ ${escapeHtml(T('villageLbl'))}: <strong>${escapeHtml(v.village)}</strong> ${v.district ? `(${escapeHtml(v.district)}${v.state ? ', ' + escapeHtml(D(v.state)) : ''})` : (v.state ? `(${escapeHtml(D(v.state))})` : '')}</div>
+          <div style="font-size:14px;">📍 ${escapeHtml(v.address)}</div>
+          <div style="font-size:13px;"><span class="badge">${escapeHtml(T('buyingLbl'))}: ${escapeHtml((v.cropsBuying || []).map(D).join(', '))}</span></div>
+          <div style="font-size:13px;color:var(--muted);">${escapeHtml(D(v.rateNote || ''))}${v.timings ? ` • 🕒 ${escapeHtml(v.timings)}` : ''}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-            <a href="tel:${v.phone}" class="btn btn-gold btn-sm" style="flex:1;">📞 ${T('callNow')}</a>
-            <button class="btn btn-primary btn-sm req-vayapari-btn" data-id="${v.id}" style="flex:1;">🚜 ${T('sellFromHomeBtn')}</button>
+            <a href="tel:${escapeHtml(safeTel(v.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 ${escapeHtml(T('callNow'))}</a>
+            <button class="btn btn-primary btn-sm req-vayapari-btn" data-id="${escapeHtml(v.id)}" style="flex:1;">🚜 ${escapeHtml(T('sellFromHomeBtn'))}</button>
           </div>
         </div>
       `).join('') || '<p>कोई व्यापारी नहीं मिला।</p>';
@@ -2267,19 +2332,22 @@
     const mandi = state.overview.mandiBhav || [];
     const prods = state.overview.products || [];
     if (!state.overview.pendingAgentPrices) state.overview.pendingAgentPrices = { mandi: [], products: [], generatedAt: null };
+    if (!Array.isArray(state.overview.adminUsers)) state.overview.adminUsers = [];
     let activeTab = 'agent';
 
     const draw = () => {
       const pCount = (state.overview.pendingAgentPrices.mandi || []).length + (state.overview.pendingAgentPrices.products || []).length;
+      const uCount = (state.overview.adminUsers || []).length;
       $('admin-dashboard').innerHTML = `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
-              <h2 style="color:var(--danger);">👑 वेबसाइट मालिक (Admin) प्राइस कंट्रोल — ${u.name}</h2>
-              <p style="color:var(--muted);font-size:14px;">एजेंट से सही भाव मंगवाएं, खुद जांचें कि सही हैं या नहीं, और फिर मंज़ूर करें।</p>
+              <h2 style="color:var(--danger);">👑 वेबसाइट मालिक (Admin) प्राइस व सुरक्षा कंट्रोल — ${escapeHtml(u.name)}</h2>
+              <p style="color:var(--muted);font-size:14px;">एजेंट भाव, पेमेंट गेटवे, AI विज़न तथा व्यापारी/डिलीवरी सत्यापन प्रबंधित करें।</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 प्राइस एजेंट (${pCount})</button>
+              <button type="button" id="adm-tab-users" class="btn ${activeTab === 'users' ? 'btn-primary' : 'btn-outline'} btn-sm">👥 उपयोगकर्ता / सत्यापन${uCount ? ` (${uCount})` : ''}</button>
               <button type="button" id="adm-tab-payments" class="btn ${activeTab === 'payments' ? 'btn-primary' : 'btn-outline'} btn-sm">💳 पेमेंट गेटवे</button>
               <button type="button" id="adm-tab-ai" class="btn ${activeTab === 'ai' ? 'btn-primary' : 'btn-outline'} btn-sm">📸 AI विज़न</button>
               <button type="button" id="adm-tab-mandi" class="btn ${activeTab === 'mandi' ? 'btn-primary' : 'btn-outline'} btn-sm">📊 मंडी भाव (${mandi.length})</button>
@@ -2292,6 +2360,14 @@
       `;
 
       $('adm-tab-agent').addEventListener('click', () => { activeTab = 'agent'; draw(); });
+      $('adm-tab-users').addEventListener('click', async () => {
+        activeTab = 'users';
+        try {
+          const latest = await api('/api/admin/users');
+          if (latest && Array.isArray(latest.users)) state.overview.adminUsers = latest.users;
+        } catch {}
+        draw();
+      });
       $('adm-tab-payments').addEventListener('click', async () => {
         activeTab = 'payments';
         try {
@@ -2324,7 +2400,7 @@
         body.innerHTML = `
           <div class="card">
             <div id="ag-guard-live" class="notice-badge" style="margin-bottom:14px;">
-              ${g ? `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${g.status} • <strong>कुल जांच:</strong> #${g.checksRun} • <strong>समय:</strong> ${g.lastCheckedAt}` : '🛡️ लाइव 1-सेकंड एजेंट निगरानी चालू है...'}
+              ${g ? `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${escapeHtml(g.status)} • <strong>कुल जांच:</strong> #${escapeHtml(g.checksRun)} • <strong>समय:</strong> ${escapeHtml(g.lastCheckedAt)}` : '🛡️ लाइव 1-सेकंड एजेंट निगरानी चालू है...'}
             </div>
             <div class="card" style="background:var(--cream);margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
               <div>
@@ -2346,13 +2422,13 @@
                 <button type="button" id="btn-run-agent-auto" class="btn btn-gold btn-sm">🤖 100% सही भाव सीधे लागू करें</button>
               </div>
             </div>
-            ${pending.generatedAt ? `<div class="notice-badge">🕒 एजेंट द्वारा तैयार: ${pending.generatedAt} • लंबित मंडी भाव: ${pMandi.length} • लंबित स्टोर कीमत: ${pProds.length}</div>` : ''}
+            ${pending.generatedAt ? `<div class="notice-badge">🕒 एजेंट द्वारा तैयार: ${escapeHtml(pending.generatedAt)} • लंबित मंडी भाव: ${pMandi.length} • लंबित स्टोर कीमत: ${pProds.length}</div>` : ''}
 
             ${(pending.liveHeadlines && pending.liveHeadlines.length) ? `
               <div class="card" style="background:#f8fafc;margin-bottom:14px;">
                 <strong>📰 आज की लाइव Google मंडी खबरें (एजेंट द्वारा जांची गईं):</strong>
                 <ul style="padding-left:18px;margin-top:6px;font-size:13px;color:var(--muted);">
-                  ${pending.liveHeadlines.map(h => `<li>${h}</li>`).join('')}
+                  ${pending.liveHeadlines.map(h => `<li>${escapeHtml(h)}</li>`).join('')}
                 </ul>
               </div>
             ` : ''}
@@ -2362,20 +2438,20 @@
               <div class="cards-grid" id="ag-mandi-list">
                 ${pMandi.map(x => `
                   <div class="item-card" style="border-color:var(--gold);">
-                    <strong>${x.crop}</strong>
-                    <div style="font-size:12px;color:var(--muted);">📍 ${x.mandi}</div>
-                    <div style="font-size:13px;">वर्तमान: <strong>₹${x.currentModal}</strong> → एजेंट सुझाव: <strong style="color:#15803d;">₹${x.suggestedModal}</strong></div>
-                    ${x.gateNote ? `<div style="font-size:12px;color:#92400e;font-weight:700;">🛡️ जांच स्थिति: ${x.gateNote}</div>` : ''}
-                    <div style="font-size:12px;background:#f0fdf4;padding:6px 8px;border-radius:8px;color:var(--forest);">📌 स्रोत: ${x.source}</div>
+                    <strong>${escapeHtml(x.crop)}</strong>
+                    <div style="font-size:12px;color:var(--muted);">📍 ${escapeHtml(x.mandi)}</div>
+                    <div style="font-size:13px;">वर्तमान: <strong>₹${escapeHtml(x.currentModal)}</strong> → एजेंट सुझाव: <strong style="color:#15803d;">₹${escapeHtml(x.suggestedModal)}</strong></div>
+                    ${x.gateNote ? `<div style="font-size:12px;color:#92400e;font-weight:700;">🛡️ जांच स्थिति: ${escapeHtml(x.gateNote)}</div>` : ''}
+                    <div style="font-size:12px;background:#f0fdf4;padding:6px 8px;border-radius:8px;color:var(--forest);">📌 स्रोत: ${escapeHtml(x.source)}</div>
                     <label style="font-size:12px;">मुख्य भाव जांचें / बदलें (₹/क्विंटल)</label>
-                    <input type="number" class="ag-m-modal" value="${x.suggestedModal}" />
+                    <input type="number" class="ag-m-modal" value="${escapeHtml(x.suggestedModal)}" />
                     <div style="display:flex;gap:6px;">
-                      <input type="number" class="ag-m-min" value="${x.suggestedMin}" placeholder="Min" />
-                      <input type="number" class="ag-m-max" value="${x.suggestedMax}" placeholder="Max" />
+                      <input type="number" class="ag-m-min" value="${escapeHtml(x.suggestedMin)}" placeholder="Min" />
+                      <input type="number" class="ag-m-max" value="${escapeHtml(x.suggestedMax)}" placeholder="Max" />
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
-                      <button type="button" class="btn btn-primary btn-sm ag-approve-m" data-crop="${x.crop}" style="flex:1;">✅ सही है, लागू करें</button>
-                      <button type="button" class="btn btn-danger btn-sm ag-reject-m" data-crop="${x.crop}">❌</button>
+                      <button type="button" class="btn btn-primary btn-sm ag-approve-m" data-crop="${escapeHtml(x.crop)}" style="flex:1;">✅ सही है, लागू करें</button>
+                      <button type="button" class="btn btn-danger btn-sm ag-reject-m" data-crop="${escapeHtml(x.crop)}">❌</button>
                       <a href="https://www.google.com/search?q=${encodeURIComponent(x.crop + ' ' + x.mandi + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 जांचें</a>
                     </div>
                   </div>
@@ -2388,14 +2464,14 @@
               <div class="cards-grid" id="ag-prod-list">
                 ${pProds.map(p => `
                   <div class="item-card" style="border-color:var(--leaf);">
-                    <span class="badge">${p.category}</span>
-                    <strong>${p.name}</strong>
-                    <div style="font-size:13px;">वर्तमान: <strong>₹${p.currentPrice}</strong> → एजेंट सुझाव: <strong style="color:#15803d;">₹${p.suggestedPrice}</strong></div>
-                    <div style="font-size:12px;background:#f0fdf4;padding:6px 8px;border-radius:8px;color:var(--forest);">📌 स्रोत: ${p.source}</div>
-                    <input type="number" class="ag-p-price" value="${p.suggestedPrice}" />
+                    <span class="badge">${escapeHtml(p.category)}</span>
+                    <strong>${escapeHtml(p.name)}</strong>
+                    <div style="font-size:13px;">वर्तमान: <strong>₹${escapeHtml(p.currentPrice)}</strong> → एजेंट सुझाव: <strong style="color:#15803d;">₹${escapeHtml(p.suggestedPrice)}</strong></div>
+                    <div style="font-size:12px;background:#f0fdf4;padding:6px 8px;border-radius:8px;color:var(--forest);">📌 स्रोत: ${escapeHtml(p.source)}</div>
+                    <input type="number" class="ag-p-price" value="${escapeHtml(p.suggestedPrice)}" />
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                      <button type="button" class="btn btn-primary btn-sm ag-approve-p" data-id="${p.id}" style="flex:1;">✅ सही है, लागू करें</button>
-                      <button type="button" class="btn btn-danger btn-sm ag-reject-p" data-id="${p.id}">❌</button>
+                      <button type="button" class="btn btn-primary btn-sm ag-approve-p" data-id="${escapeHtml(p.id)}" style="flex:1;">✅ सही है, लागू करें</button>
+                      <button type="button" class="btn btn-danger btn-sm ag-reject-p" data-id="${escapeHtml(p.id)}">❌</button>
                       <a href="https://www.google.com/search?q=${encodeURIComponent(p.name + ' mrp india')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 जांचें</a>
                     </div>
                   </div>
@@ -2411,12 +2487,12 @@
                 ${audit.slice(0, 8).map(a => `
                   <div class="item-card">
                     <div style="display:flex;justify-content:space-between;align-items:center;">
-                      <strong>${a.item}</strong>
-                      <span class="badge">${a.time}</span>
+                      <strong>${escapeHtml(a.item)}</strong>
+                      <span class="badge">${escapeHtml(a.time)}</span>
                     </div>
-                    <div>${a.oldRate} → <strong style="color:#15803d;">${a.newRate}</strong></div>
-                    <div style="font-size:12px;color:var(--forest);">${a.status}</div>
-                    <div style="font-size:11px;color:var(--muted);">${a.source}</div>
+                    <div>${escapeHtml(a.oldRate)} → <strong style="color:#15803d;">${escapeHtml(a.newRate)}</strong></div>
+                    <div style="font-size:12px;color:var(--forest);">${escapeHtml(a.status)}</div>
+                    <div style="font-size:11px;color:var(--muted);">${escapeHtml(a.source)}</div>
                   </div>
                 `).join('')}
               </div>
@@ -2521,6 +2597,56 @@
             }
           });
         });
+      } else if (activeTab === 'users') {
+        const usersList = state.overview.adminUsers || [];
+        body.innerHTML = `
+          <div class="card">
+            <h3 style="margin-bottom:8px;">👥 पंजीकृत किसान, व्यापारी व डिलीवरी सत्यापन (${usersList.length})</h3>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
+              डिलीवरी पार्टनर्स को किसानों के ऑर्डर व पते दिखने से पहले यहाँ <strong>सत्यापित (Verify)</strong> करना अनिवार्य है। किसी भी संदिग्ध या नकली खाते को यहीं से निलंबित (Block) करें।
+            </p>
+            <div class="cards-grid">
+              ${usersList.length ? usersList.map(usr => `
+                <div class="item-card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span class="badge">${escapeHtml(usr.role === 'vayapari' ? '🏪 व्यापारी' : (usr.role === 'delivery' ? '🚚 डिलीवरी' : '👨‍🌾 किसान'))}</span>
+                    <span class="badge">${usr.suspended ? '⛔ निलंबित' : (usr.verifiedByAdmin ? '✅ सत्यापित' : '⏳ असत्यापित')}</span>
+                  </div>
+                  <strong>${escapeHtml(usr.name || 'नाम नहीं')} (${escapeHtml(usr.phone || '-')})</strong>
+                  <div style="font-size:13px;color:var(--muted);">
+                    📍 ${escapeHtml([usr.village, usr.district, usr.state, usr.serviceArea].filter(Boolean).join(', ') || usr.address || '-')}
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                    ${(usr.role === 'delivery' || usr.role === 'vayapari') ? `
+                      <button type="button" class="btn ${usr.verifiedByAdmin ? 'btn-outline' : 'btn-primary'} btn-sm adm-usr-verify" data-id="${escapeHtml(usr.id)}" data-next="${usr.verifiedByAdmin ? '0' : '1'}" style="flex:1;">
+                        ${usr.verifiedByAdmin ? '❌ सत्यापन हटाएं' : '✅ सत्यापित करें'}
+                      </button>
+                    ` : ''}
+                    <button type="button" class="btn ${usr.suspended ? 'btn-gold' : 'btn-danger'} btn-sm adm-usr-suspend" data-id="${escapeHtml(usr.id)}" data-next="${usr.suspended ? '0' : '1'}" style="flex:1;">
+                      ${usr.suspended ? '🔓 बहाल करें' : '⛔ ब्लॉक करें'}
+                    </button>
+                  </div>
+                </div>
+              `).join('') : '<p style="color:var(--muted);">अभी कोई पंजीकृत उपयोगकर्ता नहीं है।</p>'}
+            </div>
+          </div>
+        `;
+        body.querySelectorAll('.adm-usr-verify, .adm-usr-suspend').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const payload = { userId: btn.dataset.id };
+            if (btn.classList.contains('adm-usr-verify')) payload.verifiedByAdmin = btn.dataset.next === '1';
+            else payload.suspended = btn.dataset.next === '1';
+            try {
+              const res = await api('/api/admin/users/moderate', { method: 'POST', body: JSON.stringify(payload) });
+              const idx = (state.overview.adminUsers || []).findIndex(x => x.id === res.user.id);
+              if (idx >= 0) state.overview.adminUsers[idx] = res.user;
+              showToast('✅ उपयोगकर्ता स्थिति अपडेट हो गई!');
+              draw();
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            }
+          });
+        });
       } else if (activeTab === 'mandi') {
         body.innerHTML = `
           <div class="card">
@@ -2549,16 +2675,16 @@
           const list = mandi.filter(m => !q || m.crop.toLowerCase().includes(q) || m.mandi.toLowerCase().includes(q));
           $('adm-mandi-list').innerHTML = list.map(m => `
             <div class="item-card">
-              <strong>${m.crop}</strong>
-              <div style="font-size:12px;color:var(--muted);">📍 ${m.mandi} (${m.state})</div>
+              <strong>${escapeHtml(m.crop)}</strong>
+              <div style="font-size:12px;color:var(--muted);">📍 ${escapeHtml(m.mandi)} (${escapeHtml(m.state)})</div>
               <label style="font-size:12px;">मुख्य मंडी भाव (₹/क्विंटल)</label>
-              <input type="number" class="adm-m-modal" value="${m.modal}" />
+              <input type="number" class="adm-m-modal" value="${escapeHtml(m.modal)}" />
               <div style="display:flex;gap:6px;">
-                <input type="number" class="adm-m-min" value="${m.min}" placeholder="Min" />
-                <input type="number" class="adm-m-max" value="${m.max}" placeholder="Max" />
+                <input type="number" class="adm-m-min" value="${escapeHtml(m.min)}" placeholder="Min" />
+                <input type="number" class="adm-m-max" value="${escapeHtml(m.max)}" placeholder="Max" />
               </div>
               <div style="display:flex;gap:6px;">
-                <button type="button" class="btn btn-primary btn-sm adm-save-m" data-crop="${m.crop}" style="flex:1;">💾 सेव करें</button>
+                <button type="button" class="btn btn-primary btn-sm adm-save-m" data-crop="${escapeHtml(m.crop)}" style="flex:1;">💾 सेव करें</button>
                 <a href="https://www.google.com/search?q=${encodeURIComponent(m.crop + ' ' + m.mandi + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 भाव देखें</a>
               </div>
             </div>
@@ -2605,12 +2731,12 @@
           const list = prods.filter(p => !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
           $('adm-store-list').innerHTML = list.map(p => `
             <div class="item-card">
-              <span class="badge">${p.category}</span>
-              <strong>${p.emoji} ${p.name}</strong>
+              <span class="badge">${escapeHtml(p.category)}</span>
+              <strong>${escapeHtml(p.emoji)} ${escapeHtml(p.name)}</strong>
               <label style="font-size:12px;">कीमत (₹)</label>
               <div class="otp-row">
-                <input type="number" class="adm-p-price" value="${p.price}" />
-                <button type="button" class="btn btn-primary btn-sm adm-save-p" data-id="${p.id}">💾 सेव</button>
+                <input type="number" class="adm-p-price" value="${escapeHtml(p.price)}" />
+                <button type="button" class="btn btn-primary btn-sm adm-save-p" data-id="${escapeHtml(p.id)}">💾 सेव</button>
                 <a href="https://www.google.com/search?q=${encodeURIComponent(p.name + ' price india')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍</a>
               </div>
             </div>
@@ -2890,13 +3016,24 @@
 
   function renderDeliveryPortal() {
     const u = state.user;
+    const isVerified = u && u.verifiedByAdmin === true;
     const orders = state.overview.storeOrders || [];
     $('delivery-dashboard').innerHTML = `
       <div class="card">
-        <h2 style="color:var(--forest);">🚚 डिलीवरी पार्टनर पोर्टल — ${u.name}</h2>
-        <p style="color:var(--muted);">
-          📱 ${u.phone} • 🚛 ${u.vehicleType} (${u.vehicleNumber}) • 📍 क्षेत्र: ${u.serviceArea} • ✅ सत्यापित डिलीवरी पार्टनर
-        </p>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div>
+            <h2 style="color:var(--forest);">🚚 डिलीवरी पार्टनर पोर्टल — ${escapeHtml(u.name)}</h2>
+            <p style="color:var(--muted);">
+              📱 ${escapeHtml(u.phone)} • 🚛 ${escapeHtml(u.vehicleType)} (${escapeHtml(u.vehicleNumber)}) • 📍 क्षेत्र: ${escapeHtml(u.serviceArea)}
+            </p>
+          </div>
+          <span class="badge">${isVerified ? '✅ एडमिन सत्यापित डिलीवरी पार्टनर' : '⏳ एडमिन सत्यापन लंबित'}</span>
+        </div>
+        ${!isVerified ? `
+          <div class="notice-badge" style="margin-top:12px;margin-bottom:0;background:#fff8e1;color:#92400e;border-left-color:#f59e0b;">
+            🔒 सुरक्षा नियम: किसानों के नाम, मोबाइल नंबर और घर के पते की सुरक्षा के लिए वेबसाइट मालिक (Admin) द्वारा सत्यापन के बाद ही ऑर्डर यहाँ दिखेंगे।
+          </div>
+        ` : ''}
       </div>
       <div class="card">
         <h3 style="margin-bottom:12px;">📦 किसानों के खाद, दवाई व खेती सामान होम डिलीवरी ऑर्डर्स (${orders.length})</h3>
@@ -2904,22 +3041,22 @@
           ${orders.length ? orders.map(o => `
             <div class="item-card">
               <div style="display:flex;justify-content:space-between;align-items:center;">
-                <strong>${o.id}</strong>
-                <span class="badge">${o.status}</span>
+                <strong>${escapeHtml(o.id)}</strong>
+                <span class="badge">${escapeHtml(o.status)}</span>
               </div>
-              <div class="price-big">₹${o.total} <span style="font-size:12px;color:var(--muted);">(${o.paymentMode})</span></div>
-              <div>👨‍🌾 <strong>${o.farmerName}</strong> (${o.phone})</div>
-              <div style="font-size:13px;">📍 डिलीवरी पता: ${o.deliveryAddress}</div>
+              <div class="price-big">₹${escapeHtml(o.total)} <span style="font-size:12px;color:var(--muted);">(${escapeHtml(o.paymentMode)})</span></div>
+              <div>👨‍🌾 <strong>${escapeHtml(o.farmerName)}</strong> (${escapeHtml(o.phone)})</div>
+              <div style="font-size:13px;">📍 डिलीवरी पता: ${escapeHtml(o.deliveryAddress)}</div>
               <div style="font-size:13px;background:var(--cream);padding:8px;border-radius:8px;">
-                ${(o.items || []).map(it => `<div>• ${it.name} × ${it.qty}</div>`).join('')}
+                ${(o.items || []).map(it => `<div>• ${escapeHtml(it.name)} × ${escapeHtml(it.qty)}</div>`).join('')}
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-                <a href="tel:${o.phone}" class="btn btn-gold btn-sm" style="flex:1;">📞 कॉल करें</a>
-                <button class="btn btn-outline btn-sm del-status-btn" data-id="${o.id}" data-status="रास्ते में है (Out for Delivery)" style="flex:1;">🚚 रास्ते में</button>
-                <button class="btn btn-primary btn-sm del-status-btn" data-id="${o.id}" data-status="किसान को डिलीवर हो गया ✅" style="flex:1;">✅ डिलीवर</button>
+                <a href="tel:${escapeHtml(safeTel(o.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 कॉल करें</a>
+                <button class="btn btn-outline btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="रास्ते में है (Out for Delivery)" style="flex:1;">🚚 रास्ते में</button>
+                <button class="btn btn-primary btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="किसान को डिलीवर हो गया ✅" style="flex:1;">✅ डिलीवर</button>
               </div>
             </div>
-          `).join('') : '<p style="color:var(--muted);">अभी कोई होम डिलीवरी ऑर्डर नहीं है।</p>'}
+          `).join('') : '<p style="color:var(--muted);">अभी कोई होम डिलीवरी ऑर्डर उपलब्ध नहीं है।</p>'}
         </div>
       </div>
     `;
@@ -2953,8 +3090,8 @@
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <div>
-            <h2 style="color:var(--green-dark);">🏪 व्यापारी पोर्टल — ${u.name}</h2>
-            <p style="color:var(--muted);">📱 ${u.phone} • ✅ सत्यापित व्यापारी • 📍 ${u.village || ''}${u.district ? ', ' + u.district : ''}</p>
+            <h2 style="color:var(--green-dark);">🏪 व्यापारी पोर्टल — ${escapeHtml(u.name)}</h2>
+            <p style="color:var(--muted);">📱 ${escapeHtml(u.phone)} • ${u.verifiedByAdmin ? '✅ एडमिन सत्यापित व्यापारी' : '🆕 स्वयं पंजीकृत व्यापारी'} • 📍 ${escapeHtml(u.village || '')}${u.district ? ', ' + escapeHtml(u.district) : ''}</p>
           </div>
           <span class="badge">${u.isActive !== false ? '🟢 किसानों को दिख रहे हैं' : '🔴 प्रोफ़ाइल अभी छुपी है'}</span>
         </div>
@@ -2965,38 +3102,38 @@
         <form id="vap-profile-form" class="form-grid">
           <div class="form-full">
             <label for="vp-name">व्यापारी / दुकान का नाम</label>
-            <input id="vp-name" type="text" value="${u.name || ''}" required />
+            <input id="vp-name" type="text" maxlength="80" value="${escapeHtml(u.name || '')}" required />
           </div>
           <div>
             <label for="vp-state">राज्य</label>
             <select id="vp-state">
               <option value="">-- चुनें --</option>
-              ${(locData.states || []).map(s => `<option value="${s.hi}" ${s.hi === u.state || s.en === u.state ? 'selected' : ''}>${s.hi} (${s.en})</option>`).join('')}
+              ${(locData.states || []).map(s => `<option value="${escapeHtml(s.hi)}" ${s.hi === u.state || s.en === u.state ? 'selected' : ''}>${escapeHtml(s.hi)} (${escapeHtml(s.en)})</option>`).join('')}
             </select>
           </div>
           <div>
             <label for="vp-district">जिला</label>
-            <input id="vp-district" type="text" value="${u.district || ''}" placeholder="जैसे: सीहोर / इंदौर" />
+            <input id="vp-district" type="text" maxlength="60" value="${escapeHtml(u.district || '')}" placeholder="जैसे: सीहोर / इंदौर" />
           </div>
           <div>
             <label for="vp-village">गाँव / मंडी का नाम</label>
-            <input id="vp-village" type="text" value="${u.village || ''}" required />
+            <input id="vp-village" type="text" maxlength="60" value="${escapeHtml(u.village || '')}" required />
           </div>
           <div>
             <label for="vp-timings">खरीद समय</label>
-            <input id="vp-timings" type="text" value="${u.timings || 'सुबह 8 से शाम 7 बजे'}" placeholder="जैसे: सुबह 8 से शाम 7 बजे" />
+            <input id="vp-timings" type="text" maxlength="80" value="${escapeHtml(u.timings || 'सुबह 8 से शाम 7 बजे')}" placeholder="जैसे: सुबह 8 से शाम 7 बजे" />
           </div>
           <div class="form-full">
             <label for="vp-address">पूरा पता</label>
-            <input id="vp-address" type="text" value="${u.address || ''}" required />
+            <input id="vp-address" type="text" maxlength="200" value="${escapeHtml(u.address || '')}" required />
           </div>
           <div class="form-full">
             <label for="vp-crops">कौन-कौन सी फसलें खरीदते हैं? (कॉमा से लिखें)</label>
-            <input id="vp-crops" type="text" value="${cropsStr}" placeholder="जैसे: गेहूँ, सोयाबीन, चना, सरसों, धान" required />
+            <input id="vp-crops" type="text" maxlength="240" value="${escapeHtml(cropsStr)}" placeholder="जैसे: गेहूँ, सोयाबीन, चना, सरसों, धान" required />
           </div>
           <div class="form-full">
             <label for="vp-rate-note">भाव व सुविधा नोट (किसानों के लिए)</label>
-            <input id="vp-rate-note" type="text" value="${u.rateNote || 'सत्यापित व्यापारी - घर से फसल खरीद'}" placeholder="जैसे: मंडी से ऊपर रेट, तुरंत UPI भुगतान, घर से गाड़ी सुविधा" />
+            <input id="vp-rate-note" type="text" maxlength="140" value="${escapeHtml(u.rateNote || 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद')}" placeholder="जैसे: मंडी से ऊपर रेट, तुरंत UPI भुगतान, घर से गाड़ी सुविधा" />
           </div>
           <div class="form-full" style="display:flex;align-items:center;gap:8px;">
             <input id="vp-active" type="checkbox" style="width:22px;height:22px;" ${u.isActive !== false ? 'checked' : ''} />
@@ -3013,10 +3150,10 @@
         <div class="cards-grid">
           ${reqs.length ? reqs.map(r => `
             <div class="item-card">
-              <strong>🌾 ${r.crop}</strong>
-              <div>👨‍🌾 किसान: ${r.farmerName} (${r.farmerPhone})</div>
-              <div style="font-size:13px;">📍 ${r.farmerAddress}</div>
-              <a href="tel:${r.farmerPhone}" class="btn btn-gold btn-sm">📞 किसान को कॉल करें</a>
+              <strong>🌾 ${escapeHtml(r.crop)}</strong>
+              <div>👨‍🌾 किसान: ${escapeHtml(r.farmerName)} (${escapeHtml(r.farmerPhone)})</div>
+              <div style="font-size:13px;">📍 ${escapeHtml(r.farmerAddress)}</div>
+              <a href="tel:${escapeHtml(safeTel(r.farmerPhone))}" class="btn btn-gold btn-sm">📞 किसान को कॉल करें</a>
             </div>
           `).join('') : '<p style="color:var(--muted);">अभी आपके लिए कोई किसान अनुरोध नहीं आया है।</p>'}
         </div>
@@ -3027,10 +3164,10 @@
         <div class="cards-grid">
           ${listings.length ? listings.map(l => `
             <div class="item-card">
-              <strong>${l.crop} — ${l.quantityQuintal} क्विंटल</strong>
-              <div class="price-big">₹${l.expectedPrice}/क्विंटल</div>
-              <div>👨‍🌾 ${l.farmerName} • 📍 ${l.village}, ${l.district}</div>
-              <a href="tel:${l.phone}" class="btn btn-primary btn-sm">📞 संपर्क करें (${l.phone})</a>
+              <strong>${escapeHtml(l.crop)} — ${escapeHtml(l.quantityQuintal)} क्विंटल</strong>
+              <div class="price-big">₹${escapeHtml(l.expectedPrice)}/क्विंटल</div>
+              <div>👨‍🌾 ${escapeHtml(l.farmerName)} • 📍 ${escapeHtml(l.village)}, ${escapeHtml(l.district)}</div>
+              <a href="tel:${escapeHtml(safeTel(l.phone))}" class="btn btn-primary btn-sm">📞 संपर्क करें (${escapeHtml(l.phone)})</a>
             </div>
           `).join('') : '<p style="color:var(--muted);">अभी किसी किसान ने फसल लिस्ट नहीं की है।</p>'}
         </div>
@@ -3069,7 +3206,7 @@
   }
 
   async function refreshOverviewSilently() {
-    if (!state.token || !state.user) return;
+    if (!state.authenticated || !state.user) return;
     try {
       const ov = await api('/api/data/overview');
       state.overview = ov;
@@ -3158,19 +3295,21 @@
   });
 
   async function boot() {
+    localStorage.removeItem('mk_token');
     applyWebsiteSettings();
     initLanguages();
     syncAdminRoute();
     loadHumanChallenge();
-    if (state.token) {
-      try {
-        const res = await api('/api/auth/me');
+    try {
+      const res = await api('/api/auth/session');
+      if (res && res.authenticated && res.user) {
+        state.authenticated = true;
         state.user = res.user;
         await enterApp();
-      } catch {
-        localStorage.removeItem('mk_token');
-        state.token = '';
       }
+    } catch {
+      state.authenticated = false;
+      state.user = null;
     }
   }
 

@@ -12,7 +12,7 @@ const path = require('path');
   }
 })();
 
-const { ipApiHits, checkRateLimit, applySecurityHeaders, sendJson } = require('./security');
+const { ipApiHits, ipAuthHits, checkRateLimit, applySecurityHeaders, sendJson } = require('./security');
 const { startBackgroundWatchers } = require('./services');
 const { handlePublicRoutes } = require('./routes/public');
 const { handleAuthRoutes } = require('./routes/auth');
@@ -58,10 +58,13 @@ const server = http.createServer(async (req, res) => {
   const urlPath = req.url.split('?')[0];
   const forwardedFor = req.headers['x-forwarded-for'];
   const clientIp = (typeof forwardedFor === 'string' && forwardedFor.split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
-  applySecurityHeaders(res);
+  applySecurityHeaders(res, req);
 
   try {
     const isPaymentWebhook = urlPath === '/api/payments/razorpay/webhook' || urlPath === '/api/payments/cashfree/webhook';
+    if (urlPath.startsWith('/api/auth/') && req.method === 'POST' && urlPath !== '/api/auth/logout' && !checkRateLimit(ipAuthHits, clientIp, 12, 60 * 1000)) {
+      return sendJson(res, 429, { error: 'बहुत अधिक लॉगिन प्रयास — कृपया 1 मिनट बाद पुनः प्रयास करें।' });
+    }
     if (urlPath.startsWith('/api/') && urlPath !== '/api/market/live' && !isPaymentWebhook && !checkRateLimit(ipApiHits, clientIp, 60, 60 * 1000)) {
       return sendJson(res, 429, { error: 'बहुत अधिक अनुरोध भेजे गए हैं। कृपया 1 मिनट बाद प्रयास करें।' });
     }

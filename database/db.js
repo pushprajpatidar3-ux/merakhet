@@ -1,8 +1,9 @@
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { put, get, BlobNotFoundError } = require('@vercel/blob');
-const { signSessionToken, verifySessionToken } = require('../backend/security');
+const { signSessionToken, verifySessionToken, parseCookies } = require('../backend/security');
 
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const DB_DIR = __dirname;
@@ -44,6 +45,8 @@ const DEFAULT_DB = {
   agentAutoApply: false,
   agentAuditLog: [],
   adminPin: process.env.ADMIN_PIN || '2026',
+  sessionSecret: '',
+  revokedTokens: [],
   paymentConfig: {
     provider: 'none',
     razorpayKeyId: '',
@@ -124,6 +127,10 @@ function normalizeDbShape(parsed) {
   if (typeof parsed.agentAutoApply !== 'boolean') parsed.agentAutoApply = false;
   if (!Array.isArray(parsed.agentAuditLog)) parsed.agentAuditLog = [];
   if (!parsed.adminPin) parsed.adminPin = process.env.ADMIN_PIN || '2026';
+  if (!Array.isArray(parsed.revokedTokens)) parsed.revokedTokens = [];
+  if (!parsed.sessionSecret || typeof parsed.sessionSecret !== 'string' || parsed.sessionSecret.length < 32) {
+    parsed.sessionSecret = crypto.randomBytes(32).toString('hex');
+  }
 
   if (!parsed.purgedDemoV3) {
     delete parsed.otps;
@@ -313,7 +320,7 @@ function loadLocalDb() {
     }
     const raw = fs.readFileSync(DB_PATH, 'utf8');
     const rawParsed = JSON.parse(raw);
-    const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3;
+    const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3 || !rawParsed.sessionSecret;
     const parsed = normalizeDbShape(rawParsed);
     memoryDb = parsed;
     if (needsPersist) saveLocalDb(parsed);
@@ -357,7 +364,7 @@ async function loadDb(options = {}) {
       if (res.statusCode === 200 && res.stream) {
         const raw = await new Response(res.stream).text();
         const rawParsed = JSON.parse(raw);
-        const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3;
+        const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3 || !rawParsed.sessionSecret;
         const parsed = normalizeDbShape(rawParsed);
         memoryDb = parsed;
         lastBlobEtag = res.blob.etag;
@@ -423,27 +430,65 @@ function applyCustomProductPrices(products, db) {
   });
 }
 
+function getSigningSecret(db) {
+  return String(process.env.CHALLENGE_SECRET || (db && db.sessionSecret) || '').trim();
+}
+
 function createSession(db, user) {
-  const token = signSessionToken(user);
+  const token = signSessionToken(user, getSigningSecret(db));
+  const keys = Object.keys(db.sessions || {});
+  if (keys.length >= 1000) {
+    for (const oldKey of keys.slice(0, keys.length - 900)) {
+      delete db.sessions[oldKey];
+    }
+  }
   db.sessions[token] = user.id;
   return token;
 }
 
+function hashTokenId(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex').slice(0, 24);
+}
+
+function revokeSession(db, token) {
+  if (!db || !token) return;
+  if (db.sessions && db.sessions[token]) delete db.sessions[token];
+  if (!Array.isArray(db.revokedTokens)) db.revokedTokens = [];
+  const tid = hashTokenId(token);
+  if (!db.revokedTokens.includes(tid)) {
+    db.revokedTokens.push(tid);
+    if (db.revokedTokens.length > 500) {
+      db.revokedTokens = db.revokedTokens.slice(-500);
+    }
+  }
+}
+
 function getSessionUser(req, db) {
-  const token = req.headers['x-auth-token'];
+  const cookies = parseCookies(req);
+  const headerTok = String((req && req.headers && req.headers['x-auth-token']) || '').trim();
+  const token = headerTok || String(cookies.mk_session || '').trim();
   if (!token) return null;
+  if (Array.isArray(db.revokedTokens) && db.revokedTokens.includes(hashTokenId(token))) {
+    return null;
+  }
   const userId = db.sessions[token];
   if (userId) {
     const existing = db.users.find(u => u.id === userId);
-    if (existing) return existing;
+    if (existing) return existing.suspended ? null : existing;
   }
-  const tokenUser = verifySessionToken(token);
+  const tokenUser = verifySessionToken(token, getSigningSecret(db));
   if (!tokenUser || !tokenUser.id) return null;
   let user = db.users.find(u => u.id === tokenUser.id);
   if (!user) {
-    user = tokenUser;
+    if (tokenUser.role === 'admin') return null;
+    user = {
+      ...tokenUser,
+      aiSubscribed: false,
+      verifiedByAdmin: false
+    };
     db.users.push(user);
   }
+  if (user.suspended) return null;
   db.sessions[token] = user.id;
   return user;
 }
@@ -453,6 +498,7 @@ module.exports = {
   DEFAULT_DB,
   loadDb,
   saveDb,
+  getSigningSecret,
   getEffectivePaymentConfig,
   isPaymentGatewayReady,
   getPublicPaymentStatus,
@@ -462,5 +508,6 @@ module.exports = {
   applyCustomMandiPrices,
   applyCustomProductPrices,
   createSession,
+  revokeSession,
   getSessionUser
 };

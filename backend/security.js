@@ -1,10 +1,20 @@
 const crypto = require('crypto');
 
-const CHALLENGE_SECRET = process.env.CHALLENGE_SECRET || process.env.ADMIN_PIN || 'merakhet-stable-secret-2026';
+const RUNTIME_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+const SESSION_COOKIE_NAME = 'mk_session';
+const SESSION_TTL_SEC = 7 * 24 * 3600;
+const CHALLENGE_TTL_MS = 15 * 60 * 1000;
 
 const ipApiHits = new Map();
+const ipAuthHits = new Map();
 const ipOtpHits = new Map();
 const otpFailures = new Map();
+const usedChallenges = new Map();
+
+function resolveSecret(secretOverride) {
+  const s = String(secretOverride || process.env.CHALLENGE_SECRET || '').trim();
+  return s || RUNTIME_FALLBACK_SECRET;
+}
 
 function checkRateLimit(map, key, maxHits, windowMs) {
   const now = Date.now();
@@ -47,6 +57,15 @@ const BLOCKED_FAKE_PHONES = new Set([
   '8901234567', '9012345678', '1234567890', '0123456789'
 ]);
 
+const WEAK_PASSWORDS = new Set([
+  '123456', '654321', '1234567', '7654321', '12345678', '87654321',
+  '123456789', '987654321', '1234567890', '0123456789',
+  '000000', '111111', '222222', '333333', '444444', '555555',
+  '666666', '777777', '888888', '999999', '112233', '121212',
+  'aaaaaa', 'password', 'password1', 'pass@123', 'qwerty', 'qwerty123',
+  'abc123', 'merakhet', 'admin123', 'kissan', 'farmer'
+]);
+
 function isValidIndianPhone(raw) {
   const phone = String(raw || '').replace(/[\s-]/g, '').trim();
   if (!/^[6-9]\d{9}$/.test(phone)) return false;
@@ -69,65 +88,175 @@ function isValidAadhaar(raw) {
 
 function cleanText(val, maxLen = 120) {
   return String(val || '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
     .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);
 }
 
-function createChallenge() {
-  const a = Math.floor(1 + Math.random() * 5);
-  const b = Math.floor(1 + Math.random() * 4);
+function safeEqualStrings(a, b) {
+  const s1 = String(a || '');
+  const s2 = String(b || '');
+  if (!s1 || s1.length !== s2.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(s1, 'utf8'), Buffer.from(s2, 'utf8'));
+}
+
+function pruneUsedChallenges(now) {
+  if (usedChallenges.size < 500) return;
+  for (const [key, exp] of usedChallenges.entries()) {
+    if (now > exp) usedChallenges.delete(key);
+  }
+}
+
+function buildChallengeSvgDataUri(a, b) {
+  const rot1 = ((a % 7) - 3) * 2;
+  const rot2 = ((b % 7) - 3) * 2;
+  const svg = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="144" height="38" viewBox="0 0 144 38">',
+    '<rect width="144" height="38" rx="8" fill="#ecfdf5" stroke="#166534" stroke-width="1.2"/>',
+    `<path d="M8 ${10 + (a % 8)} Q 72 ${28 - (b % 10)} 136 ${12 + (a % 7)}" fill="none" stroke="#86efac" stroke-width="1.5"/>`,
+    `<line x1="12" y1="${30 - (b % 6)}" x2="132" y2="${8 + (a % 6)}" stroke="#bbf7d0" stroke-width="1.2"/>`,
+    `<text x="16" y="26" font-family="sans-serif" font-size="20" font-weight="800" fill="#14532d" transform="rotate(${rot1} 26 20)">${a}</text>`,
+    '<text x="48" y="25" font-family="sans-serif" font-size="20" font-weight="800" fill="#b45309">+</text>',
+    `<text x="72" y="26" font-family="sans-serif" font-size="20" font-weight="800" fill="#14532d" transform="rotate(${rot2} 84 20)">${b}</text>`,
+    '<text x="106" y="26" font-family="sans-serif" font-size="19" font-weight="800" fill="#166534">= ?</text>',
+    '</svg>'
+  ].join('');
+  return 'data:image/svg+xml;base64,' + Buffer.from(svg, 'utf8').toString('base64');
+}
+
+function createChallenge(secretOverride = '') {
+  const a = Math.floor(2 + Math.random() * 14);
+  const b = Math.floor(1 + Math.random() * 11);
   const ts = Date.now();
-  const payload = `${a + b}:${ts}`;
-  const sig = crypto.createHmac('sha256', CHALLENGE_SECRET).update(payload).digest('hex').slice(0, 16);
+  const nonce = crypto.randomBytes(6).toString('hex');
+  const payload = `${a + b}:${ts}:${nonce}`;
+  const sig = crypto.createHmac('sha256', resolveSecret(secretOverride)).update(payload).digest('hex').slice(0, 32);
   return {
     question: `${a} + ${b} = ?`,
-    token: `${ts}.${sig}`
+    svgDataUri: buildChallengeSvgDataUri(a, b),
+    token: `${ts}.${nonce}.${sig}`
   };
 }
 
-function verifyHuman(body) {
-  if (body.website_hp && String(body.website_hp).trim() !== '') {
+function verifyHuman(body, secretOverride = '') {
+  if (body && body.website_hp && String(body.website_hp).trim() !== '') {
     return { ok: false, reason: 'बॉट गतिविधि पकड़ी गई (Honeypot).' };
   }
-  const ans = Number(body.humanAnswer);
-  const token = String(body.humanToken || '');
-  const [tsStr, sig] = token.split('.');
-  const ts = Number(tsStr);
-  if (!ts || !sig || Number.isNaN(ans)) {
+  const ans = Number(body && body.humanAnswer);
+  const token = String((body && body.humanToken) || '');
+  const parts = token.split('.');
+  if (parts.length !== 3) {
     return { ok: false, reason: 'कृपया सरल गणित सवाल का सही उत्तर लिखें।' };
   }
-  if (Date.now() - ts < 600) {
+  const [tsStr, nonce, sig] = parts;
+  const ts = Number(tsStr);
+  if (!ts || !nonce || !sig || Number.isNaN(ans)) {
+    return { ok: false, reason: 'कृपया सरल गणित सवाल का सही उत्तर लिखें।' };
+  }
+  const now = Date.now();
+  if (now - ts < 600) {
     return { ok: false, reason: 'बहुत तेज़ सबमिशन — कृपया मानव सत्यापन पूरा करें।' };
   }
-  if (Date.now() - ts > 15 * 60 * 1000) {
+  if (now - ts > CHALLENGE_TTL_MS) {
     return { ok: false, reason: 'सुरक्षा सवाल का समय समाप्त हो गया, कृपया नया सवाल लें।' };
   }
-  const expected = crypto.createHmac('sha256', CHALLENGE_SECRET).update(`${ans}:${ts}`).digest('hex').slice(0, 16);
-  if (sig !== expected) {
+  const expected = crypto
+    .createHmac('sha256', resolveSecret(secretOverride))
+    .update(`${ans}:${ts}:${nonce}`)
+    .digest('hex')
+    .slice(0, 32);
+  if (!safeEqualStrings(sig, expected)) {
     return { ok: false, reason: 'गणित सवाल का उत्तर गलत है। कृपया सही जोड़ लिखें।' };
   }
+  const replayKey = `${ts}.${nonce}`;
+  if (usedChallenges.has(replayKey)) {
+    return { ok: false, reason: 'सुरक्षा सवाल पहले ही उपयोग किया जा चुका है — कृपया नया सवाल लें।' };
+  }
+  pruneUsedChallenges(now);
+  usedChallenges.set(replayKey, ts + CHALLENGE_TTL_MS);
   return { ok: true };
 }
 
-function applySecurityHeaders(res) {
+function isSecureRequest(req) {
+  if (process.env.VERCEL) return true;
+  if (!req || !req.headers) return false;
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  if (proto === 'https') return true;
+  return Boolean(req.socket && req.socket.encrypted);
+}
+
+function applySecurityHeaders(res, req = null) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
+  if (isSecureRequest(req)) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; img-src 'self' data: blob: https://cdn.razorpay.com https://checkout.razorpay.com https://cashfree.com https://*.cashfree.com; style-src 'self' 'unsafe-inline'; script-src 'self' https://checkout.razorpay.com https://sdk.cashfree.com; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com https://sandbox.cashfree.com https://api.cashfree.com; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com; form-action 'self' https://api.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com; frame-ancestors 'none';"
   );
 }
 
-function sendJson(res, status, data) {
-  res.writeHead(status, {
+function sendJson(res, status, data, options = {}) {
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin'
-  });
+  };
+  if (options.noStore !== false) {
+    headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private';
+    headers.Pragma = 'no-cache';
+  }
+  res.writeHead(status, headers);
   res.end(JSON.stringify(data));
+}
+
+function parseCookies(req) {
+  const header = req && req.headers && req.headers.cookie;
+  if (!header || typeof header !== 'string') return {};
+  const out = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (!k) continue;
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function setSessionCookie(res, token, req = null) {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(String(token || ''))}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${SESSION_TTL_SEC}`
+  ];
+  if (isSecureRequest(req)) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearSessionCookie(res, req = null) {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0'
+  ];
+  if (isSecureRequest(req)) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 function readRawBody(req) {
@@ -151,7 +280,8 @@ async function readBody(req) {
   }
 }
 
-function signSessionToken(user) {
+function signSessionToken(user, secretOverride = '') {
+  const nowSec = Math.floor(Date.now() / 1000);
   const safeUser = {
     id: user.id,
     role: user.role,
@@ -165,27 +295,33 @@ function signSessionToken(user) {
     rateNote: user.rateNote,
     timings: user.timings,
     isActive: user.isActive,
+    verifiedByAdmin: !!user.verifiedByAdmin,
     vehicleType: user.vehicleType,
     vehicleNumber: user.vehicleNumber,
     serviceArea: user.serviceArea,
-    aiSubscribed: !!user.aiSubscribed,
-    createdAt: user.createdAt
+    aiSubscribed: false,
+    createdAt: user.createdAt,
+    iat: nowSec,
+    exp: nowSec + SESSION_TTL_SEC
   };
   const payload = Buffer.from(JSON.stringify(safeUser), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', CHALLENGE_SECRET).update(payload).digest('hex');
+  const sig = crypto.createHmac('sha256', resolveSecret(secretOverride)).update(payload).digest('hex');
   return `mk1.${payload}.${sig}`;
 }
 
-function verifySessionToken(token) {
+function verifySessionToken(token, secretOverride = '') {
   if (typeof token !== 'string' || !token.startsWith('mk1.')) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [, payload, sig] = parts;
-  const expected = crypto.createHmac('sha256', CHALLENGE_SECRET).update(payload).digest('hex');
-  if (sig.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(sig, 'utf8'), Buffer.from(expected, 'utf8'))) return null;
+  const expected = crypto.createHmac('sha256', resolveSecret(secretOverride)).update(payload).digest('hex');
+  if (!safeEqualStrings(sig, expected)) return null;
   try {
-    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (parsed && parsed.exp && Math.floor(Date.now() / 1000) > Number(parsed.exp)) {
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -194,6 +330,19 @@ function verifySessionToken(token) {
 function isValidPassword(raw) {
   const pw = String(raw || '').trim();
   return pw.length >= 6 && pw.length <= 100;
+}
+
+function isWeakPassword(raw, phone = '') {
+  const pw = String(raw || '').trim();
+  const lower = pw.toLowerCase();
+  if (!pw || pw.length < 6) return true;
+  if (/^(.)\1+$/.test(lower)) return true;
+  if (WEAK_PASSWORDS.has(lower)) return true;
+  const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
+  if (cleanPhone.length >= 6 && (lower === cleanPhone || cleanPhone.includes(lower) || lower.includes(cleanPhone))) {
+    return true;
+  }
+  return false;
 }
 
 function hashPassword(raw) {
@@ -229,21 +378,29 @@ function sanitizeUser(user) {
 }
 
 module.exports = {
+  SESSION_COOKIE_NAME,
   ipApiHits,
+  ipAuthHits,
   ipOtpHits,
   otpFailures,
   checkRateLimit,
   isValidIndianPhone,
   isValidAadhaar,
   isValidPassword,
+  isWeakPassword,
   hashPassword,
   verifyPassword,
   sanitizeUser,
   cleanText,
+  safeEqualStrings,
   createChallenge,
   verifyHuman,
+  isSecureRequest,
   applySecurityHeaders,
   sendJson,
+  parseCookies,
+  setSessionCookie,
+  clearSessionCookie,
   readRawBody,
   readBody,
   signSessionToken,

@@ -1,5 +1,6 @@
 const {
   loadDb,
+  getSigningSecret,
   getPublicPaymentStatus,
   getPublicAiStatus,
   applyCustomMandiPrices,
@@ -24,7 +25,8 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
   }
 
   if (urlPath === '/api/security/challenge' && req.method === 'GET') {
-    return sendJson(res, 200, createChallenge()), true;
+    const db = await loadDb({ maxAgeMs: 10000 });
+    return sendJson(res, 200, createChallenge(getSigningSecret(db))), true;
   }
 
   if (urlPath === '/api/locations/villages' && req.method === 'GET') {
@@ -80,12 +82,36 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
       fetchLiveGovtSchemes(false)
     ]);
-    const realBuyers = (db.vayapariDirectory || [])
-      .filter(v => v && v.isActive !== false)
-      .map(v => ({
-        ...v,
-        rateNote: String(v.rateNote || '').replace(/\s*\(आधार वेरिफाइड\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
-      }));
+
+    const realBuyers = user
+      ? (db.vayapariDirectory || [])
+          .filter(v => {
+            if (!v || v.isActive === false) return false;
+            const owner = (db.users || []).find(u => u.id === v.id || (u.phone === v.phone && u.role === 'vayapari'));
+            return !owner || !owner.suspended;
+          })
+          .map(v => {
+            const owner = (db.users || []).find(u => u.id === v.id || (u.phone === v.phone && u.role === 'vayapari'));
+            return {
+              ...v,
+              verifiedByAdmin: owner ? owner.verifiedByAdmin === true : !!v.verifiedByAdmin,
+              rateNote: String(v.rateNote || '').replace(/\s*\(आधार वेरिफाइड\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
+            };
+          })
+      : [];
+
+    const visibleCropListings = (user && user.role !== 'delivery')
+      ? (db.cropListings || [])
+      : [];
+
+    const publicFeedbacks = (db.feedbacks || []).map(f => ({
+      id: f.id,
+      userName: f.userName,
+      rating: f.rating,
+      category: f.category,
+      message: f.message,
+      createdAt: f.createdAt
+    }));
 
     let scopedReqs = [];
     let scopedOrders = [];
@@ -98,7 +124,7 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       } else if (user.role === 'vayapari') {
         scopedReqs = (db.vayapariRequests || []).filter(r => r.vayapariId === user.id || r.vayapariPhone === user.phone);
       } else if (user.role === 'delivery') {
-        scopedOrders = db.storeOrders || [];
+        scopedOrders = user.verifiedByAdmin === true ? (db.storeOrders || []) : [];
       } else {
         scopedReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone);
         scopedOrders = (db.storeOrders || []).filter(o => o.phone === user.phone);
@@ -137,11 +163,11 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
         states: mandiData.states
       },
       vayapariDirectory: realBuyers,
-      cropListings: db.cropListings || [],
+      cropListings: visibleCropListings,
       vayapariRequests: scopedReqs,
       storeOrders: scopedOrders,
       subsidyApplications: scopedSubs,
-      feedbacks: db.feedbacks || []
+      feedbacks: publicFeedbacks
     }), true;
   }
 

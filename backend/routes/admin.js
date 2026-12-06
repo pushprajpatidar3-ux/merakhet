@@ -8,38 +8,17 @@ const {
   applyCustomProductPrices
 } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
-const { cleanText, sendJson, readBody } = require('../security');
-const { fetchLiveGoogleMandiNews, marketState, verifyAgentRateStrictly } = require('../services');
+const { sanitizeUser, cleanText, sendJson, readBody } = require('../security');
+const {
+  fetchLiveGoogleMandiNews,
+  marketState,
+  VERIFIED_MANDI_REF,
+  VERIFIED_STORE_REF,
+  verifyAgentRateStrictly
+} = require('../services');
 const { testPaymentGatewayConnection } = require('../payments');
 const { testAiVisionConnection } = require('../ai-vision');
-const { requireRole } = require('./helpers');
-
-const VERIFIED_MANDI_REF = {
-  'गेहूँ (Wheat)': { min: 2470, max: 3540, modal: 2771, source: 'Google Dec 2026 मंडी औसत ₹2,771 (MSP ₹2,585)' },
-  'धान बासमती (Basmati Rice)': { min: 3650, max: 4380, modal: 3980, source: 'करनाल/तरावड़ी बासमती APMC औसत' },
-  'धान सामान्य (Paddy Rice)': { min: 2441, max: 2600, modal: 2461, source: 'सरकारी MSP ₹2,441–₹2,461 (2026–27)' },
-  'सरसों (Mustard / Rapeseed)': { min: 6200, max: 8759, modal: 7150, source: 'Google 5 Dec 2026 मंडी औसत (MSP ₹6,200)' },
-  'सोयाबीन (Soybean)': { min: 4800, max: 8050, modal: 7283, source: 'Google 5 Dec 2026 मंडी औसत ₹7,283 (इंदौर/नीमच)' },
-  'चना देसी (Desi Chickpea)': { min: 5500, max: 6380, modal: 5920, source: 'सरकारी MSP ₹5,875 (2026–27) + मंडी औसत' },
-  'कपास (Cotton)': { min: 8200, max: 8850, modal: 8450, source: 'सरकारी MSP ₹8,267–₹8,667 + राजकोट मंडी' },
-  'मक्का (Maize / Corn)': { min: 2350, max: 2600, modal: 2420, source: 'सरकारी MSP ₹2,410 + छिंदवाड़ा/पूर्णिया मंडी' },
-  'अरहर / तूर (Pigeon Pea / Tur)': { min: 8300, max: 9600, modal: 8550, source: 'सरकारी MSP ₹8,450 (2026–27) + लातूर मंडी' },
-  'मूंग (Green Gram / Moong)': { min: 8400, max: 9350, modal: 8780, source: 'सरकारी MSP ₹8,780 + नागौर/मंडी औसत' },
-  'प्याज (Onion)': { min: 1280, max: 4000, modal: 2850, source: 'Google Dec 2026 लासलगांव/इंदौर औसत ₹2,850' },
-  'आलू (Potato)': { min: 700, max: 1800, modal: 1370, source: 'Google Dec 2026 इंदौर/आगरा मंडी औसत ₹1,370' },
-  'टमाटर (Tomato)': { min: 400, max: 2000, modal: 1300, source: 'Google Dec 2026 मंडी औसत ₹1,300' },
-  'लहसुन (Garlic)': { min: 5500, max: 23300, modal: 12800, source: 'Google Dec 2026 नीमच/इंदौर लहसुन औसत' },
-  'जीरा (Cumin / Jeera)': { min: 22500, max: 26500, modal: 24600, source: 'Google ऊंझा/नागौर मंडी औसत ₹24,600–₹26,500' },
-  'हल्दी (Turmeric)': { min: 12400, max: 19200, modal: 15500, source: 'निजामाबाद/इरोड/सांगली मंडी औसत' }
-};
-
-const VERIFIED_STORE_REF = {
-  'f-1': { price: 267, source: 'सरकारी सांविधिक MRP ₹266.50 (45 किलो नीम कोटेड यूरिया)' },
-  'f-2': { price: 1350, source: 'सरकारी सांविधिक MRP ₹1,350 (50 किलो DAP इफको)' },
-  'f-3': { price: 1700, source: 'IFFCO / KRIBHCO अधिकृत दर ₹1,700 (50 किलो MOP)' },
-  'f-10': { price: 1470, source: 'IFFCO अधिकृत दर ₹1,470 (NPK 12:32:16)' },
-  'f-11': { price: 1470, source: 'IFFCO अधिकृत दर ₹1,470 (NPK 10:26:26)' }
-};
+const { buildTraderDirectoryItem, requireRole } = require('./helpers');
 
 async function handleAdminRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/admin/change-pin' && req.method === 'POST') {
@@ -52,6 +31,41 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     db.adminPin = newPin;
     await saveDb(db);
     return sendJson(res, 200, { ok: true }), true;
+  }
+
+  if (urlPath === '/api/admin/users' && req.method === 'GET') {
+    const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक ही उपयोगकर्ता सूची देख सकते हैं।');
+    if (!auth) return true;
+    const users = (auth.db.users || [])
+      .filter(u => u && u.role !== 'admin')
+      .map(u => sanitizeUser(u));
+    return sendJson(res, 200, { ok: true, users }), true;
+  }
+
+  if (urlPath === '/api/admin/users/moderate' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक ही उपयोगकर्ता सत्यापन बदल सकते हैं।');
+    if (!auth) return true;
+    const { db } = auth;
+    const body = await readBody(req);
+    const targetId = cleanText(body.userId || '', 60);
+    const target = (db.users || []).find(u => u && u.id === targetId && u.role !== 'admin');
+    if (!target) return sendJson(res, 404, { error: 'उपयोगकर्ता नहीं मिला।' }), true;
+    if (typeof body.verifiedByAdmin === 'boolean') target.verifiedByAdmin = body.verifiedByAdmin;
+    if (typeof body.suspended === 'boolean') target.suspended = body.suspended;
+    if (typeof body.isActive === 'boolean' && target.role === 'vayapari') target.isActive = body.isActive;
+
+    if (target.suspended && db.sessions) {
+      for (const [tok, uid] of Object.entries(db.sessions)) {
+        if (uid === target.id) delete db.sessions[tok];
+      }
+    }
+    if (target.role === 'vayapari') {
+      const dirIdx = (db.vayapariDirectory || []).findIndex(v => v.id === target.id || v.phone === target.phone);
+      const item = buildTraderDirectoryItem(target);
+      if (dirIdx >= 0) db.vayapariDirectory[dirIdx] = item;
+    }
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, user: sanitizeUser(target) }), true;
   }
 
   if (urlPath === '/api/admin/agent-auto-mode' && req.method === 'POST') {

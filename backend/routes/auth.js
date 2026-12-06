@@ -1,4 +1,5 @@
-const { loadDb, saveDb, createSession, getSessionUser } = require('../../database/db');
+const crypto = require('crypto');
+const { loadDb, saveDb, createSession, revokeSession, getSessionUser, getSigningSecret } = require('../../database/db');
 const {
   otpFailures,
   isValidIndianPhone,
@@ -6,11 +7,16 @@ const {
   verifyPassword,
   sanitizeUser,
   cleanText,
+  safeEqualStrings,
   verifyHuman,
+  parseCookies,
+  setSessionCookie,
+  clearSessionCookie,
   sendJson,
   readBody
 } = require('../security');
 const {
+  getClientIp,
   parseCropsBuying,
   buildTraderDirectoryItem,
   checkPasswordLock,
@@ -20,10 +26,37 @@ const {
   requireRole
 } = require('./helpers');
 
+function hashPinDigest(pin) {
+  return crypto.createHash('sha256').update(String(pin || '')).digest('hex');
+}
+
 async function handleAuthRoutes(req, res, { urlPath }) {
+  if (urlPath === '/api/auth/session' && req.method === 'GET') {
+    const db = await loadDb();
+    const user = getSessionUser(req, db);
+    return sendJson(res, 200, {
+      ok: true,
+      authenticated: !!user,
+      user: user ? sanitizeUser(user) : null
+    }), true;
+  }
+
+  if (urlPath === '/api/auth/logout' && req.method === 'POST') {
+    const db = await loadDb();
+    const cookies = parseCookies(req);
+    const token = String((req.headers && req.headers['x-auth-token']) || cookies.mk_session || '').trim();
+    if (token) {
+      revokeSession(db, token);
+      await saveDb(db);
+    }
+    clearSessionCookie(res, req);
+    return sendJson(res, 200, { ok: true }), true;
+  }
+
   if (urlPath === '/api/auth/signin' && req.method === 'POST') {
     const body = await readBody(req);
-    const human = verifyHuman(body);
+    const db = await loadDb();
+    const human = verifyHuman(body, getSigningSecret(db));
     if (!human.ok) return sendJson(res, 403, { error: human.reason }), true;
 
     const phone = String(body.phone || '').replace(/[\s-]/g, '').trim();
@@ -35,11 +68,12 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!isValidPassword(password)) {
       return sendJson(res, 400, { error: 'कृपया कम से कम 6 अक्षर या अंक का पासवर्ड डालें।' }), true;
     }
+    const clientIp = getClientIp(req);
     const failKey = `signin:${role}:${phone}`;
-    if (checkPasswordLock(failKey)) {
+    const ipFailKey = `signin-ip:${clientIp}:${phone}`;
+    if (checkPasswordLock(failKey) || checkPasswordLock(ipFailKey)) {
       return sendJson(res, 429, { error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' }), true;
     }
-    const db = await loadDb();
     const user = db.users.find(u => u.phone === phone && u.role === role);
     if (!user) {
       const otherAccount = db.users.find(u => u.phone === phone && u.role !== 'admin');
@@ -48,28 +82,33 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       }
       return sendJson(res, 404, { error: 'इस मोबाइल नंबर से खाता नहीं मिला। कृपया पहले "नया खाता (Sign Up)" में पासवर्ड बनाकर रजिस्टर करें।' }), true;
     }
+    if (user.suspended) {
+      return sendJson(res, 403, { error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' }), true;
+    }
     if (!user.passwordHash) {
       return sendJson(res, 400, { error: 'इस पुराने खाते पर अभी पासवर्ड सेट नहीं है। कृपया "नया खाता (Sign Up)" टैब से 6 अक्षर का पासवर्ड सेट करें।' }), true;
     }
     if (!verifyPassword(password, user.passwordHash)) {
       recordPasswordFailure(failKey);
+      recordPasswordFailure(ipFailKey);
       return sendJson(res, 401, { error: 'गलत पासवर्ड! कृपया सही पासवर्ड डालें।' }), true;
     }
     otpFailures.delete(failKey);
+    otpFailures.delete(ipFailKey);
     const token = createSession(db, user);
     await saveDb(db);
+    setSessionCookie(res, token, req);
     return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
   }
 
   if (urlPath === '/api/auth/kissan-login' && req.method === 'POST') {
     const creds = await readSignupCredentials(req, res);
     if (!creds) return true;
-    const { body, phone, password } = creds;
+    const { db, body, phone, password } = creds;
     const { name, village, district, state } = body;
     if (!name || !village || !district || !state) {
       return sendJson(res, 400, { error: 'कृपया नाम, राज्य, जिला और गाँव भरें।' }), true;
     }
-    const db = await loadDb();
     if (db.users.find(u => u.phone === phone && u.role === 'vayapari')) {
       return sendJson(res, 403, { error: 'यह नंबर व्यापारी के रूप में पंजीकृत है। किसान लॉगिन में केवल किसान ही लॉगिन कर सकते हैं।' }), true;
     }
@@ -92,20 +131,31 @@ async function handleAuthRoutes(req, res, { urlPath }) {
 
     const token = createSession(db, user);
     await saveDb(db);
+    setSessionCookie(res, token, req);
     return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
   }
 
   if (urlPath === '/api/auth/admin-login' && req.method === 'POST') {
     const body = await readBody(req);
-    const human = verifyHuman(body);
+    const db = await loadDb();
+    const human = verifyHuman(body, getSigningSecret(db));
     if (!human.ok) return sendJson(res, 403, { error: human.reason }), true;
 
-    const db = await loadDb();
+    const clientIp = getClientIp(req);
+    const adminIpKey = `admin-login:${clientIp}`;
+    if (checkPasswordLock('admin-login') || checkPasswordLock(adminIpKey)) {
+      return sendJson(res, 429, { error: 'बार-बार गलत एडमिन PIN डालने के कारण 5 मिनट के लिए लॉक किया गया है।' }), true;
+    }
+
     const pin = String(body.pin || '').trim();
     const name = cleanText(body.name || 'वेबसाइट मालिक', 80);
-    if (!pin || pin !== String(db.adminPin || '2026')) {
+    if (!pin || !safeEqualStrings(hashPinDigest(pin), hashPinDigest(String(db.adminPin || '2026')))) {
+      recordPasswordFailure('admin-login');
+      recordPasswordFailure(adminIpKey);
       return sendJson(res, 401, { error: 'एडमिन PIN गलत है। केवल वेबसाइट मालिक ही लॉगिन कर सकते हैं।' }), true;
     }
+    otpFailures.delete('admin-login');
+    otpFailures.delete(adminIpKey);
     let admin = db.users.find(u => u.role === 'admin');
     if (!admin) {
       admin = { id: 'admin-owner', role: 'admin', name, phone: 'OWNER', createdAt: new Date().toISOString() };
@@ -115,18 +165,18 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     }
     const token = createSession(db, admin);
     await saveDb(db);
+    setSessionCookie(res, token, req);
     return sendJson(res, 200, { ok: true, token, user: sanitizeUser(admin) }), true;
   }
 
   if (urlPath === '/api/auth/vayapari-login' && req.method === 'POST') {
     const creds = await readSignupCredentials(req, res);
     if (!creds) return true;
-    const { body, phone, password } = creds;
+    const { db, body, phone, password } = creds;
     const { name, address, village, district, state, cropsBuying, rateNote, timings } = body;
     if (!name || !address) {
       return sendJson(res, 400, { error: 'कृपया नाम और पूरा पता भरें।' }), true;
     }
-    const db = await loadDb();
     const resUser = resolveSignUpUser(db, { role: 'vayapari', phone, password });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
@@ -141,9 +191,10 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (parsedCrops.length) user.cropsBuying = parsedCrops;
     else if (!Array.isArray(user.cropsBuying) || !user.cropsBuying.length) user.cropsBuying = ['गेहूँ', 'सोयाबीन', 'चना'];
     if (rateNote) user.rateNote = cleanText(rateNote, 140);
-    else if (!user.rateNote) user.rateNote = 'सत्यापित व्यापारी - घर से फसल खरीद';
+    else if (!user.rateNote) user.rateNote = 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद';
     if (timings) user.timings = cleanText(timings, 80);
     if (typeof user.isActive !== 'boolean') user.isActive = true;
+    if (typeof user.verifiedByAdmin !== 'boolean') user.verifiedByAdmin = false;
     delete user.aadhaarMasked;
 
     const dirIdx = db.vayapariDirectory.findIndex(v => v.id === user.id || v.phone === user.phone);
@@ -153,18 +204,18 @@ async function handleAuthRoutes(req, res, { urlPath }) {
 
     const token = createSession(db, user);
     await saveDb(db);
+    setSessionCookie(res, token, req);
     return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
   }
 
   if (urlPath === '/api/auth/delivery-login' && req.method === 'POST') {
     const creds = await readSignupCredentials(req, res);
     if (!creds) return true;
-    const { body, phone, password } = creds;
+    const { db, body, phone, password } = creds;
     const { name, vehicleType, vehicleNumber, serviceArea } = body;
     if (!name || !serviceArea) {
       return sendJson(res, 400, { error: 'कृपया नाम और डिलीवरी क्षेत्र भरें।' }), true;
     }
-    const db = await loadDb();
     const resUser = resolveSignUpUser(db, { role: 'delivery', phone, password });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
@@ -174,10 +225,12 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     user.vehicleType = cleanText(vehicleType || 'लोडिंग ऑटो / पिकअप', 50);
     user.vehicleNumber = cleanText(vehicleNumber || 'उपलब्ध', 30);
     user.serviceArea = cleanText(serviceArea, 100);
+    if (typeof user.verifiedByAdmin !== 'boolean') user.verifiedByAdmin = false;
     delete user.aadhaarMasked;
 
     const token = createSession(db, user);
     await saveDb(db);
+    setSessionCookie(res, token, req);
     return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
   }
 

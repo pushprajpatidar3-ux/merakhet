@@ -50,6 +50,9 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     const auth = await requireRole(req, res, 'delivery', 'कृपया डिलीवरी पार्टनर खाते से लॉगिन करें।');
     if (!auth) return true;
     const { db, user } = auth;
+    if (user.verifiedByAdmin !== true) {
+      return sendJson(res, 403, { error: '⏳ सुरक्षा जांच: ऑर्डर स्टेटस बदलने के लिए पहले वेबसाइट मालिक (Admin) का सत्यापन आवश्यक है।' }), true;
+    }
     const body = await readBody(req);
     const order = (db.storeOrders || []).find(o => o.id === body.orderId);
     if (!order) return sendJson(res, 404, { error: 'ऑर्डर नहीं मिला।' }), true;
@@ -65,8 +68,10 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     if (!auth) return true;
     const { db, user } = auth;
     const body = await readBody(req);
-    if (!body.crop || !body.quantityQuintal || !body.expectedPrice) {
-      return sendJson(res, 400, { error: 'कृपया फसल का नाम, मात्रा (क्विंटल) और दाम भरें।' }), true;
+    const qty = Number(body.quantityQuintal);
+    const price = Number(body.expectedPrice);
+    if (!body.crop || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
+      return sendJson(res, 400, { error: 'कृपया फसल का नाम, सही मात्रा (क्विंटल) और दाम भरें।' }), true;
     }
     const listing = {
       id: 'lst-' + Date.now(),
@@ -76,9 +81,9 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
       district: user.district,
       state: user.state,
       crop: cleanText(body.crop, 80),
-      quantityQuintal: Number(body.quantityQuintal),
-      expectedPrice: Number(body.expectedPrice),
-      harvestDate: body.harvestDate || new Date().toISOString().slice(0, 10),
+      quantityQuintal: qty,
+      expectedPrice: price,
+      harvestDate: cleanText(body.harvestDate || new Date().toISOString().slice(0, 10), 20),
       status: 'बिक्री के लिए उपलब्ध',
       createdAt: new Date().toISOString()
     };
@@ -92,16 +97,18 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     if (!auth) return true;
     const { db, user } = auth;
     const body = await readBody(req);
+    const trader = (db.vayapariDirectory || []).find(v => v && v.id === body.vayapariId);
+    const qty = Math.max(1, Number(body.quantityQuintal || 1));
     const reqItem = {
       id: 'vreq-' + Date.now(),
-      vayapariId: body.vayapariId,
-      vayapariName: body.vayapariName,
-      vayapariPhone: body.vayapariPhone,
+      vayapariId: trader ? trader.id : cleanText(body.vayapariId, 60),
+      vayapariName: trader ? trader.name : cleanText(body.vayapariName, 80),
+      vayapariPhone: trader ? trader.phone : cleanText(body.vayapariPhone, 20),
       farmerName: user.name,
       farmerPhone: user.phone,
       farmerAddress: formatFarmerAddress(user),
       crop: cleanText(body.crop, 100),
-      quantityQuintal: Number(body.quantityQuintal || 1),
+      quantityQuintal: Number.isFinite(qty) ? qty : 1,
       status: 'व्यापारी को अनुरोध भेजा गया',
       createdAt: new Date().toISOString()
     };

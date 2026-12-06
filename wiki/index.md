@@ -22,5 +22,6 @@
 
 ## Operations & Maintenance
 - [Deployment, Env & Verification](operations/deployment-and-env.md) (`[[deployment-and-env]]`) — `.env.example`, Vercel Blob & env vars, Admin Razorpay/Cashfree/Gemini setup, `npm run harness` & live checks.
+- [Security Audit & Hardening](operations/security-audit.md) (`[[security-audit]]`) — Verified OWASP audit comparison (`mera-khet-security-audit.md`), anti-replay SVG challenge, `HttpOnly` sessions, Admin partner verification, XSS encoding & headers.
 - [Immutable Raw Sources](../raw/merakhet-requirements.md) (`[[merakhet-requirements]]`) — Frozen user requirement ground truth (`raw/`).
 - [Wiki Audit Log](log.md) (`[[log]]`) — Append-only timeline of ingests, refactors, security fixes, and lint passes.

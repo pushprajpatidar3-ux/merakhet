@@ -2,6 +2,12 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-06] Comprehensive Security Audit & Code Hardening (`mera-khet-security-audit.md`)
+- **Action:** Audited external OWASP audit findings (`#1`–`#7`) plus internal auth/PII paths; wrote verified audit report [`mera-khet-security-audit.md`](../mera-khet-security-audit.md) and [`wiki/operations/security-audit.md`](operations/security-audit.md).
+- **Action:** Hardened [`backend/security.js`](../backend/security.js) & [`database/db.js`](../database/db.js) — eliminated hardcoded `CHALLENGE_SECRET` fallback string in favor of CSPRNG `db.sessionSecret`, added single-use CAPTCHA `nonce` + SVG `svgDataUri` rendering, `isWeakPassword` denylist on signup, 7-day expiring `mk1.` tokens, `HttpOnly; SameSite=Lax; Secure` `mk_session` cookies, `/api/auth/logout` revocation, HSTS, `Permissions-Policy`, and `Cache-Control: no-store`.
+- **Action:** Enforced auth IP rate limits (`ipAuthHits`) in [`backend/server.js`](../backend/server.js), 5-attempt Admin PIN lockout in [`backend/routes/auth.js`](../backend/routes/auth.js), Delivery `verifiedByAdmin` gating & PII redaction in `backend/routes/{public,admin,farmer}.js`, full `escapeHtml(...)` XSS protection + cookie auth + Admin user verification tab in `frontend/app.js`, and synced Sign-Up UI button copy in `frontend/index.html` & `frontend/i18n.js`.
+- **Verified By:** `scripts/harness-check.js`, `tests/test_security_hardening.js`, and `npm run harness`.
+
 ## [2026-12-06] Harness Engineering 2.0 Refactor, Demo Removal & Karpathy Wiki Compile
 - **Action:** Refactored monolith [`backend/server.js`](../backend/server.js) into domain routers under `backend/routes/` (`helpers.js`, `public.js`, `auth.js`, `payments.js`, `admin.js`, `farmer.js`).
 - **Action:** Added strict crop-only AI Vision module [`backend/ai-vision.js`](../backend/ai-vision.js) supporting Google Gemini Vision and OpenAI Vision, rejecting non-crop images with `HTTP 422` (`notCropPhoto: true`), and validating real JPG/PNG/WEBP magic bytes.

@@ -1,9 +1,10 @@
 const crypto = require('crypto');
-const { loadDb, getSessionUser } = require('../../database/db');
+const { loadDb, getSessionUser, getSigningSecret } = require('../../database/db');
 const {
   otpFailures,
   isValidIndianPhone,
   isValidPassword,
+  isWeakPassword,
   hashPassword,
   verifyPassword,
   cleanText,
@@ -11,6 +12,11 @@ const {
   sendJson,
   readBody
 } = require('../security');
+
+function getClientIp(req) {
+  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
+  return (typeof forwarded === 'string' && forwarded.split(',')[0].trim()) || (req && req.socket && req.socket.remoteAddress) || 'unknown';
+}
 
 function formatFarmerAddress(user) {
   return [
@@ -35,9 +41,10 @@ function buildTraderDirectoryItem(user) {
     state: user.state || '',
     address: user.address || '',
     cropsBuying: Array.isArray(user.cropsBuying) ? user.cropsBuying : [],
-    rateNote: user.rateNote || 'सत्यापित व्यापारी - घर से फसल खरीद',
+    rateNote: user.rateNote || 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद',
     timings: user.timings || 'सुबह 8 से शाम 7 बजे',
-    isActive: user.isActive !== false
+    isActive: user.isActive !== false && !user.suspended,
+    verifiedByAdmin: user.verifiedByAdmin === true
   };
 }
 
@@ -71,6 +78,9 @@ function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
   }
   let user = db.users.find(u => u.phone === phone && u.role === role);
   if (user) {
+    if (user.suspended) {
+      return { status: 403, error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' };
+    }
     if (user.passwordHash) {
       if (!verifyPassword(password, user.passwordHash)) {
         recordPasswordFailure(failKey);
@@ -80,13 +90,27 @@ function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
         };
       }
     } else {
+      if (isWeakPassword(password, phone)) {
+        return {
+          status: 400,
+          error: 'यह पासवर्ड बहुत आसान है (जैसे 123456, 000000 या मोबाइल नंबर)। कृपया मजबूत पासवर्ड चुनें।'
+        };
+      }
       user.passwordHash = hashPassword(password);
     }
   } else {
+    if (isWeakPassword(password, phone)) {
+      return {
+        status: 400,
+        error: 'यह पासवर्ड बहुत आसान है (जैसे 123456, 000000 या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं।'
+      };
+    }
     user = {
       id: `${role}-${crypto.randomBytes(4).toString('hex')}`,
       role,
       passwordHash: hashPassword(password),
+      verifiedByAdmin: false,
+      suspended: false,
       createdAt: new Date().toISOString(),
       ...(createDefaults || {})
     };
@@ -98,7 +122,8 @@ function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
 
 async function readSignupCredentials(req, res) {
   const body = await readBody(req);
-  const human = verifyHuman(body);
+  const db = await loadDb();
+  const human = verifyHuman(body, getSigningSecret(db));
   if (!human.ok) {
     sendJson(res, 403, { error: human.reason });
     return null;
@@ -113,13 +138,13 @@ async function readSignupCredentials(req, res) {
     sendJson(res, 400, { error: 'पासवर्ड कम से कम 6 अक्षर या अंक का होना चाहिए।' });
     return null;
   }
-  return { body, phone, password };
+  return { db, body, phone, password };
 }
 
 async function requireRole(req, res, role, errorMessage) {
   const db = await loadDb();
   const user = getSessionUser(req, db);
-  if (!user || (role ? user.role !== role : false)) {
+  if (!user || user.suspended || (role ? user.role !== role : false)) {
     sendJson(res, role ? 403 : 401, { error: errorMessage });
     return null;
   }
@@ -127,6 +152,7 @@ async function requireRole(req, res, role, errorMessage) {
 }
 
 module.exports = {
+  getClientIp,
   formatFarmerAddress,
   parseCropsBuying,
   buildTraderDirectoryItem,
