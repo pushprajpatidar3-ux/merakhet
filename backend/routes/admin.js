@@ -9,9 +9,19 @@ const {
 } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
 const { sanitizeUser, isWeakAdminPin, hashPassword, sendJson, readBody, cleanText } = require('../security');
-const { fetchLiveGoogleMandiNews, marketState, VERIFIED_MANDI_REF, VERIFIED_STORE_REF, verifyAgentRateStrictly, auditAndRepairWebsiteDb, agentGuardState } = require('../services');
+const {
+  fetchLiveGoogleMandiNews,
+  marketState,
+  VERIFIED_MSP_FLOOR,
+  STATUTORY_FERTILIZER_MRP,
+  VERIFIED_MANDI_REF,
+  VERIFIED_STORE_REF,
+  buildAndApplyAiVerifiedPrices,
+  auditAndRepairWebsiteDb,
+  agentGuardState
+} = require('../services');
 const { testPaymentGatewayConnection } = require('../payments');
-const { testAiVisionConnection } = require('../ai-vision');
+const { refineAgentPricesWithAi, testAiVisionConnection } = require('../ai-vision');
 const { applyConfigFields, buildTraderDirectoryItem, validateMandiPriceInput, validateProductPriceInput, requireRole } = require('./helpers');
 
 async function handleAdminRoutes(req, res, { urlPath }) {
@@ -72,103 +82,64 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक (Admin) ही यह सेटिंग बदल सकते हैं।');
     if (!auth) return true;
     const { db } = auth;
-    const body = await readBody(req);
-    db.agentAutoApply = !!body.enabled;
+    db.agentAutoApply = true;
+    if (db.pendingAgentPrices) {
+      db.pendingAgentPrices.mandi = [];
+      db.pendingAgentPrices.products = [];
+    }
     await saveDb(db);
-    return sendJson(res, 200, { ok: true, agentAutoApply: db.agentAutoApply }), true;
+    return sendJson(res, 200, { ok: true, agentAutoApply: true }), true;
   }
 
   if (urlPath === '/api/admin/agent-suggest' && req.method === 'POST') {
     const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक (Admin) ही प्राइस एजेंट चला सकते हैं।');
     if (!auth) return true;
     const { db } = auth;
-    const body = await readBody(req);
-    const allowAuto = body.autoApplyVerified !== undefined ? !!body.autoApplyVerified : !!db.agentAutoApply;
     const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
     const curMandi = applyCustomMandiPrices(mandiData.items, db);
     const curProds = applyCustomProductPrices(WORLD_PRODUCTS, db);
 
     const liveGoogle = await fetchLiveGoogleMandiNews();
-    const refMap = { ...VERIFIED_MANDI_REF };
-    for (const [cropName, info] of Object.entries(liveGoogle.extractedPrices || {})) {
-      if (refMap[cropName]) {
-        const base = refMap[cropName];
-        refMap[cropName] = {
-          ...base,
-          modal: Math.max(base.min, Math.min(base.max, info.modal)),
-          source: `Google लाइव खबर: ${info.headline.slice(0, 75)}`
-        };
-      }
-    }
-
-    const mandiSuggestions = curMandi.filter(m => refMap[m.crop]).map(m => ({
+    const mandiCandidates = curMandi.filter(m => VERIFIED_MANDI_REF[m.crop]).map(m => ({
       crop: m.crop,
       mandi: m.mandi,
-      currentModal: m.modal,
-      suggestedMin: refMap[m.crop].min,
-      suggestedMax: refMap[m.crop].max,
-      suggestedModal: refMap[m.crop].modal,
-      source: refMap[m.crop].source
+      suggestedMin: VERIFIED_MANDI_REF[m.crop].min,
+      suggestedMax: VERIFIED_MANDI_REF[m.crop].max,
+      suggestedModal: VERIFIED_MANDI_REF[m.crop].modal,
+      source: VERIFIED_MANDI_REF[m.crop].source
     }));
-
-    const productSuggestions = curProds.filter(p => VERIFIED_STORE_REF[p.id]).map(p => ({
+    const productCandidates = curProds.filter(p => VERIFIED_STORE_REF[p.id]).map(p => ({
       id: p.id,
       name: p.name,
-      category: p.category,
-      currentPrice: p.price,
       suggestedPrice: VERIFIED_STORE_REF[p.id].price,
       source: VERIFIED_STORE_REF[p.id].source
     }));
 
-    const nowStr = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
-    const pendingMandi = [];
-    const pendingProds = [];
-    let autoAppliedCount = 0;
-
-    for (const m of mandiSuggestions) {
-      const check = verifyAgentRateStrictly(m, 'mandi');
-      if (allowAuto && check.ok) {
-        db.customPrices.mandi[m.crop] = { min: m.suggestedMin, max: m.suggestedMax, modal: m.suggestedModal };
-        autoAppliedCount += 1;
-        db.agentAuditLog.unshift({
-          time: nowStr, item: m.crop, oldRate: `₹${m.currentModal}`, newRate: `₹${m.suggestedModal}`,
-          source: m.source, status: '✅ 100% सत्यापित — एजेंट द्वारा स्वतः लागू'
-        });
-      } else {
-        pendingMandi.push({ ...m, gateNote: check.ok ? 'मंज़ूरी के लिए तैयार' : check.reason });
-      }
-    }
-
-    for (const p of productSuggestions) {
-      const check = verifyAgentRateStrictly(p, 'product');
-      if (allowAuto && check.ok) {
-        db.customPrices.products[p.id] = p.suggestedPrice;
-        autoAppliedCount += 1;
-        db.agentAuditLog.unshift({
-          time: nowStr, item: p.name, oldRate: `₹${p.currentPrice}`, newRate: `₹${p.suggestedPrice}`,
-          source: p.source, status: '✅ 100% सत्यापित — एजेंट द्वारा स्वतः लागू'
-        });
-      } else {
-        pendingProds.push({ ...p, gateNote: check.ok ? 'मंज़ूरी के लिए तैयार' : check.reason });
-      }
-    }
-
-    db.agentAuditLog = db.agentAuditLog.slice(0, 40);
-    db.pendingAgentPrices = {
-      mandi: pendingMandi,
-      products: pendingProds,
+    const aiRefined = await refineAgentPricesWithAi({
+      cfg: getEffectiveAiConfig(db),
+      mandiCandidates,
+      productCandidates,
       liveHeadlines: liveGoogle.headlines || [],
-      generatedAt: nowStr
-    };
-    const siteAudit = auditAndRepairWebsiteDb(db);
+      mspFloor: VERIFIED_MSP_FLOOR,
+      mrpCaps: STATUTORY_FERTILIZER_MRP
+    });
+
+    const { autoAppliedCount, siteAudit } = buildAndApplyAiVerifiedPrices({
+      db,
+      curMandi,
+      curProds,
+      liveGoogle,
+      aiRefined
+    });
     await saveDb(db);
     return sendJson(res, 200, {
       ok: true,
       autoAppliedCount,
+      aiModelUsed: (db.pendingAgentPrices && db.pendingAgentPrices.aiModelUsed) || '',
       siteAudit,
       agentGuard: agentGuardState,
       pendingAgentPrices: db.pendingAgentPrices,
-      agentAuditLog: db.agentAuditLog.slice(0, 20),
+      agentAuditLog: db.agentAuditLog.slice(0, 24),
       mandiBhav: applyCustomMandiPrices(mandiData.items, db),
       products: applyCustomProductPrices(WORLD_PRODUCTS, db)
     }), true;

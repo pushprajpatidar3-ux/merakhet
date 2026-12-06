@@ -321,10 +321,60 @@ async function testAiVisionConnection({ cfg, fetchFn = fetch }) {
   };
 }
 
+/**
+ * Uses the configured Gemini/OpenAI provider to cross-check and refine mandi & fertilizer
+ * prices against live Google News headlines and statutory MSP/MRP bounds.
+ */
+async function refineAgentPricesWithAi({ cfg, mandiCandidates, productCandidates, liveHeadlines, mspFloor = {}, mrpCaps = {}, fetchFn = fetch }) {
+  if (!cfg || cfg.provider === 'none') {
+    return { ok: false, mandiMap: {}, productMap: {}, modelUsed: '' };
+  }
+  const sys = [
+    'You are MeraKhet Autonomous Indian Agri-Price Verification AI.',
+    'Review live Hindi Google News mandi headlines, Govt 2026-27 MSP floors, and statutory IFFCO/KRIBHCO fertilizer MRPs.',
+    'Return 100% accurate realistic INR/quintal mandi min/modal/max and INR/bag store prices.',
+    'Never output a modal rate below mspFloor, outside [min, max], or fertilizer price above maxMrp.',
+    'Respond strictly in JSON: {"mandi":[{"crop":string,"min":number,"modal":number,"max":number,"note":string}],"products":[{"id":string,"price":number,"note":string}]}'
+  ].join(' ');
+  const userPrompt = JSON.stringify({
+    liveHeadlines: (liveHeadlines || []).slice(0, 8),
+    mspFloor,
+    statutoryFertilizerMrp: mrpCaps,
+    mandi: (mandiCandidates || []).map(m => ({ crop: m.crop, mandi: m.mandi, refMin: m.suggestedMin, refModal: m.suggestedModal, refMax: m.suggestedMax, source: m.source })),
+    products: (productCandidates || []).map(p => ({ id: p.id, name: p.name, refPrice: p.suggestedPrice, source: p.source }))
+  });
+  try {
+    const res = await callVisionProvider({
+      cfg,
+      systemText: sys,
+      userText: userPrompt,
+      image: null,
+      jsonMode: true,
+      maxTokens: 1200,
+      fetchFn
+    });
+    if (!res.ok) return { ok: false, mandiMap: {}, productMap: {}, modelUsed: '' };
+    const parsed = extractJsonObject(res.text);
+    if (!parsed || typeof parsed !== 'object') return { ok: false, mandiMap: {}, productMap: {}, modelUsed: '' };
+    const mandiMap = {};
+    for (const row of (Array.isArray(parsed.mandi) ? parsed.mandi : [])) {
+      if (row && row.crop) mandiMap[row.crop] = row;
+    }
+    const productMap = {};
+    for (const row of (Array.isArray(parsed.products) ? parsed.products : [])) {
+      if (row && row.id) productMap[row.id] = row;
+    }
+    return { ok: true, mandiMap, productMap, modelUsed: res.modelUsed || cfg.provider };
+  } catch {
+    return { ok: false, mandiMap: {}, productMap: {}, modelUsed: '' };
+  }
+}
+
 module.exports = {
   parseAndValidateCropImage,
   extractJsonObject,
   analyzeCropPhotoWithAi,
   answerFarmerChatWithAi,
+  refineAgentPricesWithAi,
   testAiVisionConnection
 };

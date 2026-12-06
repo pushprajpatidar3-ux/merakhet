@@ -121,6 +121,8 @@ async function runTests() {
     assert(html.includes('chat-fab') && html.includes('chat-logo-fab'), 'Single right-side AI chatbot logo must exist');
     assert(html.includes('btn-open-admin-login'), 'Visible Admin login trigger must exist');
     assert(appJs.includes('attachSelectSearch') && appJs.includes('adm-tab-control'), 'State/district search and full Admin Keep/Remove control tab must exist');
+    assert(!appJs.includes('btn-run-price-agent') && !appJs.includes('chk-agent-auto') && !appJs.includes('रिव्यू मोड'), 'Admin Price Agent must not contain review mode UI');
+    assert(appJs.includes('btn-run-agent-auto') && appJs.includes('AI प्राइस एजेंट'), 'Autonomous AI Price Agent controls must exist');
 
     // Old n8n endpoints removed
     const n8nGone = await fetch(`${baseUrl}/api/n8n/config`);
@@ -292,6 +294,13 @@ async function runTests() {
     const kMeAfter10 = await (await fetch(`${baseUrl}/api/auth/me`, { headers: { 'x-auth-token': kToken } })).json();
     assert.strictEqual(kMeAfter10.user.referralCount, 10);
     assert.strictEqual(kMeAfter10.user.referralRewardEarned, 50, '10 referred users must award ₹50 referral bonus');
+
+    // Autonomous AI Price Agent applies 100% verified prices with zero manual review queue
+    const aiAgentRes = await postJson('/api/admin/agent-suggest', {}, admToken);
+    assert.strictEqual(aiAgentRes.status, 200);
+    assert(aiAgentRes.data.autoAppliedCount >= 16, 'AI Price Agent must apply verified mandi + store rates directly');
+    assert.strictEqual(aiAgentRes.data.pendingAgentPrices.mandi.length, 0, 'Mandi review queue must remain empty');
+    assert.strictEqual(aiAgentRes.data.pendingAgentPrices.products.length, 0, 'Product review queue must remain empty');
 
     // Website-wide AI Agent auto-repairs bad product price above statutory MRP
     await postJson('/api/prices/update-product', { id: 'f-1', price: 999 }, admToken);

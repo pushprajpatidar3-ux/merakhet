@@ -3,9 +3,9 @@ const path = require('path');
 
 const WORKSPACE = path.resolve(__dirname, '..');
 
-const { parseAndValidateCropImage, analyzeCropPhotoWithAi, answerFarmerChatWithAi } = require(path.join(WORKSPACE, 'backend', 'ai-vision'));
+const { parseAndValidateCropImage, analyzeCropPhotoWithAi, answerFarmerChatWithAi, refineAgentPricesWithAi } = require(path.join(WORKSPACE, 'backend', 'ai-vision'));
 const { DEFAULT_DB, loadDb } = require(path.join(WORKSPACE, 'database', 'db'));
-const { fetchLiveWeather, STATIC_CATALOG } = require(path.join(WORKSPACE, 'backend', 'services'));
+const { fetchLiveWeather, STATIC_CATALOG, VERIFIED_MSP_FLOOR, STATUTORY_FERTILIZER_MRP, buildAndApplyAiVerifiedPrices } = require(path.join(WORKSPACE, 'backend', 'services'));
 const { buildMandiCatalog } = require(path.join(WORKSPACE, 'database', 'catalog'));
 
 function makeJpegDataUrl(marker) {
@@ -161,6 +161,46 @@ async function run() {
   });
   assert.strictEqual(chatOut.ok, true);
   assert(chatOut.reply.includes('2620'));
+
+  // 8b. Autonomous AI Price Agent refines & clamps prices directly without manual review queues
+  const aiPriceOut = await refineAgentPricesWithAi({
+    cfg: { provider: 'gemini', geminiApiKey: 'AIzaMockKey123', geminiModel: 'gemini-3.5-flash-lite' },
+    mandiCandidates: [{ crop: 'गेहूँ (Wheat)', mandi: 'Indore', suggestedMin: 2470, suggestedModal: 2771, suggestedMax: 3540, source: 'MSP' }],
+    productCandidates: [{ id: 'f-1', name: 'यूरिया', suggestedPrice: 267, source: 'MRP' }],
+    liveHeadlines: ['Indore wheat mandi bhav 2810'],
+    mspFloor: VERIFIED_MSP_FLOOR,
+    mrpCaps: STATUTORY_FERTILIZER_MRP,
+    fetchFn: async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({
+                mandi: [{ crop: 'गेहूँ (Wheat)', min: 2585, modal: 2810, max: 3540, note: 'Google Indore APMC' }],
+                products: [{ id: 'f-1', price: 999, note: 'Should clamp to statutory MRP 267' }]
+              })
+            }]
+          }
+        }]
+      })
+    })
+  });
+  assert.strictEqual(aiPriceOut.ok, true);
+  const simDb = { customPrices: { mandi: {}, products: {} }, agentAuditLog: [] };
+  const simRes = buildAndApplyAiVerifiedPrices({
+    db: simDb,
+    curMandi: [{ crop: 'गेहूँ (Wheat)', mandi: 'Indore', modal: 2700 }],
+    curProds: [{ id: 'f-1', name: 'यूरिया', price: 267 }],
+    liveGoogle: { headlines: ['Indore wheat mandi bhav 2810'], extractedPrices: {} },
+    aiRefined: aiPriceOut
+  });
+  assert.strictEqual(simRes.autoAppliedCount, 2);
+  assert.strictEqual(simDb.customPrices.mandi['गेहूँ (Wheat)'].modal, 2810);
+  assert.strictEqual(simDb.customPrices.products['f-1'], 267, 'Statutory fertilizer MRP cap must hold even if AI outputs high');
+  assert.strictEqual(simDb.pendingAgentPrices.mandi.length, 0);
+  assert.strictEqual(simDb.pendingAgentPrices.products.length, 0);
+  assert.strictEqual(simDb.agentAutoApply, true);
 
   // 9. Verify normalizeDbShape revokes legacy MKDEMO/MKPAY but keeps real Razorpay payment
   const fs = require('fs');

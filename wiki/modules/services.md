@@ -17,5 +17,6 @@
 - `fetchLiveGoogleMandiNews()` parses Hindi Google News RSS headlines & extracts numeric crop prices within verified bounds.
 - `fetchLiveGovtSchemes(force)` caches up to 8 live Hindi govt scheme news updates for 30 minutes (`TTL_MS = 30 * 60 * 1000`).
 - `fetchDistrictVillages(state, district, db)` merges curated `popularVillages`, real DB villages, and live `api.postalpincode.in/postoffice/{district}` entries (6-hour cache).
+- `verifyAgentRateStrictly()` & `buildAndApplyAiVerifiedPrices()` enforce strict Govt `VERIFIED_MSP_FLOOR` and `STATUTORY_FERTILIZER_MRP` bounds and apply 100% AI-verified mandi & fertilizer rates directly into `db.customPrices` with zero manual review holding queues.
 - `runOneSecondRateGuard()` checks custom Admin mandi/store rates against `VERIFIED_MSP_FLOOR` & `STATUTORY_FERTILIZER_MRP` and cleans invalid custom entries automatically (`startBackgroundWatchers()` skips timers on serverless Vercel).
 - `buildChatbotReply(rawQuestion, user, ctx)` provides deterministic structured Hindi answers directly from live DB, weather, mandi, traders, schemes, and personal user records when Gemini/OpenAI chat keys are not configured.

@@ -45,7 +45,7 @@ const DEFAULT_DB = {
     products: [],
     generatedAt: null
   },
-  agentAutoApply: false,
+  agentAutoApply: true,
   agentAuditLog: [],
   adminPin: '',
   adminPinHash: '',
@@ -128,7 +128,9 @@ function normalizeDbShape(parsed) {
   if (!parsed.customPrices.mandi) parsed.customPrices.mandi = {};
   if (!parsed.customPrices.products) parsed.customPrices.products = {};
   if (!parsed.pendingAgentPrices) parsed.pendingAgentPrices = { mandi: [], products: [], generatedAt: null };
-  if (typeof parsed.agentAutoApply !== 'boolean') parsed.agentAutoApply = false;
+  parsed.pendingAgentPrices.mandi = [];
+  parsed.pendingAgentPrices.products = [];
+  parsed.agentAutoApply = true;
   if (!Array.isArray(parsed.agentAuditLog)) parsed.agentAuditLog = [];
   if (typeof parsed.adminPin !== 'string') parsed.adminPin = '';
   if (typeof parsed.adminPinHash !== 'string') parsed.adminPinHash = '';

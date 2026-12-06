@@ -2,6 +2,10 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-07] Autonomous AI-Only Admin Price Agent (Review Mode Removed)
+- **Action:** Removed manual review mode (`#chk-agent-auto`, `#btn-run-price-agent`, and pending review approve/reject cards) from Admin UI in [`frontend/app.js`](../frontend/app.js); added `refineAgentPricesWithAi` in [`backend/ai-vision.js`](../backend/ai-vision.js), removed `15%` manual-review blocks + added `buildAndApplyAiVerifiedPrices` in [`backend/services.js`](../backend/services.js), forced `agentAutoApply: true` in [`database/db.js`](../database/db.js), and wired `POST /api/admin/agent-suggest` in [`backend/routes/admin.js`](../backend/routes/admin.js) so AI directly applies 100% MSP/MRP-compliant prices without review queues.
+- **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
+
 ## [2026-12-07] Subscription Price Updated to ₹100 (`10000` paise) & Razorpay Live Mode Active
 - **Action:** Switched Vercel Production Razorpay credentials to Live Mode (`rzp_live_...`), verified bank settlement status (`ACTIVE`, T+2), and updated AI Crop & Soil Doctor subscription price from `₹1` (`100` paise) to `₹100` (`10000` paise) across [`backend/payments.js`](../backend/payments.js), [`backend/routes/farmer.js`](../backend/routes/farmer.js), [`database/db.js`](../database/db.js), [`frontend/index.html`](../frontend/index.html), [`frontend/app.js`](../frontend/app.js), [`frontend/i18n.js`](../frontend/i18n.js), [`tests/mock_gateway_preload.js`](../tests/mock_gateway_preload.js), [`tests/test_payments_v3.js`](../tests/test_payments_v3.js), [`AGENTS.md`](../AGENTS.md), [`README.md`](../README.md), and `wiki/`.
 - **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
