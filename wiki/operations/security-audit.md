@@ -1,6 +1,6 @@
 # Security Audit & Remediation Log (`mera-khet.store`)
 
-> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Full Root Report: [`mera-khet-security-audit.md`](../../mera-khet-security-audit.md) • Related: `[[security]]` • `[[auth-and-roles]]` • `[[server]]` • `[[frontend]]` • `[[invariants]]`
+> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Full Root Report: [`mera-khet-security-audit.md`](../../mera-khet-security-audit.md) • Free Fixes Guide: [`free-security-resolutions.md`](../../free-security-resolutions.md) • Related: `[[security]]` • `[[auth-and-roles]]` • `[[server]]` • `[[frontend]]` • `[[invariants]]`
 
 ## 1. Audit Summary (2026-12-06)
 Verified external security audit items (`#1`–`#7`) and conducted a full code-level security review across `backend/`, `database/`, and `frontend/`, preserving [`AGENTS.md`](../../AGENTS.md) rules (no SMS OTP/Aadhaar, zero frontend bundlers, strict CSP permitting `'self'`, Cloudflare Turnstile, and official Razorpay/Cashfree SDKs).
