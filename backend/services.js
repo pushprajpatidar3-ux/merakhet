@@ -1308,6 +1308,55 @@ async function fetchDistrictVillages(stateInput, districtInput, db) {
   return [...merged];
 }
 
+const agmarknetCache = new Map();
+
+/**
+ * Fetches live daily APMC mandi arrivals/rates from official Ministry of Agriculture
+ * data.gov.in Agmarknet dataset when DATA_GOV_API_KEY is configured.
+ */
+async function fetchLiveAgmarknetRecords({ state = '', district = '', market = '' } = {}) {
+  const apiKey = String(process.env.DATA_GOV_API_KEY || '').trim();
+  if (!apiKey) return [];
+  const names = INDIA_LOCATIONS.findEnglishNames(state, district);
+  const stEn = names.stateEn || String(state || '').trim();
+  const dtEn = names.districtEn || String(district || '').trim();
+  const key = `${stEn}|${dtEn}|${String(market || '').trim()}`.toLowerCase();
+  const cached = agmarknetCache.get(key);
+  if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.records;
+
+  try {
+    const params = new URLSearchParams({
+      'api-key': apiKey,
+      format: 'json',
+      limit: '30'
+    });
+    if (stEn) params.set('filters[state]', stEn);
+    if (dtEn) params.set('filters[district]', dtEn);
+    const res = await fetch(`https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070?${params}`, {
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => ({}));
+    const records = (Array.isArray(data.records) ? data.records : []).map(r => ({
+      state: cleanText(r.state || '', 60),
+      district: cleanText(r.district || '', 60),
+      mandi: cleanText(r.market || '', 80),
+      crop: cleanText(r.commodity || '', 60),
+      variety: cleanText(r.variety || '', 40),
+      min: Number(r.min_price || 0),
+      max: Number(r.max_price || 0),
+      modal: Number(r.modal_price || 0),
+      arrivalDate: cleanText(r.arrival_date || '', 30),
+      unit: '₹/क्विंटल',
+      source: 'Agmarknet (भारत सरकार लाइव)'
+    })).filter(r => r.crop && r.modal > 0);
+    agmarknetCache.set(key, { records, at: Date.now() });
+    return records;
+  } catch {
+    return [];
+  }
+}
+
 module.exports = {
   STATIC_CATALOG,
   fetchLiveWeather,
@@ -1315,6 +1364,7 @@ module.exports = {
   fetchLiveGovtSchemes,
   govtSchemesState,
   fetchDistrictVillages,
+  fetchLiveAgmarknetRecords,
   marketState,
   agentGuardState,
   VERIFIED_MSP_FLOOR,

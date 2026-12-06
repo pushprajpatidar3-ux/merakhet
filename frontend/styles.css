@@ -1043,3 +1043,63 @@ body.high-contrast {
     padding: 9px 4px;
   }
 }
+
+.mandi-filter-grid {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+.mandi-card {
+  border-left: 4px solid var(--leaf);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mandi-crop-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mandi-crop-pill {
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mandi-crop-pill:hover {
+  background: #dcfce7;
+}
+
+.mandi-rate-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  margin-top: 2px;
+}
+
+.mandi-rate-table th,
+.mandi-rate-table td {
+  padding: 6px 5px;
+  border-bottom: 1px solid #e7e5e4;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.mandi-rate-table th {
+  color: var(--forest);
+  background: #fafaf9;
+  font-weight: 800;
+  font-size: 11.5px;
+}
+
+.mandi-rate-table td.rate-modal {
+  font-weight: 800;
+  color: #15803d;
+  white-space: nowrap;
+}

@@ -13,7 +13,7 @@
 - [Payment Gateways](modules/payments.md) (`[[payments]]`) — [`backend/payments.js`](../backend/payments.js): Razorpay & Cashfree order creation, HMAC-SHA256 verification, auto-capture, webhooks.
 - [AI Crop Vision & Chat](modules/ai-vision.md) (`[[ai-vision]]`) — [`backend/ai-vision.js`](../backend/ai-vision.js): JPEG/PNG/WEBP binary validation, strict `isCropPhoto` enforcement (`HTTP 422`), Gemini/OpenAI diagnosis & grounded chat.
 - [Domain Services & Watchers](modules/services.md) (`[[services]]`) — [`backend/services.js`](../backend/services.js): Real Open-Meteo weather, RSS mandi & scheme sync, 1s MSP/MRP rate guard, village lookup, DB chatbot.
-- [Database & Catalogs](modules/database.md) (`[[database]]`) — [`database/db.js`](../database/db.js), [`database/catalog.js`](../database/catalog.js), [`database/india-locations.js`](../database/india-locations.js): Blob/local persistence, migrations, crops/mandis/products/subsidies.
+- [Database & Catalogs](modules/database.md) (`[[database]]`) — [`database/db.js`](../database/db.js), [`database/catalog.js`](../database/catalog.js), [`database/india-locations.js`](../database/india-locations.js), [`database/india-mandis.js`](../database/india-mandis.js): Blob/local persistence, migrations, All-India big & small mandis (`36` states / `740+` districts), crops/products/subsidies.
 - [Frontend SPA & i18n](modules/frontend.md) (`[[frontend]]`) — [`frontend/index.html`](../frontend/index.html), [`frontend/styles.css`](../frontend/styles.css), [`frontend/app.js`](../frontend/app.js), [`frontend/i18n.js`](../frontend/i18n.js): Views, 23 languages, camera compressor, Admin setup tabs.
 
 ## Core End-to-End Flows (`wiki/flows/`)

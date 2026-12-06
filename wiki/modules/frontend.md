@@ -11,7 +11,7 @@ Served directly as static files (`index.html`, `styles.css`, `app.js`, `i18n.js`
 - **Auth Section:** Mode tabs (`नया खाता / Sign Up`, `साइन इन / Sign In` with role indicator `#si-role-indicator`), role tabs (`Kissan`, `Vayapari`, `Delivery`), explicit Sign-Up action labels (`नया किसान खाता बनाएं`, etc.), `8+` char signup password inputs, **Cloudflare Turnstile** widget (`challenges.cloudflare.com`) in production (with SVG anti-bot fallback offline), and `#admin` hidden owner portal. Zero `tehsil`, `pincode`, or `aadhaar` inputs.
 - **Kissan Views (`kissan-dashboard`):**
   - `home` (welcome card + guarded live Open-Meteo mini weather + 8 feature cards; zero shortcuts under namaste)
-  - `mandi`, `store`, `cart`, `sell`, `home-sell` (real logged-in traders only)
+  - `mandi`, `store`, `cart`, `sell`, `home-sell` (All-India 36 States × 740+ Districts big & small mandi directory showing crops bought + crop rate table per mandi; real logged-in traders only)
   - `weather` (State/District selector fetching `/api/weather/live`, explicit unavailable state on failure)
   - `yojana` (**14** schemes + search + `/api/schemes/live` sync) & `subsidy` (**10** subsidies, **zero calculator**)
   - `guide` (**20** crop-disease cards with seasonal `whenOccurs`)

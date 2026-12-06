@@ -1,6 +1,6 @@
 # Database, Persistence & Catalogs
 
-> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Sources: [`database/db.js`](../../database/db.js), [`database/catalog.js`](../../database/catalog.js), [`database/india-locations.js`](../../database/india-locations.js) • Related: `[[system-overview]]` • `[[invariants]]` • `[[payments]]` • `[[ai-vision]]`
+> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Sources: [`database/db.js`](../../database/db.js), [`database/catalog.js`](../../database/catalog.js), [`database/india-locations.js`](../../database/india-locations.js), [`database/india-mandis.js`](../../database/india-mandis.js) • Related: `[[system-overview]]` • `[[invariants]]` • `[[payments]]` • `[[ai-vision]]`
 
 ## 1. Persistence Architecture (`database/db.js`)
 - **Dual Backend:** Uses **Vercel Private Blob** (`merakhet/db.json`) via `@vercel/blob` (`BLOB_READ_WRITE_TOKEN` or `VERCEL_OIDC_TOKEN` + `BLOB_STORE_ID`), falling back seamlessly to local filesystem `database/db.json` (or `/tmp/merakhet-db.json` when serverless without Blob).
@@ -23,7 +23,7 @@ Migrations triggered idempotently on load (and persisted once automatically):
 - `getEffectivePaymentConfig(db)` & `getEffectiveAiConfig(db)` prefer Vercel/process `.env` variables first, then Admin-saved DB config.
 - `getPublicPaymentStatus(db)` & `getPublicAiStatus(db)` mask keys (`maskGatewayKey`) and NEVER leak `razorpayKeySecret`, `razorpayWebhookSecret`, `cashfreeSecretKey`, `geminiApiKey`, or `openaiApiKey`.
 
-## 4. Agriculture Catalogs (`database/catalog.js` & `database/india-locations.js`)
-- `WORLD_CROPS` (`78+`), `MANDIS` (`72+` without tehsil suffixes), `VAYAPARI_BUYERS = []` (only real traders added at login), `WORLD_PRODUCTS` (fertilizers, pesticides, seeds, machinery), `SUBSIDIES` (10 schemes without calculator math).
-- `buildMandiCatalog(query, state, category)` filters real entries strictly (no invented hashCode rates).
-- `india-locations.js` provides bilingual (`en|hi`) Indian States, Districts, and major villages served to the browser at `/india-locations.js`.
+## 4. Agriculture Catalogs & All-India Mandis (`database/catalog.js`, `database/india-locations.js` & `database/india-mandis.js`)
+- `WORLD_CROPS` (`78+`), `ALL_INDIA_MANDIS` (**900+ big & small mandis** across all **36 States/UTs & 740+ Districts**, pairing each mandi with regional `cropsBought` and verified APMC/MSP/AI rates via `searchAllIndiaMandis`), `VAYAPARI_BUYERS = []` (only real traders added at login), `WORLD_PRODUCTS` (fertilizers, pesticides, seeds, machinery), `SUBSIDIES` (10 schemes without calculator math).
+- `buildMandiCatalog(query, state, category, marketTick, options)` supports district, mandi-tier (`major`/`sub`), and live `DATA_GOV_API_KEY` Agmarknet integration strictly without invented `hashCode` local rates.
+- `india-locations.js` provides bilingual (`en|hi`) Indian States, Districts, and block/sub-district centers served to the browser at `/india-locations.js`.

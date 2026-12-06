@@ -2,6 +2,10 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-07] All-India Big & Small Mandis Directory (All States, Districts & Block Sub-Mandis + Crops Bought & Prices)
+- **Action:** Added [`database/india-mandis.js`](../database/india-mandis.js) covering all 36 Indian States/UTs and 740+ Districts with 900+ principal district APMCs & block/town sub-mandis, mapped each mandi to its regional `cropsBought` (`STATE_CROP_PROFILES` + `CURATED_MANDIS`) and verified APMC/MSP/AI prices (`buildMandiCatalog` in [`database/catalog.js`](../database/catalog.js)), added optional `DATA_GOV_API_KEY` Agmarknet sync (`fetchLiveAgmarknetRecords` in [`backend/services.js`](../backend/services.js)), updated `/api/mandi/search` + `/api/data/overview` in [`backend/routes/public.js`](../backend/routes/public.js), and upgraded `renderMandiView` in [`frontend/app.js`](../frontend/app.js) + [`frontend/styles.css`](../frontend/styles.css) with State/District/Mandi-size filters, clickable bought-crop pills, and crop-rate tables.
+- **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
+
 ## [2026-12-07] Autonomous AI-Only Admin Price Agent (Review Mode Removed)
 - **Action:** Removed manual review mode (`#chk-agent-auto`, `#btn-run-price-agent`, and pending review approve/reject cards) from Admin UI in [`frontend/app.js`](../frontend/app.js); added `refineAgentPricesWithAi` in [`backend/ai-vision.js`](../backend/ai-vision.js), removed `15%` manual-review blocks + added `buildAndApplyAiVerifiedPrices` in [`backend/services.js`](../backend/services.js), forced `agentAutoApply: true` in [`database/db.js`](../database/db.js), and wired `POST /api/admin/agent-suggest` in [`backend/routes/admin.js`](../backend/routes/admin.js) so AI directly applies 100% MSP/MRP-compliant prices without review queues.
 - **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).

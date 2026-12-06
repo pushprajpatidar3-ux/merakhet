@@ -15,6 +15,7 @@ const {
   fetchLiveWeather,
   fetchLiveGovtSchemes,
   fetchDistrictVillages,
+  fetchLiveAgmarknetRecords,
   marketState,
   agentGuardState,
   auditAndRepairWebsiteDb,
@@ -86,7 +87,10 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     const siteAudit = auditAndRepairWebsiteDb(db);
     if (siteAudit.dbDirty) await saveDb(db);
     const user = getSessionUser(req, db);
-    const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
+    const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {
+      customMandiPrices: db.customPrices && db.customPrices.mandi,
+      limit: 24
+    });
     const [liveWeather, liveSchemes] = await Promise.all([
       fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
       fetchLiveGovtSchemes(false)
@@ -177,6 +181,7 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       schemeUpdates: liveSchemes.updates || [],
       schemeSyncedAt: liveSchemes.lastSyncedAt || '',
       mandiBhav: applyCustomMandiPrices(mandiData.items, db),
+      mandisDirectory: mandiData.mandis || [],
       pendingAgentPrices: user && user.role === 'admin' ? db.pendingAgentPrices : undefined,
       agentAutoApply: user && user.role === 'admin' ? !!db.agentAutoApply : undefined,
       agentAuditLog: user && user.role === 'admin' ? (db.agentAuditLog || []).slice(0, 20) : undefined,
@@ -192,6 +197,8 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       mandiMeta: {
         totalCrops: mandiData.totalCrops,
         totalMandis: mandiData.totalMandis,
+        totalStates: mandiData.totalStates,
+        totalDistricts: mandiData.totalDistricts,
         categories: mandiData.categories,
         states: mandiData.states
       },
@@ -213,15 +220,27 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     const fullUrl = new URL(req.url, `http://localhost:${port}`);
     const q = fullUrl.searchParams.get('q') || '';
     const st = fullUrl.searchParams.get('state') || '';
+    const district = fullUrl.searchParams.get('district') || '';
+    const tier = fullUrl.searchParams.get('tier') || '';
     const cat = fullUrl.searchParams.get('category') || '';
-    const resData = buildMandiCatalog(q, st, cat, marketState.tickId);
+    const limit = fullUrl.searchParams.get('limit') || '36';
+    const resData = buildMandiCatalog(q, st, cat, marketState.tickId, {
+      district,
+      tier,
+      limit,
+      customMandiPrices: db.customPrices && db.customPrices.mandi
+    });
     resData.items = applyCustomMandiPrices(resData.items, db);
+    resData.liveGovtRecords = (st || district) ? await fetchLiveAgmarknetRecords({ state: st, district, market: q }) : [];
     return sendJson(res, 200, resData), true;
   }
 
   if (urlPath === '/api/market/live' && req.method === 'GET') {
     const db = await loadDb({ maxAgeMs: 4000 });
-    const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
+    const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {
+      customMandiPrices: db.customPrices && db.customPrices.mandi,
+      limit: 24
+    });
     return sendJson(res, 200, {
       ok: true,
       tickId: marketState.tickId,
@@ -239,7 +258,10 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       marketState.tickId += 1;
       await runOneSecondRateGuard();
     }
-    const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
+    const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {
+      customMandiPrices: db.customPrices && db.customPrices.mandi,
+      limit: 24
+    });
     return sendJson(res, 200, {
       ok: true,
       tickId: marketState.tickId,

@@ -1,4 +1,5 @@
-// Comprehensive Global Crops, Village/District Mandis & Official Indian Agricultural Subsidies Catalog
+// Comprehensive Global Crops, All-India State/District/Sub-Mandi Directory & Official Subsidies Catalog
+const { ALL_INDIA_MANDIS, searchAllIndiaMandis } = require('./india-mandis');
 
 const WORLD_CROPS = [
   // 1. Cereals & Grains (अनाज)
@@ -277,64 +278,112 @@ const WORLD_PRODUCTS = [
   { id: 'p-6', name: 'दवाई छिड़काव सुरक्षा किट (मास्क, चश्मा, दस्ताने, एप्रन)', category: 'सुरक्षा व भंडारण', subType: 'किसान सुरक्षा', price: 490, emoji: '🥽', delivery: '2 दिन में होम डिलीवरी', use: 'स्प्रे करते समय किसान के स्वास्थ्य की पूरी सुरक्षा' }
 ];
 
-function hashCode(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) {
-    h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+function projectMandiPricesToRows(mandis, maxRows = 150) {
+  const seen = new Set();
+  const projected = [];
+  for (const m of (mandis || [])) {
+    for (const p of (m.prices || [])) {
+      const k = `${m.mandi}::${p.crop}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      projected.push({
+        id: projected.length + 1,
+        crop: p.crop,
+        category: p.category,
+        mandi: m.mandi,
+        district: m.district,
+        state: m.state,
+        tier: m.tier,
+        min: p.min,
+        max: p.max,
+        modal: p.modal,
+        msp: p.msp,
+        unit: p.unit,
+        trend: p.trend
+      });
+      if (projected.length >= maxRows) return projected;
+    }
   }
-  return Math.abs(h);
+  return projected;
 }
 
-function buildMandiCatalog(query = '', stateFilter = '', categoryFilter = '', marketTick = 0) {
+function buildMandiCatalog(query = '', stateFilter = '', categoryFilter = '', marketTick = 0, options = {}) {
   const q = String(query || '').trim().toLowerCase();
-  const rows = [];
+  const distFilter = String((options && options.district) || '').trim();
+  const tierFilter = String((options && options.tier) || '').trim();
+  const customMandiPrices = (options && options.customMandiPrices) || {};
+  const mandiLimit = Number((options && options.limit) || 36);
 
+  const mandiSearch = searchAllIndiaMandis({
+    query: q,
+    state: stateFilter,
+    district: distFilter,
+    tier: tierFilter,
+    category: categoryFilter,
+    limit: mandiLimit,
+    cropsList: WORLD_CROPS,
+    customMandiPrices
+  });
+
+  const rows = [];
   for (let i = 0; i < WORLD_CROPS.length; i++) {
     const crop = WORLD_CROPS[i];
     if (categoryFilter && crop.cat !== categoryFilter) continue;
 
-    // Assign each crop to 2 realistic mandis (or matching state mandi)
-    const matchingMandis = stateFilter
-      ? MANDIS.filter(m => m.state === stateFilter)
-      : [MANDIS[i % MANDIS.length], MANDIS[(i * 7 + 3) % MANDIS.length]];
-
-    const m = matchingMandis[0] || MANDIS[0];
-    const min = crop.min;
-    const max = crop.max;
-    const modal = crop.modal;
-    const trend = crop.msp ? `MSP ₹${crop.msp}` : 'आज का भाव';
+    const matchingMandis = ALL_INDIA_MANDIS.filter(m => {
+      if (stateFilter && m.state !== stateFilter && m.stateEn !== stateFilter) return false;
+      if (distFilter && m.district !== distFilter && m.districtEn !== distFilter) return false;
+      if (tierFilter === 'major' && m.tier !== 'बड़ी मुख्य मंडी') return false;
+      if (tierFilter === 'sub' && m.tier !== 'छोटी / उप-मंडी') return false;
+      return !Array.isArray(m.cropsBought) || m.cropsBought.includes(crop.name);
+    });
+    const m = matchingMandis[i % Math.max(1, matchingMandis.length)] || (stateFilter || distFilter ? null : ALL_INDIA_MANDIS[i % ALL_INDIA_MANDIS.length]);
+    if (!m) continue;
 
     rows.push({
       id: i + 1,
       crop: crop.name,
       category: crop.cat,
       mandi: m.mandi,
+      district: m.district,
       state: m.state,
-      min,
-      max,
-      modal,
+      tier: m.tier,
+      min: crop.min,
+      max: crop.max,
+      modal: crop.modal,
       msp: crop.msp || null,
       unit: '₹/क्विंटल',
-      trend
+      trend: crop.msp ? `MSP ₹${crop.msp}` : 'आज का भाव'
     });
   }
 
   let filtered = rows;
-  if (q) {
-    filtered = rows.filter(
+  if (q || distFilter) {
+    const queryFiltered = !q ? rows : rows.filter(
       r =>
         r.crop.toLowerCase().includes(q) ||
         r.category.toLowerCase().includes(q) ||
         r.mandi.toLowerCase().includes(q) ||
+        String(r.district || '').toLowerCase().includes(q) ||
         r.state.toLowerCase().includes(q)
     );
+    const projected = projectMandiPricesToRows(mandiSearch.mandis, 150);
+    if (projected.length && (distFilter || queryFiltered.length === 0 || mandiSearch.mandis.some(m => `${m.mandi} ${m.mandiEn} ${m.district} ${m.districtEn} ${m.state} ${m.stateEn}`.toLowerCase().includes(q)))) {
+      filtered = projected;
+    } else {
+      filtered = queryFiltered;
+    }
   }
 
   return {
     totalCrops: WORLD_CROPS.length,
-    totalMandis: MANDIS.length,
+    totalMandis: mandiSearch.totalMandis,
+    totalStates: mandiSearch.totalStates,
+    totalDistricts: mandiSearch.totalDistricts,
+    totalMatchedMandis: mandiSearch.totalMatched,
     categories: [...new Set(WORLD_CROPS.map(c => c.cat))],
-    states: [...new Set(MANDIS.map(m => m.state))],
+    states: [...new Set(ALL_INDIA_MANDIS.map(m => m.state))],
+    mandis: mandiSearch.mandis,
     items: filtered
   };
 }
@@ -505,6 +554,7 @@ const SUBSIDIES = [
 module.exports = {
   WORLD_CROPS,
   MANDIS,
+  ALL_INDIA_MANDIS,
   VAYAPARI_BUYERS,
   WORLD_PRODUCTS,
   SUBSIDIES,

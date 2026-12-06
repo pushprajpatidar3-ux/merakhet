@@ -1315,29 +1315,225 @@
   }
 
   function renderMandiView(root) {
-    const meta = state.overview.mandiMeta || { totalCrops: 78, totalMandis: 72, categories: [], states: [] };
+    const meta = state.overview.mandiMeta || { totalCrops: 78, totalMandis: 900, totalStates: 36, totalDistricts: 740, categories: [], states: [] };
+    const locData = window.MK_INDIA_LOCATIONS || { states: [], parseDistrictEntry: x => ({ en: x, hi: x }) };
+    const u = state.user || {};
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
+    let viewMode = 'mandis';
+    let distFetchSeq = 0;
+
+    const stOptionsHtml = () => {
+      const statesList = (locData.states && locData.states.length)
+        ? locData.states.map(s => ({ hi: s.hi, en: s.en }))
+        : (meta.states || []).map(s => ({ hi: s, en: s }));
+      return `<option value="">${escapeHtml(T('allStates'))} (${statesList.length})</option>` +
+        statesList.map(s => `<option value="${escapeHtml(s.hi)}" data-en="${escapeHtml(s.en)}">${escapeHtml(s.hi === s.en ? s.hi : `${s.hi} (${s.en})`)}</option>`).join('');
+    };
+
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`📊 ${T('mandiTitle')} (${meta.totalCrops}+ / ${meta.totalMandis}+ ${T('mandisWord')})`)}
-        <div class="form-grid mandi-filter-grid" style="margin-bottom:14px;">
-          <input id="mandi-search" type="text" placeholder="🔍 ${T('mandiSearchPh')}" />
-          <select id="mandi-category">
-            <option value="">${escapeHtml(T('allCategories'))}</option>
-            ${(meta.categories || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
-          </select>
-          <select id="mandi-state">
-            <option value="">${escapeHtml(T('allStates'))}</option>
-            ${(meta.states || []).map(s => `<option value="${escapeHtml(s)}">${escapeHtml(D(s))}</option>`).join('')}
-          </select>
+        ${backHeader(`📊 ${T('mandiTitle')} (${meta.totalMandis || 900}+ छोटी-बड़ी मंडियाँ • ${meta.totalStates || 36} राज्य • ${meta.totalDistricts || 740}+ जिले)`)}
+        <div class="notice-badge" style="margin-bottom:12px;">
+          🌾 हर राज्य, हर जिले और ब्लॉक/उप-मंडी स्तर की <strong>छोटी से बड़ी सभी मंडियाँ</strong> — देखें कि कौन-सी मंडी <strong>क्या-क्या खरीदती है</strong> और उस मंडी में हर फसल का <strong>भाव (₹/क्विंटल)</strong> क्या है।
+          ${(u.district || u.state) ? `<button type="button" id="btn-mandi-my-loc" class="btn btn-primary btn-sm" style="margin-left:8px;margin-top:4px;">📍 मेरे जिले (${escapeHtml(u.district || u.state)}) की मंडियाँ देखें</button>` : ''}
         </div>
+        <div class="form-grid mandi-filter-grid" style="margin-bottom:10px;">
+          <div>
+            <label for="mandi-search">मंडी, ब्लॉक/कस्बा, जिला या फसल खोजें</label>
+            <input id="mandi-search" type="text" placeholder="🔍 जैसे आष्टा, सीहोर, इंदौर, लासलगांव, सोयाबीन..." />
+          </div>
+          <div>
+            <label for="mandi-state">राज्य चुनें (सभी ${meta.totalStates || 36})</label>
+            <select id="mandi-state">${stOptionsHtml()}</select>
+          </div>
+          <div>
+            <label for="mandi-district">जिला चुनें (सभी ${meta.totalDistricts || 740}+)</label>
+            <select id="mandi-district"><option value="">-- सभी जिले --</option></select>
+          </div>
+          <div>
+            <label for="mandi-tier">मंडी का आकार</label>
+            <select id="mandi-tier">
+              <option value="">सभी मंडियाँ (बड़ी + छोटी)</option>
+              <option value="major">🏛️ बड़ी मुख्य जिला मंडी</option>
+              <option value="sub">🏘️ छोटी / उप-मंडी (ब्लॉक व कस्बा)</option>
+            </select>
+          </div>
+          <div>
+            <label for="mandi-category">फसल श्रेणी</label>
+            <select id="mandi-category">
+              <option value="">${escapeHtml(T('allCategories'))}</option>
+              ${(meta.categories || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div id="mandi-subcenters" class="hidden" style="margin-bottom:12px;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btn-mandi-mode-yards" class="btn btn-primary btn-sm">🏛️ मंडी-वार खरीद व भाव</button>
+            <button type="button" id="btn-mandi-mode-crops" class="btn btn-outline btn-sm">📊 फसल-वार सभी भाव</button>
+          </div>
+          <span id="mandi-count-badge" class="badge">लोड हो रहा है...</span>
+        </div>
+        <div id="mandi-live-govt" class="hidden" style="margin-bottom:12px;"></div>
         <div id="mandi-cards" class="cards-grid"></div>
       </div>
     `;
     bindBack();
 
-    const renderList = items => {
+    const stSel = $('mandi-state');
+    const dtSel = $('mandi-district');
+    const syncStSearch = attachSelectSearch(stSel, '🔍 राज्य खोजें (Search State)...');
+    const syncDtSearch = attachSelectSearch(dtSel, '🔍 जिला खोजें (Search District)...');
+
+    const populateDistrictsForState = async () => {
+      const stVal = stSel.value;
+      const stObj = (locData.states || []).find(s => s.hi === stVal || s.en === stVal);
+      if (!stObj) {
+        dtSel.innerHTML = '<option value="">-- सभी जिले (पहले राज्य चुनें) --</option>';
+        syncDtSearch(true);
+        $('mandi-subcenters').classList.add('hidden');
+        $('mandi-subcenters').innerHTML = '';
+        return;
+      }
+      dtSel.innerHTML = '<option value="">-- सभी जिले (' + stObj.districts.length + ') --</option>' +
+        stObj.districts.map(raw => {
+          const d = locData.parseDistrictEntry(raw);
+          return `<option value="${escapeHtml(d.hi)}" data-en="${escapeHtml(d.en)}">${escapeHtml(d.hi === d.en ? d.hi : `${d.hi} (${d.en})`)}</option>`;
+        }).join('');
+      syncDtSearch(true);
+    };
+
+    const loadDistrictSubCenters = async () => {
+      const stOpt = stSel.selectedOptions[0];
+      const dtOpt = dtSel.selectedOptions[0];
+      const stateEn = (stOpt && stOpt.dataset.en) || '';
+      const districtEn = (dtOpt && dtOpt.dataset.en) || '';
+      const box = $('mandi-subcenters');
+      if (!stateEn || !districtEn) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      const seq = ++distFetchSeq;
+      try {
+        const res = await api(`/api/locations/villages?state=${encodeURIComponent(stateEn)}&district=${encodeURIComponent(districtEn)}`);
+        if (seq !== distFetchSeq) return;
+        const towns = (res && Array.isArray(res.villages) ? res.villages : []).slice(0, 18);
+        if (!towns.length) { box.classList.add('hidden'); return; }
+        box.classList.remove('hidden');
+        box.innerHTML = `
+          <div style="font-size:12px;font-weight:700;color:var(--forest);margin-bottom:6px;">📍 ${escapeHtml(dtSel.value)} के प्रमुख कस्बा व ब्लॉक केंद्र (छोटी मंडी खोजने के लिए क्लिक करें):</div>
+          <div class="mandi-crop-strip">
+            ${towns.map(t => `<button type="button" class="mandi-crop-pill mandi-town-btn" data-town="${escapeHtml(String(t).split('(')[0].trim())}">${escapeHtml(t)}</button>`).join('')}
+          </div>
+        `;
+        box.querySelectorAll('.mandi-town-btn').forEach(b => {
+          b.addEventListener('click', async () => {
+            const townQ = b.dataset.town;
+            $('mandi-search').value = townQ;
+            try {
+              const r = await api(`/api/mandi/search?q=${encodeURIComponent(townQ)}&state=${encodeURIComponent(stSel.value)}&district=${encodeURIComponent(dtSel.value)}&tier=${encodeURIComponent($('mandi-tier').value)}&category=${encodeURIComponent($('mandi-category').value)}&limit=36`);
+              if (r.mandis && r.mandis.length) {
+                if (viewMode === 'mandis') renderMandisList(r.mandis, r.totalMatchedMandis || r.mandis.length, r.liveGovtRecords || []);
+                else renderCropsList(r.items || []);
+                return;
+              }
+            } catch {}
+            $('mandi-search').value = '';
+            await fetchAndDraw();
+            showToast(`📍 ${townQ} के लिए ${dtSel.value} जिले की मुख्य व उप-मंडियों के भाव दिखाए गए हैं।`);
+          });
+        });
+      } catch {}
+    };
+
+    const renderMandisList = (mandis, totalMatched, liveGovt = []) => {
+      $('mandi-count-badge').textContent = `कुल ${totalMatched || mandis.length} मंडियाँ मिलीं (दिखाई जा रहीं: ${mandis.length})`;
+      const govtBox = $('mandi-live-govt');
+      if (liveGovt && liveGovt.length) {
+        govtBox.classList.remove('hidden');
+        govtBox.innerHTML = `
+          <div class="card" style="background:#f0fdf4;border:1.5px solid #86efac;">
+            <strong>🏛️ भारत सरकार Agmarknet लाइव मंडी भाव (${liveGovt.length})</strong>
+            <div class="mandi-crop-strip" style="margin-top:6px;">
+              ${liveGovt.slice(0, 8).map(g => `<span class="badge">${escapeHtml(g.mandi)} • ${escapeHtml(g.crop)}: ₹${escapeHtml(g.modal)}/क्विंटल</span>`).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        govtBox.classList.add('hidden');
+        govtBox.innerHTML = '';
+      }
+
+      if (!mandis.length) {
+        $('mandi-cards').innerHTML = '<div class="card"><p style="color:var(--muted);">इस खोज से मिलती मंडी नहीं मिली — कृपया खोज शब्द बदलें या केवल राज्य/जिला चुनें।</p></div>';
+        return;
+      }
+
+      $('mandi-cards').innerHTML = mandis.map(m => {
+        const prices = m.prices || [];
+        const hasMore = prices.length > 6;
+        return `
+          <div class="item-card mandi-card">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">
+              <div>
+                <strong style="font-size:16px;color:var(--forest);">${escapeHtml(D(m.mandi))}</strong>
+                <div style="font-size:12.5px;color:var(--muted);">📍 जिला: <strong>${escapeHtml(D(m.district))}</strong> • ${escapeHtml(D(m.state))}</div>
+              </div>
+              <span class="badge">${escapeHtml(m.tier || 'मंडी')}</span>
+            </div>
+            <div>
+              <div style="font-size:12px;font-weight:700;color:var(--forest);margin-bottom:4px;">🧺 यह मंडी क्या-क्या खरीदती है (${escapeHtml(m.cropsCount || prices.length)} प्रमुख फसलें):</div>
+              <div class="mandi-crop-strip">
+                ${(m.cropsBought || []).map(c => `<button type="button" class="mandi-crop-pill mandi-filter-crop" data-crop="${escapeHtml(String(c).split('(')[0].trim())}">${escapeHtml(D(c))}</button>`).join('')}
+              </div>
+            </div>
+            <table class="mandi-rate-table">
+              <thead>
+                <tr><th>फसल</th><th>मुख्य भाव</th><th>न्यूनतम–अधिकतम</th><th>MSP / स्थिति</th></tr>
+              </thead>
+              <tbody>
+                ${prices.map((p, idx) => `
+                  <tr class="${idx >= 6 ? 'extra-mandi-row hidden' : ''}">
+                    <td><strong>${escapeHtml(D(p.crop))}</strong></td>
+                    <td class="rate-modal">₹${escapeHtml(p.modal)}/क्विं.</td>
+                    <td>₹${escapeHtml(p.min)}–₹${escapeHtml(p.max)}</td>
+                    <td>${escapeHtml(p.trend || '')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+            ${hasMore ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-mcrops">🔽 सभी ${prices.length} फसलों के भाव देखें</button>` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:12px;">
+              <a href="https://www.google.com/search?q=${encodeURIComponent(m.mandi + ' ' + m.district + ' ' + m.state + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 लाइव Google भाव</a>
+              <a href="https://enam.gov.in/web/trade_data_view" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 e-NAM पोर्टल</a>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      $('mandi-cards').querySelectorAll('.btn-toggle-mcrops').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const card = btn.closest('.mandi-card');
+          const rows = card.querySelectorAll('.extra-mandi-row');
+          const expanded = btn.dataset.open === '1';
+          rows.forEach(r => r.classList.toggle('hidden', expanded));
+          btn.dataset.open = expanded ? '0' : '1';
+          btn.textContent = expanded ? `🔽 सभी ${card.querySelectorAll('tbody tr').length} फसलों के भाव देखें` : '🔼 कम भाव दिखाएं';
+        });
+      });
+
+      $('mandi-cards').querySelectorAll('.mandi-filter-crop').forEach(btn => {
+        btn.addEventListener('click', () => {
+          $('mandi-search').value = btn.dataset.crop;
+          fetchAndDraw();
+        });
+      });
+    };
+
+    const renderCropsList = items => {
+      $('mandi-count-badge').textContent = `कुल ${items.length} फसल भाव`;
       $('mandi-cards').innerHTML = items.map(item => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
@@ -1347,27 +1543,75 @@
           <div style="font-size:12px;color:var(--muted);">${escapeHtml(D(item.category || ''))}</div>
           <div class="price-big">₹${escapeHtml(item.modal)} <span style="font-size:13px;font-weight:600;">${escapeHtml(D(item.unit))}</span></div>
           <div style="font-size:14px;color:var(--muted);">${escapeHtml(T('minLbl'))}: ₹${escapeHtml(item.min)} | ${escapeHtml(T('maxLbl'))}: ₹${escapeHtml(item.max)}</div>
-          <div style="font-size:14px;">📍 ${escapeHtml(D(item.mandi))} (${escapeHtml(D(item.state))})</div>
+          <div style="font-size:14px;">📍 ${escapeHtml(D(item.mandi))}${item.district ? ` (${escapeHtml(D(item.district))})` : ''} • ${escapeHtml(D(item.state))}</div>
         </div>
-      `).join('') || '<p>No results.</p>';
+      `).join('') || '<p>कोई परिणाम नहीं मिला।</p>';
     };
 
     const fetchAndDraw = async () => {
       const q = $('mandi-search').value.trim();
-      const st = $('mandi-state').value;
+      const st = stSel.value;
+      const dt = dtSel.value;
+      const tier = $('mandi-tier').value;
       const cat = $('mandi-category').value;
       try {
-        const res = await api(`/api/mandi/search?q=${encodeURIComponent(q)}&state=${encodeURIComponent(st)}&category=${encodeURIComponent(cat)}`);
-        renderList(res.items || []);
+        const res = await api(`/api/mandi/search?q=${encodeURIComponent(q)}&state=${encodeURIComponent(st)}&district=${encodeURIComponent(dt)}&tier=${encodeURIComponent(tier)}&category=${encodeURIComponent(cat)}&limit=36`);
+        if (viewMode === 'mandis') {
+          renderMandisList(res.mandis || [], res.totalMatchedMandis || 0, res.liveGovtRecords || []);
+        } else {
+          renderCropsList(res.items || []);
+        }
       } catch {
-        renderList(state.overview.mandiBhav);
+        if (viewMode === 'mandis') {
+          renderMandisList(state.overview.mandisDirectory || [], (state.overview.mandisDirectory || []).length, []);
+        } else {
+          renderCropsList(state.overview.mandiBhav || []);
+        }
       }
     };
 
+    $('btn-mandi-mode-yards').addEventListener('click', () => {
+      viewMode = 'mandis';
+      $('btn-mandi-mode-yards').className = 'btn btn-primary btn-sm';
+      $('btn-mandi-mode-crops').className = 'btn btn-outline btn-sm';
+      fetchAndDraw();
+    });
+    $('btn-mandi-mode-crops').addEventListener('click', () => {
+      viewMode = 'crops';
+      $('btn-mandi-mode-crops').className = 'btn btn-primary btn-sm';
+      $('btn-mandi-mode-yards').className = 'btn btn-outline btn-sm';
+      fetchAndDraw();
+    });
+
+    if ($('btn-mandi-my-loc')) {
+      $('btn-mandi-my-loc').addEventListener('click', async () => {
+        if (u.state) {
+          const mSt = [...stSel.options].find(o => o.value === u.state || o.dataset.en === u.state);
+          if (mSt) stSel.value = mSt.value;
+          await populateDistrictsForState();
+        }
+        if (u.district) {
+          const mDt = [...dtSel.options].find(o => o.value === u.district || o.dataset.en === u.district);
+          if (mDt) dtSel.value = mDt.value;
+          loadDistrictSubCenters();
+        }
+        fetchAndDraw();
+      });
+    }
+
     $('mandi-search').addEventListener('input', fetchAndDraw);
-    $('mandi-state').addEventListener('change', fetchAndDraw);
+    stSel.addEventListener('change', async () => {
+      await populateDistrictsForState();
+      fetchAndDraw();
+    });
+    dtSel.addEventListener('change', () => {
+      loadDistrictSubCenters();
+      fetchAndDraw();
+    });
+    $('mandi-tier').addEventListener('change', fetchAndDraw);
     $('mandi-category').addEventListener('change', fetchAndDraw);
-    renderList(state.overview.mandiBhav);
+
+    renderMandisList(state.overview.mandisDirectory || [], meta.totalMandis || 900, []);
   }
 
   function renderWeatherView(root) {

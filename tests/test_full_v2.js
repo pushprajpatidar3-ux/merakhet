@@ -8,7 +8,7 @@ const DB_FILE = path.join(WORKSPACE, 'database', 'db.json');
 
 const { DEFAULT_DB } = require(path.join(WORKSPACE, 'database', 'db'));
 const { STATIC_CATALOG, fetchLiveWeather, buildChatbotReply } = require(path.join(WORKSPACE, 'backend', 'services'));
-const { SUBSIDIES } = require(path.join(WORKSPACE, 'database', 'catalog'));
+const { SUBSIDIES, WORLD_CROPS, ALL_INDIA_MANDIS, buildMandiCatalog } = require(path.join(WORKSPACE, 'database', 'catalog'));
 
 async function getSolvedChallenge(baseUrl) {
   const r = await fetch(`${baseUrl}/api/security/challenge`);
@@ -25,6 +25,17 @@ async function runTests() {
   assert(STATIC_CATALOG.yojanas.length >= 14, 'Expected 14+ comprehensive govt schemes');
   assert(SUBSIDIES.length >= 10, 'Expected 10+ govt subsidies');
   assert(STATIC_CATALOG.guides.length >= 20, 'Expected 20+ crop-disease guides');
+  const cropNameSet = new Set(WORLD_CROPS.map(c => c.name));
+  const fullCatCheck = buildMandiCatalog('', '', '', 0, { limit: 100 });
+  assert.strictEqual(fullCatCheck.totalStates, 36, 'Mandi directory must cover all 36 States/UTs');
+  assert(fullCatCheck.totalDistricts >= 730, 'Mandi directory must cover 730+ districts');
+  assert(ALL_INDIA_MANDIS.length >= 800, 'Mandi directory must include 800+ big & small district/block mandis');
+  for (const m of ALL_INDIA_MANDIS) {
+    assert(Array.isArray(m.cropsBought) && m.cropsBought.length >= 2, `Mandi ${m.mandi} must list crops bought`);
+    for (const cn of m.cropsBought) {
+      assert(cropNameSet.has(cn), `Invalid crop name "${cn}" in mandi ${m.mandi}`);
+    }
+  }
   for (const g of STATIC_CATALOG.guides) {
     assert(g.whenOccurs && g.whenOccurs.length > 5, `Guide ${g.id} missing whenOccurs`);
     assert(g.symptoms && g.solution, `Guide ${g.id} missing symptoms/solution`);
@@ -123,13 +134,25 @@ async function runTests() {
     assert(appJs.includes('attachSelectSearch') && appJs.includes('adm-tab-control'), 'State/district search and full Admin Keep/Remove control tab must exist');
     assert(!appJs.includes('btn-run-price-agent') && !appJs.includes('chk-agent-auto') && !appJs.includes('रिव्यू मोड'), 'Admin Price Agent must not contain review mode UI');
     assert(appJs.includes('btn-run-agent-auto') && appJs.includes('AI प्राइस एजेंट'), 'Autonomous AI Price Agent controls must exist');
+    assert(appJs.includes('mandi-district') && appJs.includes('mandi-tier') && appJs.includes('mandi-rate-table'), 'Mandi UI must expose State/District/Mandi-size filters and crop rate table');
+    assert(!appJs.includes('तहसील'), 'Frontend must adhere to non-tehsil naming policy');
 
     // Old n8n endpoints removed
     const n8nGone = await fetch(`${baseUrl}/api/n8n/config`);
     assert.strictEqual(n8nGone.status, 404);
 
-    // Pre-login overview has 0 fake traders & 0 fake listings
+    // Pre-login overview has 0 fake traders & 0 fake listings & All-India Mandis metadata
     const preOv = await (await fetch(`${baseUrl}/api/data/overview`)).json();
+    assert.strictEqual(preOv.mandiMeta.totalStates, 36);
+    assert(preOv.mandisDirectory && preOv.mandisDirectory.length >= 10);
+
+    // Search small sub-mandi & state/district crop profiles
+    const ashtaRes = await (await fetch(`${baseUrl}/api/mandi/search?q=${encodeURIComponent('आष्टा')}`)).json();
+    assert(ashtaRes.mandis.some(m => m.mandi.includes('आष्टा') && m.tier === 'छोटी / उप-मंडी' && m.prices.some(p => p.crop.includes('सोयाबीन') && p.modal >= p.min && p.modal <= p.max)), 'Must return Ashta small sub-mandi with crops bought and prices');
+    const klRes = await (await fetch(`${baseUrl}/api/mandi/search?state=${encodeURIComponent('केरल')}`)).json();
+    assert(klRes.mandis.length >= 14 && klRes.mandis.every(m => m.state === 'केरल' && m.prices.some(p => p.crop.includes('नारियल'))), 'Kerala districts must list Kerala mandis & crops');
+    const aligarhSub = await (await fetch(`${baseUrl}/api/mandi/search?state=${encodeURIComponent('उत्तर प्रदेश')}&district=${encodeURIComponent('अलीगढ़')}&tier=sub`)).json();
+    assert(aligarhSub.mandis.some(m => m.mandi.includes('खैर')), 'District + sub-mandi tier filter must find block sub-mandi');
     assert.strictEqual(preOv.vayapariDirectory.length, 0, 'Must have 0 fake traders');
     assert.strictEqual(preOv.cropListings.length, 0, 'Must have 0 fake crop listings');
     assert(preOv.yojanas.length >= 14);
