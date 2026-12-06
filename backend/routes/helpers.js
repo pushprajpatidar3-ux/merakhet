@@ -126,7 +126,7 @@ function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
 async function readSignupCredentials(req, res) {
   const body = await readBody(req);
   const db = await loadDb();
-  const human = verifyHuman(body, getSigningSecret(db));
+  const human = await verifyHuman(body, getSigningSecret(db), { clientIp: getClientIp(req), expectedAction: 'auth' });
   if (!human.ok) {
     sendJson(res, 403, { error: human.reason });
     return null;
@@ -138,7 +138,7 @@ async function readSignupCredentials(req, res) {
     return null;
   }
   if (!isValidPassword(password)) {
-    sendJson(res, 400, { error: 'पासवर्ड कम से कम 6 अक्षर या अंक का होना चाहिए।' });
+    sendJson(res, 400, { error: 'पासवर्ड कम से कम 8 अक्षर या अंक का होना चाहिए।' });
     return null;
   }
   return { db, body, phone, password };

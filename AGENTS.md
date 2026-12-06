@@ -31,9 +31,9 @@ Never reverse dependencies (`database/` cannot import `routes/` or `services.js`
 
 ## 4. Non-Negotiable Product & Security Invariants
 - **Zero Demo / Fake Data:** No `allowDemoCheckout`, no `MKDEMO-`, no hardcoded fake traders/listings/weather, no fake `greenRatio` AI guesses.
-- **No Tehsil / Pin Code / Aadhaar / OTP / Subsidy Calculator / n8n URLs:** Password login (`>= 6` chars, `scrypt` hashed) only.
+- **No Tehsil / Pin Code / Aadhaar / OTP / Subsidy Calculator / n8n URLs:** Password login (`>= 8` chars on signup, `scrypt` hashed, weak-password denylist) only.
 - **Crop-Only AI Crop Doctor:** Requires verified ₹200 Razorpay/Cashfree subscription AND configured Gemini/OpenAI Vision (`isCropPhoto: true` strictly enforced; HTTP `422` on non-crop photos).
-- **Slow Rural Internet & CSP Compliance:** Zero external build tools or frontend bundlers; zero inline `<script>` / `onclick=` attributes (`script-src 'self'` + Razorpay/Cashfree SDKs only).
+- **Slow Rural Internet & CSP Compliance:** Zero external build tools or frontend bundlers; zero inline `<script>` / `onclick=` attributes (`script-src 'self'` + Cloudflare Turnstile `challenges.cloudflare.com` + Razorpay/Cashfree SDKs only).
 
 ## 5. Deep Knowledge Routing
 - [`HARNESS.md`](HARNESS.md) — Architectural invariants, sensor feedback loop, and remediation rules.

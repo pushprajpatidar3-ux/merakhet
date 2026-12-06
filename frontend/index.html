@@ -97,20 +97,24 @@
               <input id="si-phone" type="tel" maxlength="10" placeholder="जैसे: 9826011223" required />
             </div>
             <div class="form-full">
-              <label for="si-password" data-i18n="enterPassword">पासवर्ड डालें (कम से कम 6 अक्षर)</label>
+              <label for="si-password" data-i18n="enterPassword">पासवर्ड डालें</label>
               <div class="otp-row">
-                <input id="si-password" type="password" minlength="6" maxlength="100" autocomplete="current-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक (जैसे: ram@45)" required />
+                <input id="si-password" type="password" minlength="6" maxlength="100" autocomplete="current-password" data-i18n-placeholder="signInPasswordPh" placeholder="अपना पासवर्ड डालें" required />
                 <button type="button" class="btn btn-outline btn-sm toggle-pw-btn" data-target="si-password" aria-label="Show password">👁️</button>
               </div>
             </div>
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
               <input id="si-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
-            <div class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
-              <label for="si-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <img id="si-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="si-human-q">...</strong></label>
-              <div class="otp-row">
-                <input id="si-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
-                <button type="button" id="si-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+            <div id="si-human-box" class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
+              <div id="si-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
+              <div id="si-turnstile-slot" class="hidden"></div>
+              <div id="si-math-wrap" class="hidden">
+                <label for="si-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <img id="si-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="si-human-q">...</strong></label>
+                <div class="otp-row">
+                  <input id="si-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" />
+                  <button type="button" id="si-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+                </div>
               </div>
             </div>
             <div class="form-full">
@@ -134,9 +138,9 @@
             </div>
 
             <div class="form-full">
-              <label for="k-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 6 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
+              <label for="k-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 8 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
               <div class="otp-row">
-                <input id="k-password" type="password" minlength="6" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक (जैसे: ram@45)" required />
+                <input id="k-password" type="password" minlength="8" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 8 अक्षर/अंक (जैसे: ram@2026)" required />
                 <button type="button" class="btn btn-outline btn-sm toggle-pw-btn" data-target="k-password" aria-label="Show password">👁️</button>
               </div>
             </div>
@@ -161,11 +165,15 @@
               <input id="k-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
 
-            <div class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
-              <label for="k-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="k-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="k-human-q">...</strong></label>
-              <div class="otp-row">
-                <input id="k-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
-                <button type="button" id="k-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+            <div id="k-human-box" class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
+              <div id="k-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
+              <div id="k-turnstile-slot" class="hidden"></div>
+              <div id="k-math-wrap" class="hidden">
+                <label for="k-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="k-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="k-human-q">...</strong></label>
+                <div class="otp-row">
+                  <input id="k-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" />
+                  <button type="button" id="k-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+                </div>
               </div>
             </div>
 
@@ -190,9 +198,9 @@
             </div>
 
             <div class="form-full">
-              <label for="v-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 6 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
+              <label for="v-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 8 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
               <div class="otp-row">
-                <input id="v-password" type="password" minlength="6" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक (जैसे: ram@45)" required />
+                <input id="v-password" type="password" minlength="8" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 8 अक्षर/अंक (जैसे: ram@2026)" required />
                 <button type="button" class="btn btn-outline btn-sm toggle-pw-btn" data-target="v-password" aria-label="Show password">👁️</button>
               </div>
             </div>
@@ -211,11 +219,15 @@
               <input id="v-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
 
-            <div class="form-full" style="background:var(--gold-soft);padding:12px;border-radius:12px;border:1.5px solid var(--saffron);">
-              <label for="v-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="v-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="v-human-q">...</strong></label>
-              <div class="otp-row">
-                <input id="v-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
-                <button type="button" id="v-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+            <div id="v-human-box" class="form-full" style="background:var(--gold-soft);padding:12px;border-radius:12px;border:1.5px solid var(--saffron);">
+              <div id="v-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
+              <div id="v-turnstile-slot" class="hidden"></div>
+              <div id="v-math-wrap" class="hidden">
+                <label for="v-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="v-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="v-human-q">...</strong></label>
+                <div class="otp-row">
+                  <input id="v-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" />
+                  <button type="button" id="v-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+                </div>
               </div>
             </div>
 
@@ -240,9 +252,9 @@
             </div>
 
             <div class="form-full">
-              <label for="d-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 6 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
+              <label for="d-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 8 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
               <div class="otp-row">
-                <input id="d-password" type="password" minlength="6" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 6 अक्षर/अंक (जैसे: ram@45)" required />
+                <input id="d-password" type="password" minlength="8" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 8 अक्षर/अंक (जैसे: ram@2026)" required />
                 <button type="button" class="btn btn-outline btn-sm toggle-pw-btn" data-target="d-password" aria-label="Show password">👁️</button>
               </div>
             </div>
@@ -270,11 +282,15 @@
               <input id="d-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
 
-            <div class="form-full" style="background:#e0f2fe;padding:12px;border-radius:12px;border:1.5px solid #0284c7;">
-              <label for="d-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="d-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="d-human-q">...</strong></label>
-              <div class="otp-row">
-                <input id="d-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
-                <button type="button" id="d-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+            <div id="d-human-box" class="form-full" style="background:#e0f2fe;padding:12px;border-radius:12px;border:1.5px solid #0284c7;">
+              <div id="d-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
+              <div id="d-turnstile-slot" class="hidden"></div>
+              <div id="d-math-wrap" class="hidden">
+                <label for="d-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="d-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="d-human-q">...</strong></label>
+                <div class="otp-row">
+                  <input id="d-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" />
+                  <button type="button" id="d-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+                </div>
               </div>
             </div>
 
@@ -299,11 +315,15 @@
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
               <input id="a-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
-            <div class="form-full" style="background:#fef2f2;padding:12px;border-radius:12px;border:1.5px solid #dc2626;">
-              <label for="a-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <img id="a-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="a-human-q">...</strong></label>
-              <div class="otp-row">
-                <input id="a-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" required />
-                <button type="button" id="a-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+            <div id="a-human-box" class="form-full" style="background:#fef2f2;padding:12px;border-radius:12px;border:1.5px solid #dc2626;">
+              <div id="a-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
+              <div id="a-turnstile-slot" class="hidden"></div>
+              <div id="a-math-wrap" class="hidden">
+                <label for="a-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <img id="a-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="a-human-q">...</strong></label>
+                <div class="otp-row">
+                  <input id="a-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" />
+                  <button type="button" id="a-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+                </div>
               </div>
             </div>
             <div class="form-full" style="display:flex;gap:10px;flex-wrap:wrap;">

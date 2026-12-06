@@ -11,9 +11,10 @@ const { isValidPassword, hashPassword, verifyPassword, sanitizeUser } = require(
 function testPasswordSecurityUnit() {
   assert.strictEqual(isValidPassword(''), false);
   assert.strictEqual(isValidPassword('12345'), false);
+  assert.strictEqual(isValidPassword('123456'), false);
+  assert.strictEqual(isValidPassword('1234567'), false);
   assert.strictEqual(isValidPassword('     abc'), false);
-  assert.strictEqual(isValidPassword('123456'), true);
-  assert.strictEqual(isValidPassword('kisan@1'), true);
+  assert.strictEqual(isValidPassword('kisan@12'), true);
 
   const h1 = hashPassword('kisan@1');
   const h2 = hashPassword('kisan@1');
@@ -78,18 +79,18 @@ async function testAuthHttpFlows() {
       return { status: r.status, data };
     };
 
-    // 2. Kissan invalid phone & short password rejected
+    // 2. Kissan invalid phone & short (<8 char) password rejected
     let ch = await getSolvedChallenge(baseUrl);
     const badK = await postJson('/api/auth/kissan-login', {
-      name: 'रामेश्वर', phone: '9826500115', password: '12345',
+      name: 'रामेश्वर', phone: '9826500115', password: 'kisan6',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
     });
     assert.strictEqual(badK.status, 400);
 
-    // 3. Kissan valid signup with 6-char password
+    // 3. Kissan valid signup with 8+ char password
     ch = await getSolvedChallenge(baseUrl);
     const goodK = await postJson('/api/auth/kissan-login', {
-      name: 'रामेश्वर टेस्ट', phone: '9826500115', password: 'kisan6',
+      name: 'रामेश्वर टेस्ट', phone: '9826500115', password: 'kisan@12',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
     });
     assert.strictEqual(goodK.status, 200);
@@ -99,7 +100,7 @@ async function testAuthHttpFlows() {
     // 4. Prevent account overwrite with wrong password on signup
     ch = await getSolvedChallenge(baseUrl);
     const hijackK = await postJson('/api/auth/kissan-login', {
-      name: 'हैकर', phone: '9826500115', password: 'wrong6',
+      name: 'हैकर', phone: '9826500115', password: 'wrong@12',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
     });
     assert.strictEqual(hijackK.status, 401);
@@ -107,19 +108,19 @@ async function testAuthHttpFlows() {
     // 5. Sign In checks (wrong password, wrong role hint, valid password)
     ch = await getSolvedChallenge(baseUrl);
     const badSi = await postJson('/api/auth/signin', {
-      role: 'kissan', phone: '9826500115', password: 'wrong6', ...ch
+      role: 'kissan', phone: '9826500115', password: 'wrong@12', ...ch
     });
     assert.strictEqual(badSi.status, 401);
 
     ch = await getSolvedChallenge(baseUrl);
     const roleHint = await postJson('/api/auth/signin', {
-      role: 'vayapari', phone: '9826500115', password: 'kisan6', ...ch
+      role: 'vayapari', phone: '9826500115', password: 'kisan@12', ...ch
     });
     assert.strictEqual(roleHint.status, 404);
 
     ch = await getSolvedChallenge(baseUrl);
     const goodSi = await postJson('/api/auth/signin', {
-      role: 'kissan', phone: '9826500115', password: 'kisan6', ...ch
+      role: 'kissan', phone: '9826500115', password: 'kisan@12', ...ch
     });
     assert.strictEqual(goodSi.status, 200);
     assert(!('passwordHash' in goodSi.data.user));
@@ -127,7 +128,7 @@ async function testAuthHttpFlows() {
     // 6. Vayapari signup WITHOUT Aadhaar
     ch = await getSolvedChallenge(baseUrl);
     const goodV = await postJson('/api/auth/vayapari-login', {
-      name: 'गणेश ट्रेडर्स', phone: '9826500116', password: 'trade6',
+      name: 'गणेश ट्रेडर्स', phone: '9826500116', password: 'trade@12',
       village: 'सीहोर मंडी', address: 'मंडी रोड, सीहोर', ...ch
     });
     assert.strictEqual(goodV.status, 200);
@@ -137,14 +138,14 @@ async function testAuthHttpFlows() {
     // 7. Vayapari sign in
     ch = await getSolvedChallenge(baseUrl);
     const siV = await postJson('/api/auth/signin', {
-      role: 'vayapari', phone: '9826500116', password: 'trade6', ...ch
+      role: 'vayapari', phone: '9826500116', password: 'trade@12', ...ch
     });
     assert.strictEqual(siV.status, 200);
 
     // 8. Delivery signup WITHOUT Aadhaar + Sign in
     ch = await getSolvedChallenge(baseUrl);
     const goodD = await postJson('/api/auth/delivery-login', {
-      name: 'सोनू डिलीवरी', phone: '9826500117', password: 'deliv6',
+      name: 'सोनू डिलीवरी', phone: '9826500117', password: 'deliv@12',
       vehicleType: 'बाइक', vehicleNumber: 'MP09XY1234', serviceArea: 'सीहोर', ...ch
     });
     assert.strictEqual(goodD.status, 200);
@@ -153,7 +154,7 @@ async function testAuthHttpFlows() {
 
     ch = await getSolvedChallenge(baseUrl);
     const siD = await postJson('/api/auth/signin', {
-      role: 'delivery', phone: '9826500117', password: 'deliv6', ...ch
+      role: 'delivery', phone: '9826500117', password: 'deliv@12', ...ch
     });
     assert.strictEqual(siD.status, 200);
 

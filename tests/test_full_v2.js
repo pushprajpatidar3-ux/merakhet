@@ -137,7 +137,7 @@ async function runTests() {
     // Real Kissan signup
     let ch = await getSolvedChallenge(baseUrl);
     const kSignup = await postJson('/api/auth/kissan-login', {
-      name: 'महेश किसान', phone: '9826500201', password: 'farmer6',
+      name: 'महेश किसान', phone: '9826500201', password: 'farmer@1',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
     });
     assert.strictEqual(kSignup.status, 200);
@@ -157,7 +157,7 @@ async function runTests() {
     // Real Vayapari signup + profile edit
     ch = await getSolvedChallenge(baseUrl);
     const vSignup = await postJson('/api/auth/vayapari-login', {
-      name: 'किसान एग्रो मंडी', phone: '9826500202', password: 'trader6',
+      name: 'किसान एग्रो मंडी', phone: '9826500202', password: 'trader@1',
       village: 'सांवेर मंडी', address: 'मंडी गेट के पास, इंदौर', ...ch
     });
     assert.strictEqual(vSignup.status, 200);

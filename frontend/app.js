@@ -7,19 +7,111 @@
     cart: [],
     currentView: 'home',
     viewHistory: [],
-    humanToken: ''
+    humanToken: '',
+    humanMode: 'pending',
+    turnstileSiteKey: '',
+    turnstileAction: 'auth',
+    turnstileToken: '',
+    turnstileWidgetId: null
   };
+
+  const $ = id => document.getElementById(id);
+
+  function getActiveAuthPrefix() {
+    const isAdmin = authRole === 'admin' && isAdminRoute();
+    if (isAdmin) return 'a';
+    if (authMode === 'signin') return 'si';
+    if (authRole === 'vayapari') return 'v';
+    if (authRole === 'delivery') return 'd';
+    return 'k';
+  }
+
+  function renderActiveTurnstile() {
+    if (state.humanMode !== 'turnstile' || !state.turnstileSiteKey) return;
+    if (!window.turnstile || typeof window.turnstile.render !== 'function') return;
+    if (state.turnstileWidgetId !== null) {
+      try { window.turnstile.remove(state.turnstileWidgetId); } catch {}
+      state.turnstileWidgetId = null;
+    }
+    state.turnstileToken = '';
+    const activePrefix = getActiveAuthPrefix();
+    for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+      const slot = $(`${prefix}-turnstile-slot`);
+      if (!slot) continue;
+      slot.classList.toggle('hidden', prefix !== activePrefix);
+      if (prefix !== activePrefix) slot.innerHTML = '';
+    }
+    const targetSlot = $(`${activePrefix}-turnstile-slot`);
+    if (!targetSlot) return;
+    state.turnstileWidgetId = window.turnstile.render(targetSlot, {
+      sitekey: state.turnstileSiteKey,
+      action: state.turnstileAction || 'auth',
+      theme: 'light',
+      callback: token => { state.turnstileToken = token || ''; },
+      'expired-callback': () => { state.turnstileToken = ''; },
+      'error-callback': () => { state.turnstileToken = ''; }
+    });
+  }
+
+  function resetHumanChallenge() {
+    if (state.humanMode === 'turnstile') {
+      state.turnstileToken = '';
+      if (window.turnstile && state.turnstileWidgetId !== null) {
+        try { window.turnstile.reset(state.turnstileWidgetId); } catch { renderActiveTurnstile(); }
+      }
+      return;
+    }
+    loadHumanChallenge();
+  }
 
   async function loadHumanChallenge() {
     try {
       const c = await api('/api/security/challenge');
-      state.humanToken = c.token;
+      if (c && c.mode === 'turnstile' && c.siteKey) {
+        state.humanMode = 'turnstile';
+        state.turnstileSiteKey = c.siteKey;
+        state.turnstileAction = c.action || 'auth';
+        state.turnstileToken = '';
+        for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+          const wrap = $(`${prefix}-math-wrap`);
+          const ansEl = $(`${prefix}-human-ans`);
+          if (wrap) wrap.classList.add('hidden');
+          if (ansEl) { ansEl.required = false; ansEl.disabled = true; ansEl.value = ''; }
+        }
+        try {
+          await loadExternalScript(
+            'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
+            () => typeof window.turnstile === 'object' && typeof window.turnstile.render === 'function',
+            'Cloudflare Turnstile सुरक्षा विजेट लोड नहीं हो सका। कृपया पेज रीलोड करें।'
+          );
+          for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+            const loadEl = $(`${prefix}-human-loading`);
+            if (loadEl) loadEl.classList.add('hidden');
+          }
+          renderActiveTurnstile();
+        } catch (err) {
+          for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+            const loadEl = $(`${prefix}-human-loading`);
+            if (loadEl) loadEl.textContent = '⚠️ ' + err.message;
+          }
+        }
+        return;
+      }
+
+      state.humanMode = 'svg-math';
+      state.humanToken = (c && c.token) || '';
       for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+        const loadEl = $(`${prefix}-human-loading`);
+        const slot = $(`${prefix}-turnstile-slot`);
+        const wrap = $(`${prefix}-math-wrap`);
         const qEl = $(`${prefix}-human-q`);
         const imgEl = $(`${prefix}-human-img`);
         const ansEl = $(`${prefix}-human-ans`);
-        if (ansEl) ansEl.value = '';
-        if (imgEl && c.svgDataUri) {
+        if (loadEl) loadEl.classList.add('hidden');
+        if (slot) { slot.classList.add('hidden'); slot.innerHTML = ''; }
+        if (wrap) wrap.classList.remove('hidden');
+        if (ansEl) { ansEl.disabled = false; ansEl.required = true; ansEl.value = ''; }
+        if (imgEl && c && c.svgDataUri) {
           imgEl.src = c.svgDataUri;
           imgEl.classList.remove('hidden');
           if (qEl) qEl.textContent = '';
@@ -29,13 +121,26 @@
           };
         } else {
           if (imgEl) imgEl.classList.add('hidden');
-          if (qEl) qEl.textContent = c.question;
+          if (qEl) qEl.textContent = (c && c.question) || '';
         }
       }
     } catch {}
   }
 
-  const $ = id => document.getElementById(id);
+  function appendHumanPayload(payload, prefix) {
+    if (state.humanMode === 'turnstile') {
+      if (!state.turnstileToken) {
+        showToast('❌ कृपया पहले Cloudflare "Verify you are human" सुरक्षा जांच पूरी करें!');
+        return false;
+      }
+      payload['cf-turnstile-response'] = state.turnstileToken;
+      return true;
+    }
+    const ansEl = $(`${prefix}-human-ans`);
+    payload.humanAnswer = ansEl ? ansEl.value : '';
+    payload.humanToken = state.humanToken;
+    return true;
+  }
 
   function escapeHtml(val) {
     return String(val == null ? '' : val)
@@ -56,7 +161,7 @@
   }
 
   const externalScriptCache = {};
-  function loadExternalScript(src, checkFn) {
+  function loadExternalScript(src, checkFn, failMsg = 'बाहरी स्क्रिप्ट लोड नहीं हो सकी।') {
     if (checkFn && checkFn()) return Promise.resolve();
     if (externalScriptCache[src]) return externalScriptCache[src];
     externalScriptCache[src] = new Promise((resolve, reject) => {
@@ -67,12 +172,12 @@
         if (!checkFn || checkFn()) resolve();
         else {
           delete externalScriptCache[src];
-          reject(new Error('पेमेंट गेटवे SDK लोड नहीं हो सका।'));
+          reject(new Error(failMsg));
         }
       };
       s.onerror = () => {
         delete externalScriptCache[src];
-        reject(new Error('इंटरनेट या सुरक्षा सेटिंग के कारण पेमेंट गेटवे लोड नहीं हो सका।'));
+        reject(new Error(failMsg));
       };
       document.head.appendChild(s);
     });
@@ -121,13 +226,14 @@
     return !BLOCKED_FAKE_PHONES.has(phone);
   }
 
-  function isValidPasswordClient(raw) {
-    return String(raw || '').trim().length >= 6;
+  function isValidPasswordClient(raw, isSignup = false) {
+    const len = String(raw || '').trim().length;
+    return isSignup ? len >= 8 : len >= 6;
   }
 
   function isWeakPasswordClient(raw, phone = '') {
     const pw = String(raw || '').trim().toLowerCase();
-    if (pw.length < 6) return true;
+    if (pw.length < 8) return true;
     if (/^(.)\1+$/.test(pw)) return true;
     if (WEAK_PASSWORDS_CLIENT.has(pw)) return true;
     const p = String(phone || '').replace(/[\s-]/g, '').trim();
@@ -139,12 +245,12 @@
       showToast('❌ गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।');
       return false;
     }
-    if (!isValidPasswordClient(password)) {
-      showToast('❌ पासवर्ड कम से कम 6 अक्षर या अंक का होना चाहिए!');
+    if (!isValidPasswordClient(password, isSignup)) {
+      showToast(isSignup ? '❌ पासवर्ड कम से कम 8 अक्षर या अंक का होना चाहिए!' : '❌ कृपया सही पासवर्ड डालें!');
       return false;
     }
     if (isSignup && isWeakPasswordClient(password, phone)) {
-      showToast('❌ यह पासवर्ड बहुत आसान है (जैसे 123456, 000000 या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं!');
+      showToast('❌ यह पासवर्ड बहुत आसान है (जैसे 12345678, 00000000 या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं!');
       return false;
     }
     return true;
@@ -374,6 +480,7 @@
       const roleKey = authRole === 'vayapari' ? 'vayapariLoginTab' : (authRole === 'delivery' ? 'deliveryLoginTab' : 'kissanLoginTab');
       $('si-role-indicator').textContent = `(${window.t(roleKey, state.lang)})`;
     }
+    renderActiveTurnstile();
   }
 
   function syncAdminRoute() {
@@ -435,27 +542,22 @@
       const phone = $('si-phone').value.trim();
       const password = $('si-password').value.trim();
       if (!validateAuthCredentialsClient(phone, password, false)) return;
+      const bodyObj = { role: authRole === 'admin' ? 'kissan' : authRole, phone, password, website_hp: $('si-hp').value };
+      if (!appendHumanPayload(bodyObj, 'si')) return;
       try {
         const res = await api('/api/auth/signin', {
           method: 'POST',
-          body: JSON.stringify({
-            role: authRole === 'admin' ? 'kissan' : authRole,
-            phone,
-            password,
-            website_hp: $('si-hp').value,
-            humanAnswer: $('si-human-ans').value,
-            humanToken: state.humanToken
-          })
+          body: JSON.stringify(bodyObj)
         });
         state.authenticated = true;
         state.user = res.user;
         localStorage.removeItem('mk_token');
         showToast('✅ साइन इन सफल!');
-        loadHumanChallenge();
         await enterApp();
       } catch (err) {
-        loadHumanChallenge();
         showToast('❌ ' + err.message);
+      } finally {
+        resetHumanChallenge();
       }
     });
   }
@@ -473,30 +575,30 @@
           district: $('k-district') ? $('k-district').value.trim() : '',
           state: $('k-state') ? $('k-state').value.trim() : ''
         };
+    const bodyObj = {
+      name: $('k-name').value.trim(),
+      phone,
+      password,
+      village: loc.village,
+      district: loc.district,
+      state: loc.state,
+      website_hp: $('k-hp').value
+    };
+    if (!appendHumanPayload(bodyObj, 'k')) return;
     try {
       const res = await api('/api/auth/kissan-login', {
         method: 'POST',
-        body: JSON.stringify({
-          name: $('k-name').value.trim(),
-          phone,
-          password,
-          village: loc.village,
-          district: loc.district,
-          state: loc.state,
-          website_hp: $('k-hp').value,
-          humanAnswer: $('k-human-ans').value,
-          humanToken: state.humanToken
-        })
+        body: JSON.stringify(bodyObj)
       });
       state.authenticated = true;
       state.user = res.user;
       localStorage.removeItem('mk_token');
       showToast('✅ किसान खाता तैयार व लॉगिन सफल!');
-      loadHumanChallenge();
       await enterApp();
     } catch (err) {
-      loadHumanChallenge();
       showToast('❌ ' + err.message);
+    } finally {
+      resetHumanChallenge();
     }
   });
 
@@ -506,29 +608,29 @@
     const phone = $('v-phone').value.trim();
     const password = $('v-password').value.trim();
     if (!validateAuthCredentialsClient(phone, password, true)) return;
+    const bodyObj = {
+      name: $('v-name').value.trim(),
+      phone,
+      password,
+      village: $('v-village').value.trim(),
+      address: $('v-address').value.trim(),
+      website_hp: $('v-hp').value
+    };
+    if (!appendHumanPayload(bodyObj, 'v')) return;
     try {
       const res = await api('/api/auth/vayapari-login', {
         method: 'POST',
-        body: JSON.stringify({
-          name: $('v-name').value.trim(),
-          phone,
-          password,
-          village: $('v-village').value.trim(),
-          address: $('v-address').value.trim(),
-          website_hp: $('v-hp').value,
-          humanAnswer: $('v-human-ans').value,
-          humanToken: state.humanToken
-        })
+        body: JSON.stringify(bodyObj)
       });
       state.authenticated = true;
       state.user = res.user;
       localStorage.removeItem('mk_token');
       showToast('✅ व्यापारी खाता तैयार व लॉगिन सफल!');
-      loadHumanChallenge();
       await enterApp();
     } catch (err) {
-      loadHumanChallenge();
       showToast('❌ ' + err.message);
+    } finally {
+      resetHumanChallenge();
     }
   });
 
@@ -538,30 +640,30 @@
       const phone = $('d-phone').value.trim();
       const password = $('d-password').value.trim();
       if (!validateAuthCredentialsClient(phone, password, true)) return;
+      const bodyObj = {
+        name: $('d-name').value.trim(),
+        phone,
+        password,
+        vehicleType: $('d-vehicle-type').value,
+        vehicleNumber: $('d-vehicle-num').value.trim(),
+        serviceArea: $('d-area').value.trim(),
+        website_hp: $('d-hp').value
+      };
+      if (!appendHumanPayload(bodyObj, 'd')) return;
       try {
         const res = await api('/api/auth/delivery-login', {
           method: 'POST',
-          body: JSON.stringify({
-            name: $('d-name').value.trim(),
-            phone,
-            password,
-            vehicleType: $('d-vehicle-type').value,
-            vehicleNumber: $('d-vehicle-num').value.trim(),
-            serviceArea: $('d-area').value.trim(),
-            website_hp: $('d-hp').value,
-            humanAnswer: $('d-human-ans').value,
-            humanToken: state.humanToken
-          })
+          body: JSON.stringify(bodyObj)
         });
         state.authenticated = true;
         state.user = res.user;
         localStorage.removeItem('mk_token');
         showToast('✅ डिलीवरी खाता तैयार! एडमिन सत्यापन के बाद ऑर्डर दिखेंगे।');
-        loadHumanChallenge();
         await enterApp();
       } catch (err) {
-        loadHumanChallenge();
         showToast('❌ ' + err.message);
+      } finally {
+        resetHumanChallenge();
       }
     });
   }
@@ -569,26 +671,26 @@
   if ($('form-admin')) {
     $('form-admin').addEventListener('submit', async e => {
       e.preventDefault();
+      const bodyObj = {
+        name: $('a-name').value.trim(),
+        pin: $('a-pin').value.trim(),
+        website_hp: $('a-hp').value
+      };
+      if (!appendHumanPayload(bodyObj, 'a')) return;
       try {
         const res = await api('/api/auth/admin-login', {
           method: 'POST',
-          body: JSON.stringify({
-            name: $('a-name').value.trim(),
-            pin: $('a-pin').value.trim(),
-            website_hp: $('a-hp').value,
-            humanAnswer: $('a-human-ans').value,
-            humanToken: state.humanToken
-          })
+          body: JSON.stringify(bodyObj)
         });
         state.authenticated = true;
         state.user = res.user;
         localStorage.removeItem('mk_token');
         showToast('👑 वेबसाइट मालिक लॉगिन सफल!');
-        loadHumanChallenge();
         await enterApp();
       } catch (err) {
-        loadHumanChallenge();
         showToast('❌ ' + err.message);
+      } finally {
+        resetHumanChallenge();
       }
     });
   }
@@ -620,8 +722,8 @@
     }
     authRole = 'kissan';
     authMode = 'signup';
-    loadHumanChallenge();
     renderAuthForms();
+    loadHumanChallenge();
   });
 
   async function enterApp() {

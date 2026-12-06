@@ -59,11 +59,13 @@ const BLOCKED_FAKE_PHONES = new Set([
 
 const WEAK_PASSWORDS = new Set([
   '123456', '654321', '1234567', '7654321', '12345678', '87654321',
-  '123456789', '987654321', '1234567890', '0123456789',
+  '123456789', '987654321', '1234567890', '0123456789', '12341234',
   '000000', '111111', '222222', '333333', '444444', '555555',
   '666666', '777777', '888888', '999999', '112233', '121212',
-  'aaaaaa', 'password', 'password1', 'pass@123', 'qwerty', 'qwerty123',
-  'abc123', 'merakhet', 'admin123', 'kissan', 'farmer'
+  '00000000', '11111111', '22222222', '33333333', '44444444',
+  '55555555', '66666666', '77777777', '88888888', '99999999',
+  'aaaaaaaa', 'password', 'password1', 'pass@123', 'qwerty', 'qwerty123',
+  'qwertyui', 'abcd1234', 'abc12345', 'merakhet', 'admin123', 'kissan', 'farmer'
 ]);
 
 function isValidIndianPhone(raw) {
@@ -143,7 +145,28 @@ function buildChallengeSvgDataUri(a, b) {
   return 'data:image/svg+xml;base64,' + Buffer.from(svg, 'utf8').toString('base64');
 }
 
-function createChallenge(secretOverride = '') {
+function getTurnstileConfig(override = null) {
+  const siteKey = String((override && override.siteKey) ?? process.env.TURNSTILE_SITE_KEY ?? '').trim();
+  const secretKey = String((override && override.secretKey) ?? process.env.TURNSTILE_SECRET ?? '').trim();
+  const hostnamesRaw = String((override && override.hostnames) ?? process.env.TURNSTILE_HOSTNAMES ?? '');
+  const expectedHostnames = new Set(hostnamesRaw.split(',').map(h => h.trim()).filter(Boolean));
+  return {
+    enabled: Boolean(siteKey && secretKey),
+    siteKey,
+    secretKey,
+    expectedHostnames
+  };
+}
+
+function createChallenge(secretOverride = '', options = {}) {
+  const tsCfg = getTurnstileConfig(options.turnstile);
+  if (tsCfg.enabled) {
+    return {
+      mode: 'turnstile',
+      siteKey: tsCfg.siteKey,
+      action: String(options.action || 'auth')
+    };
+  }
   const a = Math.floor(2 + Math.random() * 14);
   const b = Math.floor(1 + Math.random() * 11);
   const ts = Date.now();
@@ -151,16 +174,56 @@ function createChallenge(secretOverride = '') {
   const payload = `${a + b}:${ts}:${nonce}`;
   const sig = crypto.createHmac('sha256', resolveSecret(secretOverride)).update(payload).digest('hex').slice(0, 32);
   return {
+    mode: 'svg-math',
     question: `${a} + ${b} = ?`,
     svgDataUri: buildChallengeSvgDataUri(a, b),
     token: `${ts}.${nonce}.${sig}`
   };
 }
 
-function verifyHuman(body, secretOverride = '') {
+async function verifyHuman(body, secretOverride = '', options = {}) {
   if (body && body.website_hp && String(body.website_hp).trim() !== '') {
     return { ok: false, reason: 'बॉट गतिविधि पकड़ी गई (Honeypot).' };
   }
+  const tsCfg = getTurnstileConfig(options.turnstile);
+  if (tsCfg.enabled) {
+    const cfToken = String((body && (body['cf-turnstile-response'] || body.turnstileToken)) || '').trim();
+    const expectedAction = String(options.expectedAction || 'auth').trim();
+    if (!cfToken || cfToken.length > 2048 || tsCfg.expectedHostnames.size === 0) {
+      return { ok: false, reason: 'कृपया Cloudflare सुरक्षा जांच (रोबोट सत्यापन) पूरी करें।' };
+    }
+    const now = Date.now();
+    const replayKey = 'ts:' + crypto.createHash('sha256').update(cfToken).digest('hex').slice(0, 24);
+    if (usedChallenges.has(replayKey)) {
+      return { ok: false, reason: 'सुरक्षा टोकन पहले ही उपयोग किया जा चुका है — कृपया पुनः सत्यापित करें।' };
+    }
+    const fetchFn = options.fetchFn || global.fetch;
+    if (typeof fetchFn !== 'function') {
+      return { ok: false, reason: 'सुरक्षा सत्यापन सेवा उपलब्ध नहीं है।' };
+    }
+    let result = null;
+    try {
+      const form = new URLSearchParams({ secret: tsCfg.secretKey, response: cfToken });
+      if (options.clientIp && options.clientIp !== 'unknown') form.set('remoteip', options.clientIp);
+      const r = await fetchFn('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        signal: AbortSignal.timeout(10000),
+        body: form
+      });
+      if (!r.ok) return { ok: false, reason: 'Cloudflare सुरक्षा जांच असफल रही — कृपया पुनः प्रयास करें।' };
+      result = await r.json();
+    } catch {
+      return { ok: false, reason: 'Cloudflare सुरक्षा जांच से संपर्क नहीं हो सका — कृपया पुनः प्रयास करें।' };
+    }
+    if (!result || result.success !== true || result.action !== expectedAction || !tsCfg.expectedHostnames.has(result.hostname)) {
+      return { ok: false, reason: 'Cloudflare सुरक्षा जांच अमान्य है — कृपया दोबारा टिक करके प्रयास करें।' };
+    }
+    pruneUsedChallenges(now);
+    usedChallenges.set(replayKey, now + CHALLENGE_TTL_MS);
+    return { ok: true };
+  }
+
   const ans = Number(body && body.humanAnswer);
   const token = String((body && body.humanToken) || '');
   const parts = token.split('.');
@@ -214,7 +277,7 @@ function applySecurityHeaders(res, req = null) {
   }
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data: blob: https://cdn.razorpay.com https://checkout.razorpay.com https://cashfree.com https://*.cashfree.com; style-src 'self' 'unsafe-inline'; script-src 'self' https://checkout.razorpay.com https://sdk.cashfree.com; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com https://sandbox.cashfree.com https://api.cashfree.com; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com; form-action 'self' https://api.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com; frame-ancestors 'none';"
+    "default-src 'self'; img-src 'self' data: blob: https://cdn.razorpay.com https://checkout.razorpay.com https://cashfree.com https://*.cashfree.com; style-src 'self' 'unsafe-inline'; script-src 'self' https://challenges.cloudflare.com https://checkout.razorpay.com https://sdk.cashfree.com; frame-src 'self' https://challenges.cloudflare.com https://api.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com https://sandbox.cashfree.com https://api.cashfree.com; connect-src 'self' https://challenges.cloudflare.com https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com; form-action 'self' https://api.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com; frame-ancestors 'none';"
   );
 }
 
@@ -346,13 +409,18 @@ function verifySessionToken(token, secretOverride = '') {
 
 function isValidPassword(raw) {
   const pw = String(raw || '').trim();
+  return pw.length >= 8 && pw.length <= 100;
+}
+
+function isValidLoginPassword(raw) {
+  const pw = String(raw || '').trim();
   return pw.length >= 6 && pw.length <= 100;
 }
 
 function isWeakPassword(raw, phone = '') {
   const pw = String(raw || '').trim();
   const lower = pw.toLowerCase();
-  if (!pw || pw.length < 6) return true;
+  if (!pw || pw.length < 8) return true;
   if (/^(.)\1+$/.test(lower)) return true;
   if (WEAK_PASSWORDS.has(lower)) return true;
   const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
@@ -404,7 +472,9 @@ module.exports = {
   isValidIndianPhone,
   isValidAadhaar,
   isValidPassword,
+  isValidLoginPassword,
   isWeakPassword,
+  getTurnstileConfig,
   hashPassword,
   verifyPassword,
   sanitizeUser,

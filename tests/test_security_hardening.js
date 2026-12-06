@@ -7,19 +7,29 @@ const WORKSPACE = path.resolve(__dirname, '..');
 const DB_FILE = path.join(WORKSPACE, 'database', 'db.json');
 
 const {
+  isValidPassword,
+  isValidLoginPassword,
   isWeakPassword,
   cleanText,
   isValidStrictName,
   sanitizeStrictName,
+  createChallenge,
+  verifyHuman,
   signSessionToken,
   verifySessionToken
 } = require(path.join(WORKSPACE, 'backend', 'security'));
 
-function testUnitHardening() {
-  // 1. Weak password denylist & phone match blocking
-  assert.strictEqual(isWeakPassword('123456', '9826500111'), true);
-  assert.strictEqual(isWeakPassword('000000', '9826500111'), true);
-  assert.strictEqual(isWeakPassword('aaaaaa', '9826500111'), true);
+async function testUnitHardening() {
+  // 1. 8+ char signup password enforcement, 6+ legacy signin support & weak password denylist
+  assert.strictEqual(isValidPassword('123456'), false);
+  assert.strictEqual(isValidPassword('1234567'), false);
+  assert.strictEqual(isValidPassword('kisan@99'), true);
+  assert.strictEqual(isValidLoginPassword('kisan6'), true);
+  assert.strictEqual(isValidLoginPassword('12345'), false);
+
+  assert.strictEqual(isWeakPassword('12345678', '9826500111'), true);
+  assert.strictEqual(isWeakPassword('00000000', '9826500111'), true);
+  assert.strictEqual(isWeakPassword('aaaaaaaa', '9826500111'), true);
   assert.strictEqual(isWeakPassword('9826500111', '9826500111'), true);
   assert.strictEqual(isWeakPassword('password', '9826500111'), true);
   assert.strictEqual(isWeakPassword('kisan@99', '9826500111'), false);
@@ -41,6 +51,57 @@ function testUnitHardening() {
   assert(verifySessionToken(tokA, secretA));
   assert.strictEqual(verifySessionToken(tokA, secretB), null);
   assert.strictEqual(verifySessionToken(tokA, oldHardcoded), null);
+
+  // 4. Canonical Cloudflare Turnstile mode & fail-closed checks
+  const tsCfg = { siteKey: '0xSiteKeyUnit', secretKey: '0xSecretUnit', hostnames: 'www.mera-khet.store,mera-khet.store' };
+  const tsChallenge = createChallenge(secretA, { turnstile: tsCfg });
+  assert.strictEqual(tsChallenge.mode, 'turnstile');
+  assert.strictEqual(tsChallenge.siteKey, '0xSiteKeyUnit');
+  assert(!('question' in tsChallenge), 'Turnstile mode must not expose math fallback prompt');
+
+  const okVerify = await verifyHuman({ 'cf-turnstile-response': 'cf_tok_ok_1' }, secretA, {
+    turnstile: tsCfg,
+    expectedAction: 'auth',
+    fetchFn: async () => ({ ok: true, json: async () => ({ success: true, action: 'auth', hostname: 'www.mera-khet.store' }) })
+  });
+  assert.strictEqual(okVerify.ok, true);
+
+  // Replay of same Turnstile token fails closed
+  const replayTs = await verifyHuman({ 'cf-turnstile-response': 'cf_tok_ok_1' }, secretA, {
+    turnstile: tsCfg,
+    expectedAction: 'auth',
+    fetchFn: async () => ({ ok: true, json: async () => ({ success: true, action: 'auth', hostname: 'www.mera-khet.store' }) })
+  });
+  assert.strictEqual(replayTs.ok, false);
+
+  // Wrong hostname, wrong action, empty hostnames list, network failure, and math-downgrade MUST fail closed
+  const badHost = await verifyHuman({ 'cf-turnstile-response': 'cf_tok_bad_host' }, secretA, {
+    turnstile: tsCfg,
+    expectedAction: 'auth',
+    fetchFn: async () => ({ ok: true, json: async () => ({ success: true, action: 'auth', hostname: 'evil.example' }) })
+  });
+  assert.strictEqual(badHost.ok, false);
+
+  const badAction = await verifyHuman({ 'cf-turnstile-response': 'cf_tok_bad_act' }, secretA, {
+    turnstile: tsCfg,
+    expectedAction: 'auth',
+    fetchFn: async () => ({ ok: true, json: async () => ({ success: true, action: 'other', hostname: 'mera-khet.store' }) })
+  });
+  assert.strictEqual(badAction.ok, false);
+
+  const noHosts = await verifyHuman({ 'cf-turnstile-response': 'cf_tok_no_hosts' }, secretA, {
+    turnstile: { ...tsCfg, hostnames: '' },
+    expectedAction: 'auth',
+    fetchFn: async () => ({ ok: true, json: async () => ({ success: true, action: 'auth', hostname: 'mera-khet.store' }) })
+  });
+  assert.strictEqual(noHosts.ok, false);
+
+  const netErr = await verifyHuman({ 'cf-turnstile-response': 'cf_tok_net_err' }, secretA, {
+    turnstile: tsCfg,
+    expectedAction: 'auth',
+    fetchFn: async () => { throw new Error('network down'); }
+  });
+  assert.strictEqual(netErr.ok, false);
 
   console.log('SECURITY_UNIT_HARDENING_OK');
 }
@@ -80,16 +141,20 @@ async function testHttpSecurityFlows() {
     const rootRes = await fetch(`${baseUrl}/`, { headers: { 'x-forwarded-proto': 'https' } });
     assert(rootRes.headers.get('strict-transport-security'), 'Missing HSTS on HTTPS');
     assert(rootRes.headers.get('permissions-policy'), 'Missing Permissions-Policy');
+    assert(String(rootRes.headers.get('content-security-policy') || '').includes('https://challenges.cloudflare.com'), 'CSP must allow Cloudflare Turnstile');
     assert.strictEqual(rootRes.headers.get('x-frame-options'), 'DENY');
     const html = await rootRes.text();
     assert(html.includes('नया किसान खाता बनाएं'), 'Kissan Sign-Up button must say Create Farmer Account');
     assert(html.includes('si-role-indicator'), 'Sign-In form must show role indicator');
+    assert(html.includes('minlength="8"'), 'Signup forms must enforce 8+ char minlength');
+    assert(html.includes('k-turnstile-slot'), 'HTML must provide Turnstile widget containers');
     assert(!html.includes('यहाँ केवल किसान ही लॉगिन कर सकते हैं'), 'Stale farmer-only login notice must be updated');
 
     const healthRes = await fetch(`${baseUrl}/api/health`);
     assert(String(healthRes.headers.get('cache-control') || '').includes('no-store'), 'API JSON must enforce Cache-Control: no-store');
 
     const appJs = await (await fetch(`${baseUrl}/app.js`)).text();
+    assert(appJs.includes('challenges.cloudflare.com/turnstile/v0/api.js'), 'app.js must support Cloudflare Turnstile');
     assert(!appJs.includes("localStorage.setItem('mk_token'"), 'Browser JS must not store session token in localStorage');
     for (const reqEsc of ['escapeHtml(l.village)', 'escapeHtml(f.message)', 'escapeHtml(v.name)', 'escapeHtml(o.deliveryAddress)']) {
       assert(appJs.includes(reqEsc), `Missing escapeHtml guard: ${reqEsc}`);
@@ -105,10 +170,10 @@ async function testHttpSecurityFlows() {
       return { status: r.status, headers: r.headers, data };
     };
 
-    // 2. Weak password rejected on signup (e.g. 123456)
+    // 2. Weak 8-char password & <8-char password rejected on signup
     let ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.1' });
     const weakTry = await postJson('/api/auth/kissan-login', {
-      name: 'राम किसान', phone: '9826500401', password: '123456',
+      name: 'राम किसान', phone: '9826500401', password: '12345678',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
     }, { 'x-forwarded-for': '10.10.0.1' });
     assert.strictEqual(weakTry.status, 400);
@@ -116,14 +181,14 @@ async function testHttpSecurityFlows() {
     // 2b. Injection characters in full name / custom village rejected with HTTP 400
     ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.1' });
     const xssVillageTry = await postJson('/api/auth/kissan-login', {
-      name: 'राम किसान', phone: '9826500401', password: 'kisan@45',
+      name: 'राम किसान', phone: '9826500401', password: 'kisan@456',
       state: 'Madhya Pradesh', district: 'Indore', village: '<script>alert(1)</script>', ...ch
     }, { 'x-forwarded-for': '10.10.0.1' });
     assert.strictEqual(xssVillageTry.status, 400);
 
     // 3. Replaying used CAPTCHA challenge MUST be blocked (403)
     const replayTry = await postJson('/api/auth/kissan-login', {
-      name: 'राम किसान', phone: '9826500401', password: 'kisan@45',
+      name: 'राम किसान', phone: '9826500401', password: 'kisan@456',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
     }, { 'x-forwarded-for': '10.10.0.1' });
     assert.strictEqual(replayTry.status, 403);
@@ -225,7 +290,7 @@ async function testHttpSecurityFlows() {
 }
 
 (async () => {
-  testUnitHardening();
+  await testUnitHardening();
   await testHttpSecurityFlows();
 })().catch(err => {
   console.error(err);

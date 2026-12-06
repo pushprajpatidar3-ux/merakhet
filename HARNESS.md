@@ -31,10 +31,10 @@ Every item below is checked **mechanically** on `npm run harness`:
 3. **Strict Crop-Only AI Photo Enforcement:**
    - `POST /api/ai/analyze-crop` validates JPEG/PNG/WEBP magic bytes AND requires Vision AI to return `isCropPhoto === true`, otherwise returning HTTP `422` (`notCropPhoto: true`).
 4. **Auth & Onboarding Boundaries:**
-   - Minimum 6-character `scrypt` password login across `kissan`, `vayapari`, `delivery`, plus PIN-guarded `admin`.
+   - Minimum 8-character `scrypt` password on signup (with weak-password denylist & 6-char legacy signin compatibility) across `kissan`, `vayapari`, `delivery`, plus brute-force-locked `admin` and Cloudflare Turnstile siteverify (or HMAC SVG fallback when offline).
    - Zero `tehsil`, `pincode`, or `aadhaarMasked` fields on users or UI forms.
 5. **CSP & XSS Hygiene:**
-   - Response headers always enforce `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, and `script-src 'self'` plus official Razorpay/Cashfree origins only.
+   - Response headers always enforce `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, and `script-src 'self'` plus official Cloudflare Turnstile and Razorpay/Cashfree origins only.
    - Untrusted user or external fields rendered into `innerHTML` use `escapeHtml(...)` or `textContent`.
 6. **Wiki Sync Invariant (Karpathy Lint):**
    - Every source module under `backend/` and `database/` must appear in [`wiki/index.md`](wiki/index.md), and every markdown link or `[[wikilink]]` under `wiki/` must resolve with zero broken links or orphan pages.

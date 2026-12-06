@@ -139,7 +139,7 @@ function runHarnessChecks() {
   check(secJs.includes('X-Content-Type-Options') && secJs.includes('X-Frame-Options'), 'Security header invariant missing');
   check(secJs.includes('Strict-Transport-Security') && secJs.includes('HttpOnly') && secJs.includes('isWeakPassword'), 'Hardened header/cookie/password invariant missing');
   check(!secJs.includes('merakhet-stable-secret-2026'), 'Hardcoded fallback secret literal must remain removed');
-  check(secJs.includes('https://checkout.razorpay.com') && secJs.includes('https://sdk.cashfree.com'), 'CSP missing Razorpay/Cashfree SDK domains');
+  check(secJs.includes('https://challenges.cloudflare.com') && secJs.includes('https://checkout.razorpay.com') && secJs.includes('https://sdk.cashfree.com'), 'CSP missing Turnstile/Razorpay/Cashfree SDK domains');
 
   // Scan code & docs for real leaked API keys (ignores placeholders like "AIza..." or "AIzaMock...")
   const scanFiles = [

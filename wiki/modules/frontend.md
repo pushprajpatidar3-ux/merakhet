@@ -8,7 +8,7 @@ Served directly as static files (`index.html`, `styles.css`, `app.js`, `i18n.js`
 - `escapeHtml(...)`, `safeHttpUrl(...)`, and `safeTel(...)` protect dynamic `innerHTML` cards rendered from user profiles, custom villages, crop listings, traders, feedbacks, AI Vision responses, and payment order ledgers.
 
 ## 2. Views & Role Dashboards (`frontend/app.js`)
-- **Auth Section:** Mode tabs (`नया खाता / Sign Up`, `साइन इन / Sign In` with role indicator `#si-role-indicator`), role tabs (`Kissan`, `Vayapari`, `Delivery`), explicit Sign-Up action labels (`नया किसान खाता बनाएं`, etc.), SVG anti-bot image captcha, and `#admin` hidden owner portal. Zero `tehsil`, `pincode`, or `aadhaar` inputs.
+- **Auth Section:** Mode tabs (`नया खाता / Sign Up`, `साइन इन / Sign In` with role indicator `#si-role-indicator`), role tabs (`Kissan`, `Vayapari`, `Delivery`), explicit Sign-Up action labels (`नया किसान खाता बनाएं`, etc.), `8+` char signup password inputs, **Cloudflare Turnstile** widget (`challenges.cloudflare.com`) in production (with SVG anti-bot fallback offline), and `#admin` hidden owner portal. Zero `tehsil`, `pincode`, or `aadhaar` inputs.
 - **Kissan Views (`kissan-dashboard`):**
   - `home` (welcome card + guarded live Open-Meteo mini weather + 8 feature cards; zero shortcuts under namaste)
   - `mandi`, `store`, `cart`, `sell`, `home-sell` (real logged-in traders only)

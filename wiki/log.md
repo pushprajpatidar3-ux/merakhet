@@ -2,6 +2,11 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-06] Cloudflare Turnstile Siteverify & 8+ Character Signup Password Upgrade
+- **Action:** Created Cloudflare Turnstile `managed` widget (`merakhet-auth`, `0x4AAAAAAGiiCVSz0Pg4ZXCz`) for `www.mera-khet.store`, `mera-khet.store`, `merakhet.vercel.app`, `localhost`, and `127.0.0.1`, storing `TURNSTILE_SITE_KEY`, encrypted sensitive `TURNSTILE_SECRET`, and `TURNSTILE_HOSTNAMES` in Vercel production env.
+- **Action:** Updated [`backend/security.js`](../backend/security.js), [`frontend/index.html`](../frontend/index.html), [`frontend/app.js`](../frontend/app.js), and [`AGENTS.md`](../AGENTS.md) to render official `challenges.cloudflare.com/turnstile/v0/api.js` widgets, perform canonical server-side `/siteverify` (`result.success`, `result.action === 'auth'`, `TURNSTILE_HOSTNAMES` allowlist, fail-closed `403`), and raise new-account minimum password policy to `>= 8` characters (`isValidPassword` + weak-password denylist, keeping legacy `6+` sign-in support).
+- **Verified By:** `npm run harness` (`test_security_hardening.js` Turnstile mock & 8+ char tests) and live `https://mera-khet.store/`.
+
 ## [2026-12-06] Comprehensive Security Audit & Code Hardening (`mera-khet-security-audit.md`)
 - **Action:** Audited external OWASP audit findings (`#1`–`#7`) plus internal auth/PII paths; wrote verified audit report [`mera-khet-security-audit.md`](../mera-khet-security-audit.md) and [`wiki/operations/security-audit.md`](operations/security-audit.md).
 - **Action:** Hardened [`backend/security.js`](../backend/security.js) & [`database/db.js`](../database/db.js) — eliminated hardcoded `CHALLENGE_SECRET` fallback string in favor of CSPRNG `db.sessionSecret`, added single-use CAPTCHA `nonce` + SVG `svgDataUri` rendering, `isWeakPassword` denylist on signup, 7-day expiring `mk1.` tokens, `HttpOnly; SameSite=Lax; Secure` `mk_session` cookies, `/api/auth/logout` revocation, HSTS, `Permissions-Policy`, and `Cache-Control: no-store`.

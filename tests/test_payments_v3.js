@@ -142,7 +142,7 @@ async function runHttpTests() {
 
     let ch = await getSolvedChallenge(baseUrl);
     const k1 = await postJson('/api/auth/kissan-login', {
-      name: 'किसान एक', phone: '9826500301', password: 'farmer6',
+      name: 'किसान एक', phone: '9826500301', password: 'farmer@1',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
     });
     assert.strictEqual(k1.status, 200);
@@ -150,7 +150,7 @@ async function runHttpTests() {
 
     ch = await getSolvedChallenge(baseUrl);
     const k2 = await postJson('/api/auth/kissan-login', {
-      name: 'किसान दो', phone: '9826500302', password: 'farmer6',
+      name: 'किसान दो', phone: '9826500302', password: 'farmer@2',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Mhow', ...ch
     });
     assert.strictEqual(k2.status, 200);
@@ -300,7 +300,7 @@ async function runHttpTests() {
     await postJson('/api/admin/payment-config', { provider: 'razorpay' }, admToken);
     ch = await getSolvedChallenge(baseUrl);
     const k3 = await postJson('/api/auth/kissan-login', {
-      name: 'किसान तीन', phone: '9826500303', password: 'farmer6',
+      name: 'किसान तीन', phone: '9826500303', password: 'farmer@3',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Depalpur', ...ch
     });
     const k3Token = k3.data.token;

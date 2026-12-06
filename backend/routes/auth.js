@@ -3,7 +3,7 @@ const { loadDb, saveDb, createSession, revokeSession, getSessionUser, getSigning
 const {
   otpFailures,
   isValidIndianPhone,
-  isValidPassword,
+  isValidLoginPassword,
   verifyPassword,
   sanitizeUser,
   cleanText,
@@ -58,7 +58,8 @@ async function handleAuthRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/auth/signin' && req.method === 'POST') {
     const body = await readBody(req);
     const db = await loadDb();
-    const human = verifyHuman(body, getSigningSecret(db));
+    const clientIp = getClientIp(req);
+    const human = await verifyHuman(body, getSigningSecret(db), { clientIp, expectedAction: 'auth' });
     if (!human.ok) return sendJson(res, 403, { error: human.reason }), true;
 
     const phone = String(body.phone || '').replace(/[\s-]/g, '').trim();
@@ -67,10 +68,9 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!isValidIndianPhone(phone)) {
       return sendJson(res, 400, { error: 'कृपया 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय मोबाइल नंबर डालें।' }), true;
     }
-    if (!isValidPassword(password)) {
-      return sendJson(res, 400, { error: 'कृपया कम से कम 6 अक्षर या अंक का पासवर्ड डालें।' }), true;
+    if (!isValidLoginPassword(password)) {
+      return sendJson(res, 400, { error: 'कृपया सही पासवर्ड (कम से कम 6–8 अक्षर/अंक) डालें।' }), true;
     }
-    const clientIp = getClientIp(req);
     const failKey = `signin:${role}:${phone}`;
     const ipFailKey = `signin-ip:${clientIp}:${phone}`;
     if (checkPasswordLock(failKey) || checkPasswordLock(ipFailKey)) {
@@ -143,10 +143,10 @@ async function handleAuthRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/auth/admin-login' && req.method === 'POST') {
     const body = await readBody(req);
     const db = await loadDb();
-    const human = verifyHuman(body, getSigningSecret(db));
+    const clientIp = getClientIp(req);
+    const human = await verifyHuman(body, getSigningSecret(db), { clientIp, expectedAction: 'auth' });
     if (!human.ok) return sendJson(res, 403, { error: human.reason }), true;
 
-    const clientIp = getClientIp(req);
     const adminIpKey = `admin-login:${clientIp}`;
     if (checkPasswordLock('admin-login') || checkPasswordLock(adminIpKey)) {
       return sendJson(res, 429, { error: 'बार-बार गलत एडमिन PIN डालने के कारण 5 मिनट के लिए लॉक किया गया है।' }), true;
