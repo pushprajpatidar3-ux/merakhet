@@ -1,0 +1,188 @@
+const {
+  loadDb,
+  getPublicPaymentStatus,
+  getPublicAiStatus,
+  applyCustomMandiPrices,
+  applyCustomProductPrices,
+  getSessionUser
+} = require('../../database/db');
+const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../../database/catalog');
+const { cleanText, createChallenge, sendJson } = require('../security');
+const {
+  STATIC_CATALOG,
+  fetchLiveWeather,
+  fetchLiveGovtSchemes,
+  fetchDistrictVillages,
+  marketState,
+  agentGuardState,
+  runOneSecondRateGuard
+} = require('../services');
+
+async function handlePublicRoutes(req, res, { urlPath, port }) {
+  if (urlPath === '/api/health' && req.method === 'GET') {
+    return sendJson(res, 200, { ok: true, service: 'MeraKhet' }), true;
+  }
+
+  if (urlPath === '/api/security/challenge' && req.method === 'GET') {
+    return sendJson(res, 200, createChallenge()), true;
+  }
+
+  if (urlPath === '/api/locations/villages' && req.method === 'GET') {
+    const fullUrl = new URL(req.url, `http://localhost:${port}`);
+    const state = cleanText(fullUrl.searchParams.get('state') || '', 80);
+    const district = cleanText(fullUrl.searchParams.get('district') || '', 80);
+    if (!district) {
+      return sendJson(res, 200, { ok: true, state, district, villages: [] }), true;
+    }
+    const db = await loadDb({ maxAgeMs: 10000 });
+    const villages = await fetchDistrictVillages(state, district, db);
+    return sendJson(res, 200, { ok: true, state, district, villages }), true;
+  }
+
+  if (urlPath === '/api/weather/live' && req.method === 'GET') {
+    const db = await loadDb({ maxAgeMs: 10000 });
+    const user = getSessionUser(req, db);
+    const fullUrl = new URL(req.url, `http://localhost:${port}`);
+    const qState = cleanText(fullUrl.searchParams.get('state') || '', 80) || (user ? user.state : '');
+    const qDist = cleanText(fullUrl.searchParams.get('district') || '', 80) || (user ? (user.district || user.village) : '');
+    const weather = await fetchLiveWeather(qDist, qState);
+    return sendJson(res, 200, { ok: true, weather }), true;
+  }
+
+  if (urlPath === '/api/schemes/live' && req.method === 'GET') {
+    const fullUrl = new URL(req.url, `http://localhost:${port}`);
+    const force = fullUrl.searchParams.get('refresh') === '1';
+    const liveSchemes = await fetchLiveGovtSchemes(force);
+    return sendJson(res, 200, {
+      ok: true,
+      yojanas: STATIC_CATALOG.yojanas,
+      subsidies: SUBSIDIES,
+      schemeUpdates: liveSchemes.updates || [],
+      lastSyncedAt: liveSchemes.lastSyncedAt || ''
+    }), true;
+  }
+
+  if (urlPath === '/api/payments/config' && req.method === 'GET') {
+    const db = await loadDb({ maxAgeMs: 5000 });
+    return sendJson(res, 200, { ok: true, ...getPublicPaymentStatus(db) }), true;
+  }
+
+  if (urlPath === '/api/ai/config' && req.method === 'GET') {
+    const db = await loadDb({ maxAgeMs: 5000 });
+    return sendJson(res, 200, { ok: true, ...getPublicAiStatus(db) }), true;
+  }
+
+  if (urlPath === '/api/data/overview' && req.method === 'GET') {
+    const db = await loadDb();
+    const user = getSessionUser(req, db);
+    const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
+    const [liveWeather, liveSchemes] = await Promise.all([
+      fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
+      fetchLiveGovtSchemes(false)
+    ]);
+    const realBuyers = (db.vayapariDirectory || [])
+      .filter(v => v && v.isActive !== false)
+      .map(v => ({
+        ...v,
+        rateNote: String(v.rateNote || '').replace(/\s*\(आधार वेरिफाइड\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
+      }));
+
+    let scopedReqs = [];
+    let scopedOrders = [];
+    let scopedSubs = [];
+    if (user) {
+      if (user.role === 'admin') {
+        scopedReqs = db.vayapariRequests || [];
+        scopedOrders = db.storeOrders || [];
+        scopedSubs = db.subsidyApplications || [];
+      } else if (user.role === 'vayapari') {
+        scopedReqs = (db.vayapariRequests || []).filter(r => r.vayapariId === user.id || r.vayapariPhone === user.phone);
+      } else if (user.role === 'delivery') {
+        scopedOrders = db.storeOrders || [];
+      } else {
+        scopedReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone);
+        scopedOrders = (db.storeOrders || []).filter(o => o.phone === user.phone);
+        scopedSubs = (db.subsidyApplications || []).filter(a => a.phone === user.phone);
+      }
+    }
+
+    const pendingPaymentOrder = user && user.role === 'kissan'
+      ? (db.paymentOrders || []).find(o => o && o.userId === user.id && o.status === 'created') || null
+      : null;
+
+    return sendJson(res, 200, {
+      ...STATIC_CATALOG,
+      weather: liveWeather,
+      products: applyCustomProductPrices(WORLD_PRODUCTS, db),
+      subsidies: SUBSIDIES,
+      schemeUpdates: liveSchemes.updates || [],
+      schemeSyncedAt: liveSchemes.lastSyncedAt || '',
+      mandiBhav: applyCustomMandiPrices(mandiData.items, db),
+      pendingAgentPrices: user && user.role === 'admin' ? db.pendingAgentPrices : undefined,
+      agentAutoApply: user && user.role === 'admin' ? !!db.agentAutoApply : undefined,
+      agentAuditLog: user && user.role === 'admin' ? (db.agentAuditLog || []).slice(0, 20) : undefined,
+      paymentConfig: getPublicPaymentStatus(db),
+      aiConfig: getPublicAiStatus(db),
+      paymentOrders: user && user.role === 'admin' ? (db.paymentOrders || []).slice(0, 50) : undefined,
+      pendingPaymentOrder: pendingPaymentOrder
+        ? { orderId: pendingPaymentOrder.orderId, gateway: pendingPaymentOrder.gateway, createdAt: pendingPaymentOrder.createdAt }
+        : null,
+      agentGuard: agentGuardState,
+      marketTick: marketState.tickId,
+      marketUpdatedAt: marketState.lastUpdated,
+      mandiMeta: {
+        totalCrops: mandiData.totalCrops,
+        totalMandis: mandiData.totalMandis,
+        categories: mandiData.categories,
+        states: mandiData.states
+      },
+      vayapariDirectory: realBuyers,
+      cropListings: db.cropListings || [],
+      vayapariRequests: scopedReqs,
+      storeOrders: scopedOrders,
+      subsidyApplications: scopedSubs,
+      feedbacks: db.feedbacks || []
+    }), true;
+  }
+
+  if (urlPath === '/api/mandi/search' && req.method === 'GET') {
+    const db = await loadDb();
+    const fullUrl = new URL(req.url, `http://localhost:${port}`);
+    const q = fullUrl.searchParams.get('q') || '';
+    const st = fullUrl.searchParams.get('state') || '';
+    const cat = fullUrl.searchParams.get('category') || '';
+    const resData = buildMandiCatalog(q, st, cat, marketState.tickId);
+    resData.items = applyCustomMandiPrices(resData.items, db);
+    return sendJson(res, 200, resData), true;
+  }
+
+  if (urlPath === '/api/market/live' && req.method === 'GET') {
+    const db = await loadDb({ maxAgeMs: 4000 });
+    const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
+    return sendJson(res, 200, {
+      ok: true,
+      tickId: marketState.tickId,
+      lastUpdated: marketState.lastUpdated,
+      agentGuard: agentGuardState,
+      mandiBhav: applyCustomMandiPrices(mandiData.items, db)
+    }), true;
+  }
+
+  if (urlPath === '/api/market/refresh' && req.method === 'POST') {
+    const db = await loadDb();
+    marketState.tickId += 1;
+    await runOneSecondRateGuard();
+    const mandiData = buildMandiCatalog('', '', '', marketState.tickId);
+    return sendJson(res, 200, {
+      ok: true,
+      tickId: marketState.tickId,
+      lastUpdated: marketState.lastUpdated,
+      agentGuard: agentGuardState,
+      mandiBhav: applyCustomMandiPrices(mandiData.items, db)
+    }), true;
+  }
+
+  return false;
+}
+
+module.exports = { handlePublicRoutes };

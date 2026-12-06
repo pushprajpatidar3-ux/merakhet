@@ -5,16 +5,6 @@ const INDIA_LOCATIONS = require('../database/india-locations');
 
 const STATIC_CATALOG = {
   helpline: '1800-180-1551',
-  weather: {
-    today: { temp: '24°C', condition: 'हल्के बादल और धूप', humidity: '52%', wind: '11 km/h', rainChance: '15%', advisory: 'आज सिंचाई और खाद छिड़काव के लिए मौसम अनुकूल है।' },
-    forecast: [
-      { day: 'आज', icon: '⛅', temp: '24°C / 13°C', rain: '15%' },
-      { day: 'कल', icon: '☀️', temp: '26°C / 14°C', rain: '5%' },
-      { day: 'परसों', icon: '☀️', temp: '27°C / 14°C', rain: '0%' },
-      { day: 'चौथा दिन', icon: '🌦️', temp: '22°C / 12°C', rain: '45%' },
-      { day: 'पाँचवाँ दिन', icon: '☀️', temp: '25°C / 13°C', rain: '10%' }
-    ]
-  },
   yojanas: [
     {
       id: 'pm-kisan',
@@ -474,25 +464,34 @@ async function geocodeIndianPlace(placeName, stateHintLower) {
 }
 
 async function fetchLiveWeather(place, stateHint = '') {
-  const fallback = { ...STATIC_CATALOG.weather, source: 'स्थानीय मौसम संदर्भ (लाइव संपर्क उपलब्ध नहीं)' };
   const cleanPlace = String(place || '').trim();
   const cleanState = String(stateHint || '').trim();
+  const unavailable = reason => ({
+    unavailable: true,
+    source: reason || 'लाइव मौसम सर्वर से संपर्क नहीं हो पाया — कृपया पुनः प्रयास करें।',
+    locationName: cleanPlace || cleanState || 'भारत',
+    today: null,
+    forecast: []
+  });
   const mapped = INDIA_LOCATIONS.findEnglishNames(cleanState, cleanPlace);
-  const queryPlace = DISTRICT_EN_MAP[cleanPlace] || mapped.districtEn || cleanPlace;
-  const stateQuery = mapped.stateEn || cleanState;
+  let queryPlace = DISTRICT_EN_MAP[cleanPlace] || mapped.districtEn || cleanPlace;
+  let stateQuery = mapped.stateEn || cleanState;
+  if (!queryPlace && !stateQuery) {
+    queryPlace = 'New Delhi';
+    stateQuery = 'Delhi';
+  }
   const stateHintLower = String(stateQuery || '').toLowerCase();
-  if (!queryPlace && !stateQuery) return fallback;
   try {
     let loc = await geocodeIndianPlace(queryPlace, stateHintLower);
     if (!loc && stateQuery) loc = await geocodeIndianPlace(stateQuery, stateHintLower);
-    if (!loc) return fallback;
+    if (!loc) return unavailable('चयनित स्थान के लिए लाइव मौसम डेटा उपलब्ध नहीं है।');
 
     const wxRes = await fetch(
       `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,cloud_cover,surface_pressure,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,weather_code&timezone=Asia%2FKolkata&forecast_days=7`,
       { signal: AbortSignal.timeout(4500) }
     );
     const wx = await wxRes.json();
-    if (!wx || !wx.current || !wx.daily) return fallback;
+    if (!wx || !wx.current || !wx.daily) return unavailable('Open-Meteo मौसम सर्वर से उत्तर प्राप्त नहीं हुआ।');
 
     const codeToText = code => {
       if (code === 0) return { icon: '☀️', text: 'साफ आसमान व धूप' };
@@ -558,7 +557,7 @@ async function fetchLiveWeather(place, stateHint = '') {
       forecast
     };
   } catch {
-    return fallback;
+    return unavailable('लाइव मौसम सर्वर से संपर्क नहीं हो पाया — कृपया इंटरनेट जांचकर पुनः प्रयास करें।');
   }
 }
 
@@ -772,7 +771,8 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
   const db = ctx.db || {};
   const mandiItems = ctx.mandiItems || buildMandiCatalog('', '', '', marketState.tickId).items || [];
   const products = ctx.products || WORLD_PRODUCTS;
-  const weather = ctx.weather || STATIC_CATALOG.weather;
+  const weather = ctx.weather || { unavailable: true, today: null, forecast: [] };
+  const hasWeather = Boolean(weather && !weather.unavailable && weather.today);
   const yojanas = ctx.yojanas || STATIC_CATALOG.yojanas;
   const schemeUpdates = ctx.schemeUpdates || govtSchemesState.updates || [];
   const realTraders = (db.vayapariDirectory || []).filter(v => v && v.isActive !== false);
@@ -785,9 +785,12 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
     const latestScheme = schemeUpdates[0] ? `\n🆕 **ताज़ा योजना खबर:** ${schemeUpdates[0].title}` : '';
     const myOrders = (db.storeOrders || []).filter(o => o.phone === user.phone).length;
     const mySubs = (db.subsidyApplications || []).filter(s => s.phone === user.phone).length;
+    const weatherLine = hasWeather
+      ? `☀️ **मौसम (${weather.source || user.district || 'लाइव'}):** ${weather.today.temp}, ${weather.today.condition} (बारिश संभावना: ${weather.today.rainChance})\n\n`
+      : `⚠️ **मौसम:** ${weather.source || 'अभी लाइव मौसम लोड नहीं हो सका'}\n\n`;
     return (
       `🔄 **पूरी वेबसाइट का लाइव अपडेट (${nowStr}):**\n` +
-      `☀️ **मौसम (${weather.source || user.district || 'स्थानीय'}):** ${weather.today.temp}, ${weather.today.condition} (बारिश संभावना: ${weather.today.rainChance})\n\n` +
+      weatherLine +
       `📊 **ताज़ा मंडी भाव:**\n${topRates}\n\n` +
       `🏪 **वास्तविक लॉगिन व्यापारी:** ${realTraders.length} • 🌾 **सक्रिय फसल लिस्टिंग:** ${realListings.length}\n` +
       `🏛️ **सरकारी योजनाएं:** ${yojanas.length} पूरी जानकारी सहित (अंतिम सिंक: ${ctx.schemeSyncedAt || nowStr})${latestScheme}\n` +
@@ -841,6 +844,9 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
 
   // 5. Weather queries
   if (/मौसम|बारिश|तापमान|हवा|weather|rain|temp/.test(q)) {
+    if (!hasWeather) {
+      return `⚠️ **लाइव मौसम अभी उपलब्ध नहीं है:** ${weather.source || 'कृपया थोड़ा बाद पुनः प्रयास करें या "⛅ मौसम" पेज पर अपना जिला चुनें।'}`;
+    }
     return (
       `☀️ **${weather.source || 'लाइव मौसम जानकारी'}:**\n` +
       `• तापमान: **${weather.today.temp}** (${weather.today.condition})\n` +

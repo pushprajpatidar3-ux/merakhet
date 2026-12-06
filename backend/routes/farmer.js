@@ -1,0 +1,279 @@
+const {
+  saveDb,
+  getEffectiveAiConfig,
+  isAiVisionReady,
+  applyCustomMandiPrices,
+  applyCustomProductPrices
+} = require('../../database/db');
+const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../../database/catalog');
+const { sanitizeUser, cleanText, sendJson, readBody } = require('../security');
+const {
+  STATIC_CATALOG,
+  fetchLiveWeather,
+  fetchLiveGovtSchemes,
+  marketState,
+  buildChatbotReply
+} = require('../services');
+const { analyzeCropPhotoWithAi, answerFarmerChatWithAi } = require('../ai-vision');
+const { formatFarmerAddress, parseCropsBuying, buildTraderDirectoryItem, requireRole } = require('./helpers');
+
+async function handleFarmerRoutes(req, res, { urlPath }) {
+  if (urlPath === '/api/vayapari/profile' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'vayapari', 'कृपया व्यापारी खाते से लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    const crops = parseCropsBuying(body.cropsBuying);
+    if (!body.name || !body.address || !body.village || !crops.length) {
+      return sendJson(res, 400, { error: 'कृपया नाम, गाँव/मंडी, पूरा पता और कम से कम 1 फसल दर्ज करें जो आप खरीदते हैं।' }), true;
+    }
+    user.name = cleanText(body.name, 80);
+    user.village = cleanText(body.village, 60);
+    user.district = cleanText(body.district || '', 60);
+    user.state = cleanText(body.state || '', 60);
+    user.address = cleanText(body.address, 200);
+    user.cropsBuying = crops;
+    user.rateNote = cleanText(body.rateNote || 'सत्यापित व्यापारी - घर से फसल खरीद', 140);
+    user.timings = cleanText(body.timings || 'सुबह 8 से शाम 7 बजे', 80);
+    user.isActive = body.isActive !== false;
+
+    const dirIdx = db.vayapariDirectory.findIndex(v => v.id === user.id || v.phone === user.phone);
+    const dirItem = buildTraderDirectoryItem(user);
+    if (dirIdx >= 0) db.vayapariDirectory[dirIdx] = dirItem;
+    else db.vayapariDirectory.unshift(dirItem);
+
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, user: sanitizeUser(user), traderProfile: dirItem }), true;
+  }
+
+  if (urlPath === '/api/delivery/update-status' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'delivery', 'कृपया डिलीवरी पार्टनर खाते से लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    const order = (db.storeOrders || []).find(o => o.id === body.orderId);
+    if (!order) return sendJson(res, 404, { error: 'ऑर्डर नहीं मिला।' }), true;
+    order.status = cleanText(body.status || 'डिलीवर हो गया', 60);
+    order.deliveryPartner = `${user.name} (${user.phone})`;
+    order.updatedAt = new Date().toISOString();
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, order }), true;
+  }
+
+  if (urlPath === '/api/crops/sell' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    if (!body.crop || !body.quantityQuintal || !body.expectedPrice) {
+      return sendJson(res, 400, { error: 'कृपया फसल का नाम, मात्रा (क्विंटल) और दाम भरें।' }), true;
+    }
+    const listing = {
+      id: 'lst-' + Date.now(),
+      farmerName: user.name,
+      phone: user.phone,
+      village: user.village,
+      district: user.district,
+      state: user.state,
+      crop: cleanText(body.crop, 80),
+      quantityQuintal: Number(body.quantityQuintal),
+      expectedPrice: Number(body.expectedPrice),
+      harvestDate: body.harvestDate || new Date().toISOString().slice(0, 10),
+      status: 'बिक्री के लिए उपलब्ध',
+      createdAt: new Date().toISOString()
+    };
+    db.cropListings.unshift(listing);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, listing }), true;
+  }
+
+  if (urlPath === '/api/vayapari/request' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    const reqItem = {
+      id: 'vreq-' + Date.now(),
+      vayapariId: body.vayapariId,
+      vayapariName: body.vayapariName,
+      vayapariPhone: body.vayapariPhone,
+      farmerName: user.name,
+      farmerPhone: user.phone,
+      farmerAddress: formatFarmerAddress(user),
+      crop: cleanText(body.crop, 100),
+      quantityQuintal: Number(body.quantityQuintal || 1),
+      status: 'व्यापारी को अनुरोध भेजा गया',
+      createdAt: new Date().toISOString()
+    };
+    db.vayapariRequests.unshift(reqItem);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, request: reqItem }), true;
+  }
+
+  if (urlPath === '/api/store/order' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    if (!Array.isArray(body.items) || body.items.length === 0) {
+      return sendJson(res, 400, { error: 'कार्ट खाली है।' }), true;
+    }
+    const catalogProds = applyCustomProductPrices(WORLD_PRODUCTS, db);
+    const verifiedItems = body.items.map(it => {
+      const p = catalogProds.find(x => x.id === it.id);
+      const unitPrice = p ? Number(p.price) : Math.max(0, Number(it.price || 0));
+      const qty = Math.max(1, Math.round(Number(it.qty || 1)));
+      return { ...it, name: p ? p.name : cleanText(it.name, 100), price: unitPrice, qty };
+    });
+    const total = verifiedItems.reduce((s, it) => s + it.price * it.qty, 0);
+    const order = {
+      id: 'ORD-' + Math.floor(100000 + Math.random() * 900000),
+      farmerName: user.name,
+      phone: user.phone,
+      deliveryAddress: formatFarmerAddress(user),
+      paymentMode: body.paymentMode || 'कैश ऑन डिलीवरी (COD)',
+      items: verifiedItems,
+      total,
+      status: 'होम डिलीवरी के लिए कन्फर्म',
+      createdAt: new Date().toISOString()
+    };
+    db.storeOrders.unshift(order);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, order }), true;
+  }
+
+  if (urlPath === '/api/subsidy/apply' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    if (!body.subsidyId) return sendJson(res, 400, { error: 'कृपया सब्सिडी योजना चुनें।' }), true;
+    const sub = SUBSIDIES.find(s => s.id === body.subsidyId) || SUBSIDIES[0];
+    const isSmall = body.farmerCategory === 'small';
+    const pct = isSmall ? sub.percentSmall : sub.percentGeneral;
+    const app = {
+      id: 'SUB-' + Math.floor(100000 + Math.random() * 900000),
+      subsidyId: sub.id,
+      subsidyName: sub.name,
+      farmerName: user.name,
+      phone: user.phone,
+      address: formatFarmerAddress(user),
+      farmerCategory: isSmall ? 'छोटे/सीमांत/SC/ST/महिला' : 'सामान्य किसान',
+      subsidyPercent: pct,
+      note: cleanText(body.note || '', 150),
+      status: 'आवेदन दर्ज (जांच के लिए भेजा गया)',
+      createdAt: new Date().toISOString()
+    };
+    db.subsidyApplications.unshift(app);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, application: app }), true;
+  }
+
+  if (urlPath === '/api/feedback' && req.method === 'POST') {
+    const auth = await requireRole(req, res, '', 'कृपया पहले लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    if (!body.message || String(body.message).trim().length < 2) {
+      return sendJson(res, 400, { error: 'कृपया अपना फीडबैक लिखें।' }), true;
+    }
+    const fb = {
+      id: 'FB-' + Date.now(),
+      userName: user.name,
+      phone: user.phone,
+      rating: Math.max(1, Math.min(5, Number(body.rating || 5))),
+      category: cleanText(body.category || 'वेबसाइट सुझाव', 40),
+      message: cleanText(body.message, 400),
+      createdAt: new Date().toISOString()
+    };
+    db.feedbacks.unshift(fb);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, feedback: fb }), true;
+  }
+
+  if (urlPath === '/api/chat/ask' && req.method === 'POST') {
+    const auth = await requireRole(req, res, '', 'कृपया पहले लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    const rawQuestion = cleanText(body.question || '', 300);
+    if (!rawQuestion) return sendJson(res, 400, { error: 'कृपया अपना सवाल लिखें।' }), true;
+
+    const mandiItems = applyCustomMandiPrices(buildMandiCatalog('', '', '', marketState.tickId).items, db);
+    const products = applyCustomProductPrices(WORLD_PRODUCTS, db);
+    const [liveWeather, liveSchemes] = await Promise.all([
+      fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
+      fetchLiveGovtSchemes(false)
+    ]);
+    const aiCfg = getEffectiveAiConfig(db);
+    let reply = '';
+    let source = 'merakhet-live-data';
+    if (isAiVisionReady(aiCfg)) {
+      const realTraders = (db.vayapariDirectory || []).filter(v => v && v.isActive !== false);
+      const liveAiOut = await answerFarmerChatWithAi({
+        cfg: aiCfg,
+        question: rawQuestion,
+        user,
+        liveContext: {
+          weather: liveWeather && !liveWeather.unavailable ? liveWeather : null,
+          topMandiRates: mandiItems.slice(0, 10).map(i => ({ crop: i.crop, modal: i.modal, mandi: i.mandi, state: i.state })),
+          activeTraders: realTraders.slice(0, 8).map(v => ({ name: v.name, phone: v.phone, village: v.village, district: v.district, crops: v.cropsBuying })),
+          cropListingsCount: (db.cropListings || []).length,
+          yojanasCount: STATIC_CATALOG.yojanas.length,
+          latestSchemeNews: (liveSchemes.updates || []).slice(0, 4).map(u => u.title),
+          myOrdersCount: (db.storeOrders || []).filter(o => o.phone === user.phone).length,
+          mySubsidyCount: (db.subsidyApplications || []).filter(s => s.phone === user.phone).length
+        }
+      });
+      if (liveAiOut.ok && liveAiOut.reply) {
+        reply = liveAiOut.reply;
+        source = `merakhet-live-${aiCfg.provider}`;
+      }
+    }
+    if (!reply) {
+      reply = buildChatbotReply(rawQuestion, user, {
+        db,
+        mandiItems,
+        products,
+        weather: liveWeather,
+        yojanas: STATIC_CATALOG.yojanas,
+        schemeUpdates: liveSchemes.updates || [],
+        schemeSyncedAt: liveSchemes.lastSyncedAt || ''
+      });
+    }
+    return sendJson(res, 200, { ok: true, reply, source, refreshOverview: true }), true;
+  }
+
+  if (urlPath === '/api/subscription/activate' && req.method === 'POST') {
+    return sendJson(res, 410, {
+      error: '❌ डेमो भुगतान प्रणाली स्थायी रूप से हटा दी गई है। कृपया आधिकारिक Razorpay या Cashfree चेकआउट से ₹200 भुगतान करें।'
+    }), true;
+  }
+
+  if (urlPath === '/api/ai/analyze-crop' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    if (!user.aiSubscribed) return sendJson(res, 402, { error: 'कृपया पहले Razorpay या Cashfree से ₹200 का सब्सक्रिप्शन पूरा करें।' }), true;
+    const body = await readBody(req);
+    const result = await analyzeCropPhotoWithAi({
+      cfg: getEffectiveAiConfig(db),
+      imageDataUrl: body.imageDataUrl,
+      cropHint: body.cropName,
+      farmerLocation: formatFarmerAddress(user)
+    });
+    if (!result.ok) {
+      return sendJson(res, result.status || 400, {
+        error: result.error,
+        notCropPhoto: !!result.notCropPhoto,
+        detectedSubject: result.detectedSubject || '',
+        code: result.code || ''
+      }), true;
+    }
+    return sendJson(res, 200, result), true;
+  }
+
+  return false;
+}
+
+module.exports = { handleFarmerRoutes };

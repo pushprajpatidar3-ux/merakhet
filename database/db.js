@@ -24,16 +24,14 @@ function hasBlobStorage() {
 const DEFAULT_DB = {
   users: [],
   sessions: {},
-  otps: {},
   cropListings: [],
   vayapariDirectory: [],
   vayapariRequests: [],
   storeOrders: [],
   subsidyApplications: [],
   feedbacks: [],
-  n8nWebhookUrl: '',
-  n8nEventsWebhookUrl: '',
   purgedFakeSeedV2: true,
+  purgedDemoV3: true,
   customPrices: {
     mandi: {},
     products: {}
@@ -46,18 +44,6 @@ const DEFAULT_DB = {
   agentAutoApply: false,
   agentAuditLog: [],
   adminPin: process.env.ADMIN_PIN || '2026',
-  smsConfig: {
-    provider: 'none',
-    fast2smsApiKey: '',
-    fast2smsRoute: 'q',
-    twofactorApiKey: '',
-    twofactorTemplate: '',
-    twilioSid: '',
-    twilioToken: '',
-    twilioFrom: '',
-    smsWebhookUrl: '',
-    aadhaarWebhookUrl: ''
-  },
   paymentConfig: {
     provider: 'none',
     razorpayKeyId: '',
@@ -65,10 +51,16 @@ const DEFAULT_DB = {
     razorpayWebhookSecret: '',
     cashfreeAppId: '',
     cashfreeSecretKey: '',
-    cashfreeMode: 'production',
-    allowDemoCheckout: false
+    cashfreeMode: 'production'
   },
-  paymentOrders: []
+  paymentOrders: [],
+  aiConfig: {
+    provider: 'none',
+    geminiApiKey: '',
+    geminiModel: 'gemini-2.5-flash',
+    openaiApiKey: '',
+    openaiModel: 'gpt-4o-mini'
+  }
 };
 
 function normalizeDbShape(parsed) {
@@ -132,103 +124,51 @@ function normalizeDbShape(parsed) {
   if (typeof parsed.agentAutoApply !== 'boolean') parsed.agentAutoApply = false;
   if (!Array.isArray(parsed.agentAuditLog)) parsed.agentAuditLog = [];
   if (!parsed.adminPin) parsed.adminPin = process.env.ADMIN_PIN || '2026';
-  const defaultSms = DEFAULT_DB.smsConfig;
-  if (!parsed.smsConfig || typeof parsed.smsConfig !== 'object') {
-    parsed.smsConfig = { ...defaultSms };
-  } else {
-    parsed.smsConfig = { ...defaultSms, ...parsed.smsConfig };
+
+  if (!parsed.purgedDemoV3) {
+    delete parsed.otps;
+    delete parsed.smsConfig;
+    delete parsed.n8nWebhookUrl;
+    delete parsed.n8nEventsWebhookUrl;
+    if (parsed.paymentConfig && typeof parsed.paymentConfig === 'object') {
+      delete parsed.paymentConfig.allowDemoCheckout;
+    }
+    for (const u of parsed.users) {
+      if (!u) continue;
+      const p = u.subscriptionPayment;
+      const isLegacyDemo = u.aiSubscribed && (
+        !p ||
+        p.gateway === 'Demo Checkout' ||
+        String(p.transactionId || '').startsWith('MKDEMO-') ||
+        String(p.transactionId || '').startsWith('MKPAY-')
+      );
+      if (isLegacyDemo) {
+        u.aiSubscribed = false;
+        delete u.subscriptionAmount;
+        delete u.subscriptionPayment;
+        delete u.subscribedAt;
+      }
+    }
+    parsed.purgedDemoV3 = true;
   }
+
   const defaultPayment = DEFAULT_DB.paymentConfig;
   if (!parsed.paymentConfig || typeof parsed.paymentConfig !== 'object') {
     parsed.paymentConfig = { ...defaultPayment };
   } else {
-    parsed.paymentConfig = { ...defaultPayment, ...parsed.paymentConfig };
+    const cleanPay = { ...defaultPayment, ...parsed.paymentConfig };
+    delete cleanPay.allowDemoCheckout;
+    parsed.paymentConfig = cleanPay;
   }
   if (!Array.isArray(parsed.paymentOrders)) parsed.paymentOrders = [];
+
+  const defaultAi = DEFAULT_DB.aiConfig;
+  if (!parsed.aiConfig || typeof parsed.aiConfig !== 'object') {
+    parsed.aiConfig = { ...defaultAi };
+  } else {
+    parsed.aiConfig = { ...defaultAi, ...parsed.aiConfig };
+  }
   return parsed;
-}
-
-function getEffectiveSmsConfig(db) {
-  const saved = (db && db.smsConfig) || {};
-  const fast2smsApiKey = String(process.env.FAST2SMS_API_KEY || saved.fast2smsApiKey || '').trim();
-  const fast2smsRoute = String(process.env.FAST2SMS_ROUTE || saved.fast2smsRoute || 'q').trim() === 'otp' ? 'otp' : 'q';
-  const twofactorApiKey = String(process.env.TWOFACTOR_API_KEY || saved.twofactorApiKey || '').trim();
-  const twofactorTemplate = String(process.env.TWOFACTOR_TEMPLATE || saved.twofactorTemplate || '').trim();
-  const twilioSid = String(process.env.TWILIO_ACCOUNT_SID || saved.twilioSid || '').trim();
-  const twilioToken = String(process.env.TWILIO_AUTH_TOKEN || saved.twilioToken || '').trim();
-  const twilioFrom = String(process.env.TWILIO_FROM_NUMBER || saved.twilioFrom || '').trim();
-  const smsWebhookUrl = String(process.env.SMS_WEBHOOK_URL || saved.smsWebhookUrl || '').trim();
-  const aadhaarWebhookUrl = String(process.env.AADHAAR_OTP_WEBHOOK_URL || saved.aadhaarWebhookUrl || '').trim();
-
-  let provider = String(saved.provider || '').trim();
-  const validProviders = new Set(['none', 'fast2sms_quick', 'fast2sms_otp', 'twofactor', 'twilio', 'webhook']);
-  if (!validProviders.has(provider)) {
-    provider = 'none';
-  }
-  if (provider === 'none') {
-    if (process.env.FAST2SMS_API_KEY) provider = fast2smsRoute === 'otp' ? 'fast2sms_otp' : 'fast2sms_quick';
-    else if (process.env.TWOFACTOR_API_KEY) provider = 'twofactor';
-    else if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) provider = 'twilio';
-    else if (process.env.SMS_WEBHOOK_URL) provider = 'webhook';
-  }
-
-  return {
-    provider,
-    fast2smsApiKey,
-    fast2smsRoute: provider === 'fast2sms_otp' ? 'otp' : fast2smsRoute,
-    twofactorApiKey,
-    twofactorTemplate,
-    twilioSid,
-    twilioToken,
-    twilioFrom,
-    smsWebhookUrl,
-    aadhaarWebhookUrl
-  };
-}
-
-function isPhoneProviderReady(cfg) {
-  if (!cfg) return false;
-  if (cfg.provider === 'fast2sms_quick' || cfg.provider === 'fast2sms_otp') return Boolean(cfg.fast2smsApiKey);
-  if (cfg.provider === 'twofactor') return Boolean(cfg.twofactorApiKey);
-  if (cfg.provider === 'twilio') return Boolean(cfg.twilioSid && cfg.twilioToken && cfg.twilioFrom);
-  if (cfg.provider === 'webhook') return Boolean(cfg.smsWebhookUrl);
-  return false;
-}
-
-function redactWebhookUrl(raw) {
-  if (!raw) return '';
-  try {
-    const u = new URL(raw);
-    return `${u.origin}${u.pathname}`;
-  } catch {
-    return '(saved URL)';
-  }
-}
-
-function getPublicSmsStatus(db) {
-  const cfg = getEffectiveSmsConfig(db);
-  return {
-    provider: cfg.provider,
-    phoneLiveReady: isPhoneProviderReady(cfg),
-    aadhaarLiveReady: Boolean(cfg.aadhaarWebhookUrl),
-    fast2smsRoute: cfg.fast2smsRoute,
-    hasFast2smsKey: Boolean(cfg.fast2smsApiKey),
-    hasTwofactorKey: Boolean(cfg.twofactorApiKey),
-    twofactorTemplate: cfg.twofactorTemplate,
-    hasTwilioCredentials: Boolean(cfg.twilioSid && cfg.twilioToken && cfg.twilioFrom),
-    twilioFrom: cfg.twilioFrom,
-    hasSmsWebhook: Boolean(cfg.smsWebhookUrl),
-    smsWebhookDisplay: redactWebhookUrl(cfg.smsWebhookUrl),
-    hasAadhaarWebhook: Boolean(cfg.aadhaarWebhookUrl),
-    aadhaarWebhookDisplay: redactWebhookUrl(cfg.aadhaarWebhookUrl),
-    envLocked: {
-      fast2sms: Boolean(process.env.FAST2SMS_API_KEY),
-      twofactor: Boolean(process.env.TWOFACTOR_API_KEY),
-      twilio: Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER),
-      webhook: Boolean(process.env.SMS_WEBHOOK_URL),
-      aadhaar: Boolean(process.env.AADHAAR_OTP_WEBHOOK_URL)
-    }
-  };
 }
 
 function getEffectivePaymentConfig(db) {
@@ -241,9 +181,6 @@ function getEffectivePaymentConfig(db) {
   const cashfreeMode = (String(process.env.CASHFREE_MODE || saved.cashfreeMode || 'production').trim().toLowerCase() === 'sandbox')
     ? 'sandbox'
     : 'production';
-  const allowDemoCheckout = process.env.ALLOW_DEMO_PAYMENT === 'true'
-    ? true
-    : (process.env.ALLOW_DEMO_PAYMENT === 'false' ? false : !!saved.allowDemoCheckout);
 
   const validProviders = new Set(['none', 'razorpay', 'cashfree']);
   let provider = String(saved.provider || '').trim().toLowerCase();
@@ -264,8 +201,7 @@ function getEffectivePaymentConfig(db) {
     razorpayWebhookSecret,
     cashfreeAppId,
     cashfreeSecretKey,
-    cashfreeMode,
-    allowDemoCheckout
+    cashfreeMode
   };
 }
 
@@ -298,10 +234,59 @@ function getPublicPaymentStatus(db) {
     cashfreeMode: cfg.cashfreeMode,
     cashfreeAppIdPreview: maskGatewayKey(cfg.cashfreeAppId),
     hasCashfreeSecret: Boolean(cfg.cashfreeSecretKey),
-    allowDemoCheckout: !!cfg.allowDemoCheckout,
     envLocked: {
       razorpay: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
       cashfree: Boolean((process.env.CASHFREE_APP_ID || process.env.CASHFREE_CLIENT_ID) && (process.env.CASHFREE_SECRET_KEY || process.env.CASHFREE_CLIENT_SECRET))
+    }
+  };
+}
+
+function getEffectiveAiConfig(db) {
+  const saved = (db && db.aiConfig) || {};
+  const geminiApiKey = String(process.env.GEMINI_API_KEY || saved.geminiApiKey || '').trim();
+  const geminiModel = String(process.env.GEMINI_MODEL || saved.geminiModel || 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
+  const openaiApiKey = String(process.env.OPENAI_API_KEY || saved.openaiApiKey || '').trim();
+  const openaiModel = String(process.env.OPENAI_MODEL || saved.openaiModel || 'gpt-4o-mini').trim() || 'gpt-4o-mini';
+
+  const validProviders = new Set(['none', 'gemini', 'openai']);
+  let provider = String(saved.provider || '').trim().toLowerCase();
+  if (!validProviders.has(provider)) provider = 'none';
+
+  if (provider === 'none') {
+    if (process.env.GEMINI_API_KEY) provider = 'gemini';
+    else if (process.env.OPENAI_API_KEY) provider = 'openai';
+  }
+
+  return {
+    provider,
+    geminiApiKey,
+    geminiModel,
+    openaiApiKey,
+    openaiModel
+  };
+}
+
+function isAiVisionReady(cfg) {
+  if (!cfg) return false;
+  if (cfg.provider === 'gemini') return Boolean(cfg.geminiApiKey);
+  if (cfg.provider === 'openai') return Boolean(cfg.openaiApiKey);
+  return false;
+}
+
+function getPublicAiStatus(db) {
+  const cfg = getEffectiveAiConfig(db);
+  return {
+    provider: cfg.provider,
+    liveReady: isAiVisionReady(cfg),
+    geminiModel: cfg.geminiModel,
+    openaiModel: cfg.openaiModel,
+    geminiKeyPreview: maskGatewayKey(cfg.geminiApiKey),
+    hasGeminiKey: Boolean(cfg.geminiApiKey),
+    openaiKeyPreview: maskGatewayKey(cfg.openaiApiKey),
+    hasOpenaiKey: Boolean(cfg.openaiApiKey),
+    envLocked: {
+      gemini: Boolean(process.env.GEMINI_API_KEY),
+      openai: Boolean(process.env.OPENAI_API_KEY)
     }
   };
 }
@@ -328,7 +313,7 @@ function loadLocalDb() {
     }
     const raw = fs.readFileSync(DB_PATH, 'utf8');
     const rawParsed = JSON.parse(raw);
-    const needsPersist = !rawParsed.purgedFakeSeedV2;
+    const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3;
     const parsed = normalizeDbShape(rawParsed);
     memoryDb = parsed;
     if (needsPersist) saveLocalDb(parsed);
@@ -372,7 +357,7 @@ async function loadDb(options = {}) {
       if (res.statusCode === 200 && res.stream) {
         const raw = await new Response(res.stream).text();
         const rawParsed = JSON.parse(raw);
-        const needsPersist = !rawParsed.purgedFakeSeedV2;
+        const needsPersist = !rawParsed.purgedFakeSeedV2 || !rawParsed.purgedDemoV3;
         const parsed = normalizeDbShape(rawParsed);
         memoryDb = parsed;
         lastBlobEtag = res.blob.etag;
@@ -468,12 +453,12 @@ module.exports = {
   DEFAULT_DB,
   loadDb,
   saveDb,
-  getEffectiveSmsConfig,
-  isPhoneProviderReady,
-  getPublicSmsStatus,
   getEffectivePaymentConfig,
   isPaymentGatewayReady,
   getPublicPaymentStatus,
+  getEffectiveAiConfig,
+  isAiVisionReady,
+  getPublicAiStatus,
   applyCustomMandiPrices,
   applyCustomProductPrices,
   createSession,

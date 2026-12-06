@@ -1,0 +1,209 @@
+const { loadDb, saveDb, createSession, getSessionUser } = require('../../database/db');
+const {
+  otpFailures,
+  isValidIndianPhone,
+  isValidPassword,
+  verifyPassword,
+  sanitizeUser,
+  cleanText,
+  verifyHuman,
+  sendJson,
+  readBody
+} = require('../security');
+const {
+  parseCropsBuying,
+  buildTraderDirectoryItem,
+  checkPasswordLock,
+  recordPasswordFailure,
+  resolveSignUpUser,
+  readSignupCredentials,
+  requireRole
+} = require('./helpers');
+
+async function handleAuthRoutes(req, res, { urlPath }) {
+  if (urlPath === '/api/auth/signin' && req.method === 'POST') {
+    const body = await readBody(req);
+    const human = verifyHuman(body);
+    if (!human.ok) return sendJson(res, 403, { error: human.reason }), true;
+
+    const phone = String(body.phone || '').replace(/[\s-]/g, '').trim();
+    const password = String(body.password || '').trim();
+    const role = ['kissan', 'vayapari', 'delivery'].includes(body.role) ? body.role : 'kissan';
+    if (!isValidIndianPhone(phone)) {
+      return sendJson(res, 400, { error: 'कृपया 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय मोबाइल नंबर डालें।' }), true;
+    }
+    if (!isValidPassword(password)) {
+      return sendJson(res, 400, { error: 'कृपया कम से कम 6 अक्षर या अंक का पासवर्ड डालें।' }), true;
+    }
+    const failKey = `signin:${role}:${phone}`;
+    if (checkPasswordLock(failKey)) {
+      return sendJson(res, 429, { error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' }), true;
+    }
+    const db = await loadDb();
+    const user = db.users.find(u => u.phone === phone && u.role === role);
+    if (!user) {
+      const otherAccount = db.users.find(u => u.phone === phone && u.role !== 'admin');
+      if (otherAccount) {
+        return sendJson(res, 404, { error: 'यह नंबर अलग खाते (किसान/व्यापारी/डिलीवरी) में पंजीकृत है — ऊपर सही टैब चुनें।' }), true;
+      }
+      return sendJson(res, 404, { error: 'इस मोबाइल नंबर से खाता नहीं मिला। कृपया पहले "नया खाता (Sign Up)" में पासवर्ड बनाकर रजिस्टर करें।' }), true;
+    }
+    if (!user.passwordHash) {
+      return sendJson(res, 400, { error: 'इस पुराने खाते पर अभी पासवर्ड सेट नहीं है। कृपया "नया खाता (Sign Up)" टैब से 6 अक्षर का पासवर्ड सेट करें।' }), true;
+    }
+    if (!verifyPassword(password, user.passwordHash)) {
+      recordPasswordFailure(failKey);
+      return sendJson(res, 401, { error: 'गलत पासवर्ड! कृपया सही पासवर्ड डालें।' }), true;
+    }
+    otpFailures.delete(failKey);
+    const token = createSession(db, user);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
+  }
+
+  if (urlPath === '/api/auth/kissan-login' && req.method === 'POST') {
+    const creds = await readSignupCredentials(req, res);
+    if (!creds) return true;
+    const { body, phone, password } = creds;
+    const { name, village, district, state } = body;
+    if (!name || !village || !district || !state) {
+      return sendJson(res, 400, { error: 'कृपया नाम, राज्य, जिला और गाँव भरें।' }), true;
+    }
+    const db = await loadDb();
+    if (db.users.find(u => u.phone === phone && u.role === 'vayapari')) {
+      return sendJson(res, 403, { error: 'यह नंबर व्यापारी के रूप में पंजीकृत है। किसान लॉगिन में केवल किसान ही लॉगिन कर सकते हैं।' }), true;
+    }
+    const resUser = resolveSignUpUser(db, {
+      role: 'kissan',
+      phone,
+      password,
+      createDefaults: { aiSubscribed: false }
+    });
+    if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
+
+    const user = resUser.user;
+    user.name = cleanText(name, 80);
+    user.phone = phone;
+    user.village = cleanText(village, 60);
+    user.district = cleanText(district, 60);
+    user.state = cleanText(state, 60);
+    delete user.tehsil;
+    delete user.pincode;
+
+    const token = createSession(db, user);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
+  }
+
+  if (urlPath === '/api/auth/admin-login' && req.method === 'POST') {
+    const body = await readBody(req);
+    const human = verifyHuman(body);
+    if (!human.ok) return sendJson(res, 403, { error: human.reason }), true;
+
+    const db = await loadDb();
+    const pin = String(body.pin || '').trim();
+    const name = cleanText(body.name || 'वेबसाइट मालिक', 80);
+    if (!pin || pin !== String(db.adminPin || '2026')) {
+      return sendJson(res, 401, { error: 'एडमिन PIN गलत है। केवल वेबसाइट मालिक ही लॉगिन कर सकते हैं।' }), true;
+    }
+    let admin = db.users.find(u => u.role === 'admin');
+    if (!admin) {
+      admin = { id: 'admin-owner', role: 'admin', name, phone: 'OWNER', createdAt: new Date().toISOString() };
+      db.users.push(admin);
+    } else if (body.name) {
+      admin.name = name;
+    }
+    const token = createSession(db, admin);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, token, user: sanitizeUser(admin) }), true;
+  }
+
+  if (urlPath === '/api/auth/vayapari-login' && req.method === 'POST') {
+    const creds = await readSignupCredentials(req, res);
+    if (!creds) return true;
+    const { body, phone, password } = creds;
+    const { name, address, village, district, state, cropsBuying, rateNote, timings } = body;
+    if (!name || !address) {
+      return sendJson(res, 400, { error: 'कृपया नाम और पूरा पता भरें।' }), true;
+    }
+    const db = await loadDb();
+    const resUser = resolveSignUpUser(db, { role: 'vayapari', phone, password });
+    if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
+
+    const user = resUser.user;
+    user.name = cleanText(name, 80);
+    user.phone = phone;
+    user.village = cleanText(village || 'मुख्य मंडी', 60);
+    if (district) user.district = cleanText(district, 60);
+    if (state) user.state = cleanText(state, 60);
+    user.address = cleanText(address, 200);
+    const parsedCrops = parseCropsBuying(cropsBuying);
+    if (parsedCrops.length) user.cropsBuying = parsedCrops;
+    else if (!Array.isArray(user.cropsBuying) || !user.cropsBuying.length) user.cropsBuying = ['गेहूँ', 'सोयाबीन', 'चना'];
+    if (rateNote) user.rateNote = cleanText(rateNote, 140);
+    else if (!user.rateNote) user.rateNote = 'सत्यापित व्यापारी - घर से फसल खरीद';
+    if (timings) user.timings = cleanText(timings, 80);
+    if (typeof user.isActive !== 'boolean') user.isActive = true;
+    delete user.aadhaarMasked;
+
+    const dirIdx = db.vayapariDirectory.findIndex(v => v.id === user.id || v.phone === user.phone);
+    const dirItem = buildTraderDirectoryItem(user);
+    if (dirIdx >= 0) db.vayapariDirectory[dirIdx] = dirItem;
+    else db.vayapariDirectory.unshift(dirItem);
+
+    const token = createSession(db, user);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
+  }
+
+  if (urlPath === '/api/auth/delivery-login' && req.method === 'POST') {
+    const creds = await readSignupCredentials(req, res);
+    if (!creds) return true;
+    const { body, phone, password } = creds;
+    const { name, vehicleType, vehicleNumber, serviceArea } = body;
+    if (!name || !serviceArea) {
+      return sendJson(res, 400, { error: 'कृपया नाम और डिलीवरी क्षेत्र भरें।' }), true;
+    }
+    const db = await loadDb();
+    const resUser = resolveSignUpUser(db, { role: 'delivery', phone, password });
+    if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
+
+    const user = resUser.user;
+    user.name = cleanText(name, 80);
+    user.phone = phone;
+    user.vehicleType = cleanText(vehicleType || 'लोडिंग ऑटो / पिकअप', 50);
+    user.vehicleNumber = cleanText(vehicleNumber || 'उपलब्ध', 30);
+    user.serviceArea = cleanText(serviceArea, 100);
+    delete user.aadhaarMasked;
+
+    const token = createSession(db, user);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
+  }
+
+  if (urlPath === '/api/auth/me' && req.method === 'GET') {
+    const db = await loadDb();
+    const user = getSessionUser(req, db);
+    if (!user) return sendJson(res, 401, { error: 'Not logged in' }), true;
+    return sendJson(res, 200, { ok: true, user: sanitizeUser(user) }), true;
+  }
+
+  if (urlPath === '/api/account/update' && req.method === 'POST') {
+    const auth = await requireRole(req, res, '', 'कृपया पहले लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    if (body.name) user.name = cleanText(body.name, 80);
+    if (body.village) user.village = cleanText(body.village, 60);
+    if (body.district) user.district = cleanText(body.district, 60);
+    if (body.state) user.state = cleanText(body.state, 60);
+    delete user.tehsil;
+    delete user.pincode;
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, user: sanitizeUser(user) }), true;
+  }
+
+  return false;
+}
+
+module.exports = { handleAuthRoutes };

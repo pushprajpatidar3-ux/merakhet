@@ -1,0 +1,29 @@
+# Database, Persistence & Catalogs
+
+> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Sources: [`database/db.js`](../../database/db.js), [`database/catalog.js`](../../database/catalog.js), [`database/india-locations.js`](../../database/india-locations.js) • Related: `[[system-overview]]` • `[[invariants]]` • `[[payments]]` • `[[ai-vision]]`
+
+## 1. Persistence Architecture (`database/db.js`)
+- **Dual Backend:** Uses **Vercel Private Blob** (`merakhet/db.json`) via `@vercel/blob` (`BLOB_READ_WRITE_TOKEN` or `VERCEL_OIDC_TOKEN` + `BLOB_STORE_ID`), falling back seamlessly to local filesystem `database/db.json` (or `/tmp/merakhet-db.json` when serverless without Blob).
+- **Concurrency & Caching:**
+  - Optional `maxAgeMs` throttles conditional Blob checks (`ifNoneMatch: lastBlobEtag`, handles HTTP `304`).
+  - All writes pass through a serialized promise queue `writeChain` so parallel requests never interleave stale Blob snapshots.
+
+## 2. Schema & Automatic Migrations (`normalizeDbShape`)
+Core collections in `DEFAULT_DB`:
+- `users`, `sessions`, `cropListings`, `vayapariDirectory`, `vayapariRequests`, `storeOrders`, `subsidyApplications`, `feedbacks`
+- `customPrices` (`mandi`, `products`), `pendingAgentPrices`, `agentAutoApply`, `agentAuditLog`, `adminPin`
+- `paymentConfig` (`provider`, Razorpay & Cashfree keys), `paymentOrders`
+- `aiConfig` (`provider`, Gemini & OpenAI keys/models)
+
+Migrations triggered idempotently on load (and persisted once automatically):
+- **`purgedFakeSeedV2`:** Purged pre-seeded fake users/traders/listings (`रामेश्वर पटेल`, fake phone numbers, `lst-101`, empty password hashes) and stripped legacy `tehsil`, `pincode`, `aadhaarMasked`.
+- **`purgedDemoV3`:** Deleted legacy `otps`, `smsConfig`, `n8nWebhookUrl`, `allowDemoCheckout`, and revoked legacy unpaid `MKDEMO-`/`MKPAY-` subscriptions while keeping verified Razorpay and Cashfree subscriptions intact.
+
+## 3. Effective Env-First Config & Redaction
+- `getEffectivePaymentConfig(db)` & `getEffectiveAiConfig(db)` prefer Vercel/process `.env` variables first, then Admin-saved DB config.
+- `getPublicPaymentStatus(db)` & `getPublicAiStatus(db)` mask keys (`maskGatewayKey`) and NEVER leak `razorpayKeySecret`, `razorpayWebhookSecret`, `cashfreeSecretKey`, `geminiApiKey`, or `openaiApiKey`.
+
+## 4. Agriculture Catalogs (`database/catalog.js` & `database/india-locations.js`)
+- `WORLD_CROPS` (`78+`), `MANDIS` (`72+` without tehsil suffixes), `VAYAPARI_BUYERS = []` (only real traders added at login), `WORLD_PRODUCTS` (fertilizers, pesticides, seeds, machinery), `SUBSIDIES` (10 schemes without calculator math).
+- `buildMandiCatalog(query, state, category)` filters real entries strictly (no invented hashCode rates).
+- `india-locations.js` provides bilingual (`en|hi`) Indian States, Districts, and major villages served to the browser at `/india-locations.js`.

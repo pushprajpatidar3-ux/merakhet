@@ -70,7 +70,12 @@
     if (state.token) headers['x-auth-token'] = state.token;
     const res = await fetch(url, { ...opts, headers });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'अनुरोध असफल रहा');
+    if (!res.ok) {
+      const err = new Error(data.error || 'अनुरोध असफल रहा');
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
     return data;
   }
 
@@ -826,21 +831,28 @@
         </div>
 
         <div class="weather-mini home-jump" data-view="weather" style="cursor:pointer;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
+          ${w && !w.unavailable && w.today ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <div style="font-size:13px;opacity:0.9;">⛅ ${escapeHtml(w.locationName || [u.village, u.district].filter(Boolean).join(', '))}</div>
+                <div style="font-size:34px;font-weight:900;">${escapeHtml(w.today.temp)}</div>
+                <div style="font-size:14px;">${escapeHtml(D(w.today.condition))}</div>
+              </div>
+              <div style="text-align:right;font-size:13px;">
+                <div>💧 ${T('humidity')}: ${escapeHtml(w.today.humidity)}</div>
+                <div>🌧️ ${T('rainChance')}: ${escapeHtml(w.today.rainChance)}</div>
+                <div>🌬️ ${escapeHtml(w.today.wind)}</div>
+              </div>
+            </div>
+            <div style="margin-top:10px;font-size:12px;background:rgba(255,255,255,0.14);padding:8px 10px;border-radius:10px;">
+              🌱 ${escapeHtml(D(w.today.advisory))}
+            </div>
+          ` : `
             <div>
-              <div style="font-size:13px;opacity:0.9;">⛅ ${w.locationName || [u.village, u.district].filter(Boolean).join(', ')}</div>
-              <div style="font-size:34px;font-weight:900;">${w.today.temp}</div>
-              <div style="font-size:14px;">${D(w.today.condition)}</div>
+              <div style="font-size:14px;font-weight:800;">⛅ लाइव मौसम</div>
+              <div style="font-size:13px;opacity:0.92;margin-top:6px;">${escapeHtml((w && w.source) || 'मौसम लोड नहीं हो सका — अपना जिला चुनकर लाइव मौसम देखें।')}</div>
             </div>
-            <div style="text-align:right;font-size:13px;">
-              <div>💧 ${T('humidity')}: ${w.today.humidity}</div>
-              <div>🌧️ ${T('rainChance')}: ${w.today.rainChance}</div>
-              <div>🌬️ ${w.today.wind}</div>
-            </div>
-          </div>
-          <div style="margin-top:10px;font-size:12px;background:rgba(255,255,255,0.14);padding:8px 10px;border-radius:10px;">
-            🌱 ${D(w.today.advisory)}
-          </div>
+          `}
         </div>
       </div>
 
@@ -985,7 +997,16 @@
     const drawWeatherBody = w => {
       const box = $('wx-live-body');
       if (!box) return;
-      const t = w.today || {};
+      if (!w || w.unavailable || !w.today) {
+        box.innerHTML = `
+          <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:16px;color:#7f1d1d;">
+            <strong>⚠️ लाइव मौसम डेटा अभी उपलब्ध नहीं है</strong>
+            <p style="margin-top:6px;">${escapeHtml((w && w.source) || 'मौसम सर्वर से संपर्क नहीं हो सका — कृपया अपना राज्य व जिला चुनकर "मौसम देखें" दोबारा दबाएं।')}</p>
+          </div>
+        `;
+        return;
+      }
+      const t = w.today;
       box.innerHTML = `
         <div class="notice-badge">📡 ${w.source || 'लाइव मौसम'} ${w.observedAt ? `• 🕒 अपडेट: ${w.observedAt}` : ''}</div>
         <div class="card" style="background:linear-gradient(135deg,#ecfdf5,#fefce8);">
@@ -1910,11 +1931,10 @@
   function renderAiDoctorView(root) {
     const subscribed = !!state.user.aiSubscribed;
     const payCfg = (state.overview && state.overview.paymentConfig) || {};
+    const aiCfg = (state.overview && state.overview.aiConfig) || {};
     const pendingOrd = state.overview && state.overview.pendingPaymentOrder;
     const T = k => window.t(k, state.lang);
     const providerLabel = payCfg.provider === 'razorpay' ? 'Razorpay' : (payCfg.provider === 'cashfree' ? 'Cashfree' : '');
-    const isTestPg = (payCfg.provider === 'razorpay' && String(payCfg.razorpayKeyId || '').startsWith('rzp_test_'))
-      || (payCfg.provider === 'cashfree' && payCfg.cashfreeMode === 'sandbox');
 
     const receiptInfo = state.user.subscriptionPayment;
     const receiptBadge = receiptInfo
@@ -1933,9 +1953,7 @@
             </div>
             ${payCfg.liveReady ? `
               <div class="notice-badge" style="font-size:13px;">
-                ${isTestPg
-                  ? `🧪 <strong>${escapeHtml(providerLabel)} टेस्ट मोड सक्रिय:</strong> UPI (PhonePe / GPay / Paytm / QR) और क्रेडिट/डेबिट कार्ड टेस्ट चेकआउट उपलब्ध है।`
-                  : `🔒 <strong>असली लाइव पेमेंट गेटवे सक्रिय (${escapeHtml(providerLabel)}):</strong> ₹200 का सुरक्षित भुगतान PhonePe, Google Pay, Paytm, BHIM UPI, QR कोड या क्रेडिट/डेबिट कार्ड से करें।`}
+                🔒 <strong>सुरक्षित ऑनलाइन पेमेंट (${escapeHtml(providerLabel)}):</strong> ₹200 का भुगतान PhonePe, Google Pay, Paytm, BHIM UPI, QR कोड या क्रेडिट/डेबिट कार्ड से करें।
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0 14px;">
                 <span class="badge">📱 PhonePe / GPay / Paytm</span>
@@ -1949,48 +1967,11 @@
               <button type="button" id="btn-sync-payment" class="btn btn-outline btn-block ${pendingOrd ? '' : 'hidden'}" style="margin-top:10px;">
                 🔄 पिछला भुगतान स्थिति जांचें ${pendingOrd ? `(${escapeHtml(pendingOrd.orderId)})` : ''}
               </button>
-            ` : payCfg.allowDemoCheckout ? `
-              <div class="notice-badge" style="font-size:13px;">
-                🧪 <strong>डेमो परीक्षण चेकआउट सक्रिय (UPI या क्रेडिट/डेबिट कार्ड):</strong> जब तक भुगतान पूरा नहीं होगा, AI डॉक्टर नहीं खुलेगा। (असली बैंक खाते के लिए एडमिन पोर्टल में Razorpay/Cashfree जोड़ें।)
-              </div>
-              <div style="display:flex;gap:8px;margin-bottom:12px;">
-                <button type="button" id="pay-tab-upi" class="btn btn-primary btn-sm" style="flex:1;">📱 UPI से भुगतान</button>
-                <button type="button" id="pay-tab-card" class="btn btn-outline btn-sm" style="flex:1;">💳 क्रेडिट / डेबिट कार्ड</button>
-              </div>
-              <form id="ai-pay-form" class="form-grid">
-                <div id="pay-upi-fields" class="form-full">
-                  <label for="pay-upi-id">अपनी UPI ID डालें (PhonePe / GPay / Paytm / BHIM)</label>
-                  <input id="pay-upi-id" type="text" placeholder="जैसे: yourname@okicici या 98xxxx@ybl" />
-                </div>
-                <div id="pay-card-fields" class="form-full form-grid hidden" style="margin:0;padding:0;gap:10px;">
-                  <div class="form-full">
-                    <label for="pay-card-name">कार्डधारक का नाम</label>
-                    <input id="pay-card-name" type="text" placeholder="कार्ड पर लिखा नाम" />
-                  </div>
-                  <div class="form-full">
-                    <label for="pay-card-num">16 अंकों का कार्ड नंबर</label>
-                    <input id="pay-card-num" type="tel" maxlength="19" placeholder="XXXX XXXX XXXX XXXX" />
-                  </div>
-                  <div>
-                    <label for="pay-card-exp">Expiry (MM/YY)</label>
-                    <input id="pay-card-exp" type="text" maxlength="5" placeholder="08/29" />
-                  </div>
-                  <div>
-                    <label for="pay-card-cvv">CVV</label>
-                    <input id="pay-card-cvv" type="password" maxlength="4" placeholder="***" />
-                  </div>
-                </div>
-                <div class="form-full">
-                  <button type="submit" id="btn-subscribe-200" class="btn btn-gold btn-block" style="font-size:17px;padding:12px;">
-                    🔒 ₹200 भुगतान करके AI डॉक्टर खोलें
-                  </button>
-                </div>
-              </form>
             ` : `
               <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:14px;color:#7f1d1d;font-size:14px;">
                 <strong>🔴 लाइव UPI / कार्ड पेमेंट गेटवे (Razorpay / Cashfree) अभी सेट नहीं है</strong>
                 <p style="margin-top:8px;line-height:1.6;">
-                  असली ₹200 UPI (PhonePe, GPay, Paytm, QR) और क्रेडिट/डेबिट कार्ड भुगतान शुरू करने के लिए वेबसाइट मालिक को
+                  असली ₹200 UPI (PhonePe, GPay, Paytm, QR) और क्रेडिट/डेबिट कार्ड भुगतान के लिए वेबसाइट मालिक को
                   <strong>एडमिन पोर्टल (💳 पेमेंट गेटवे)</strong> या Vercel Environment Variables में Razorpay
                   <code>Key ID + Key Secret</code> या Cashfree <code>App ID + Secret Key</code> जोड़ना होगा।
                 </p>
@@ -2002,20 +1983,25 @@
           </div>
         ` : `
           <div class="notice-badge">✅ ${T('aiUnlockedNote')} ${receiptBadge}</div>
+          ${!aiCfg.liveReady ? `
+            <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:12px;margin-bottom:12px;color:#7f1d1d;font-size:13px;">
+              ⚠️ <strong>असली AI विज़न सेवा (Gemini / OpenAI) अभी सेट नहीं है:</strong> वेबसाइट मालिक को एडमिन पोर्टल (<code>📸 AI विज़न</code>) में API कुंजी जोड़नी होगी ताकि असली फोटो देखकर रोग पहचाना जा सके।
+            </div>
+          ` : ''}
           <div class="form-grid">
             <div>
               <label>${T('cropNameLbl')}</label>
-              <input id="ai-crop-name" type="text" value="गेहूँ" />
+              <input id="ai-crop-name" type="text" placeholder="जैसे: गेहूँ, धान, टमाटर (वैकल्पिक — AI फोटो से भी पहचानेगा)" />
             </div>
             <div>
-              <label>${T('uploadPhoto')} <span style="color:var(--danger);">*</span></label>
-              <input id="ai-photo-input" type="file" accept="image/*" capture="environment" required />
+              <label>${T('uploadPhoto')} (केवल असली फसल फोटो) <span style="color:var(--danger);">*</span></label>
+              <input id="ai-photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/*" capture="environment" required />
             </div>
           </div>
           <img id="ai-preview" class="photo-preview hidden" alt="Crop" />
           <canvas id="ai-canvas" class="hidden"></canvas>
           <div id="ai-photo-hint" style="margin-top:10px;padding:10px;border-radius:10px;background:#fff8e1;border:1px solid #f0b429;color:#5d4037;font-size:13px;">
-            📸 कृपया पहले अपनी फसल की साफ फोटो खींचें या गैलरी से चुनें — फोटो अपलोड होने के बाद ही जांच व समाधान खुलेगा।
+            📸 कृपया <strong>केवल फसल, पत्ती या पौधे की साफ फोटो</strong> खींचें या चुनें — किसी अन्य वस्तु/व्यक्ति/स्क्रीनशॉट की फोटो पर AI एरर देगा और समाधान नहीं बताएगा।
           </div>
           <button id="btn-run-ai" class="btn btn-primary btn-block" style="margin-top:12px;" disabled>🔍 ${T('analyzeBtn')}</button>
           <div id="ai-result" style="margin-top:16px;"></div>
@@ -2153,42 +2139,6 @@
             }
           });
         }
-      } else if (payCfg.allowDemoCheckout) {
-        let paymentMethod = 'upi';
-        const switchPayTab = method => {
-          paymentMethod = method;
-          $('pay-tab-upi').className = `btn ${method === 'upi' ? 'btn-primary' : 'btn-outline'} btn-sm`;
-          $('pay-tab-card').className = `btn ${method === 'card' ? 'btn-primary' : 'btn-outline'} btn-sm`;
-          $('pay-upi-fields').classList.toggle('hidden', method !== 'upi');
-          $('pay-card-fields').classList.toggle('hidden', method !== 'card');
-        };
-        $('pay-tab-upi').addEventListener('click', () => switchPayTab('upi'));
-        $('pay-tab-card').addEventListener('click', () => switchPayTab('card'));
-
-        $('ai-pay-form').addEventListener('submit', async e => {
-          e.preventDefault();
-          const btn = $('btn-subscribe-200');
-          btn.disabled = true;
-          try {
-            const payload = paymentMethod === 'upi'
-              ? { paymentMethod: 'upi', upiId: $('pay-upi-id').value.trim() }
-              : {
-                  paymentMethod: 'card',
-                  cardName: $('pay-card-name').value.trim(),
-                  cardNumber: $('pay-card-num').value.trim(),
-                  cardExpiry: $('pay-card-exp').value.trim(),
-                  cardCvv: $('pay-card-cvv').value.trim()
-                };
-            const res = await api('/api/subscription/activate', { method: 'POST', body: JSON.stringify(payload) });
-            state.user = res.user;
-            renderAiDoctorView(root);
-            showToast(`🎉 ₹200 डेमो सब्सक्रिप्शन सफल (${res.receipt.transactionId})! अब फसल की फोटो खींचकर जांच करें।`, 6000);
-          } catch (err) {
-            showToast('❌ ' + err.message);
-          } finally {
-            if ($('btn-subscribe-200')) $('btn-subscribe-200').disabled = false;
-          }
-        });
       } else if ($('btn-refresh-paycfg')) {
         $('btn-refresh-paycfg').addEventListener('click', async () => {
           const btn = $('btn-refresh-paycfg');
@@ -2210,46 +2160,48 @@
     }
 
     let photoCaptured = false;
-    let photoWidth = 0;
-    let pixelStats = { greenRatio: 0, yellowBrownRatio: 0 };
+    let photoDataUrl = '';
 
     $('ai-photo-input').addEventListener('change', e => {
       const file = e.target.files[0];
       photoCaptured = false;
-      photoWidth = 0;
+      photoDataUrl = '';
       $('btn-run-ai').disabled = true;
       $('ai-result').innerHTML = '';
       if (!file) return;
+      if (!String(file.type || '').startsWith('image/')) {
+        showToast('❌ केवल JPG/PNG/WEBP इमेज फाइल चुनें!');
+        return;
+      }
       const reader = new FileReader();
       reader.onload = ev => {
         const img = $('ai-preview');
         img.src = ev.target.result;
         img.classList.remove('hidden');
         img.onload = () => {
+          const nw = img.naturalWidth || 0;
+          const nh = img.naturalHeight || 0;
+          if (nw < 120 || nh < 120) {
+            showToast('❌ यह फोटो बहुत छोटी है — कृपया फसल की साफ और बड़ी फोटो खींचें।');
+            return;
+          }
+          const maxDim = 1024;
+          const scale = Math.min(1, maxDim / Math.max(nw, nh));
+          const tw = Math.max(120, Math.round(nw * scale));
+          const th = Math.max(120, Math.round(nh * scale));
           const canvas = $('ai-canvas');
           const ctx = canvas.getContext('2d');
-          canvas.width = 64;
-          canvas.height = 64;
-          ctx.drawImage(img, 0, 0, 64, 64);
-          const data = ctx.getImageData(0, 0, 64, 64).data;
-          let green = 0, yb = 0, total = 64 * 64;
-          for (let i = 0; i < data.length; i += 4) {
-            const r = data[i], g = data[i + 1], b = data[i + 2];
-            if (g > r + 12 && g > b + 12) green++;
-            else if (r > g && r > b + 20) yb++;
-          }
-          pixelStats = {
-            greenRatio: Number((green / total).toFixed(2)),
-            yellowBrownRatio: Number((yb / total).toFixed(2))
-          };
+          canvas.width = tw;
+          canvas.height = th;
+          ctx.drawImage(img, 0, 0, tw, th);
+          photoDataUrl = canvas.toDataURL('image/jpeg', 0.85);
           photoCaptured = true;
-          photoWidth = img.naturalWidth || 64;
           $('btn-run-ai').disabled = false;
           if ($('ai-photo-hint')) {
             $('ai-photo-hint').style.background = '#e8f5e9';
             $('ai-photo-hint').style.borderColor = '#81c784';
             $('ai-photo-hint').style.color = '#1b5e20';
-            $('ai-photo-hint').textContent = '✅ फोटो तैयार है! अब नीचे "फसल जांचें" बटन दबाएं।';
+            $('ai-photo-hint').textContent = '✅ फोटो तैयार है! अब नीचे "फसल जांचें" दबाएं — AI पहले जांचेगा कि फोटो असली फसल की है या नहीं।';
           }
         };
       };
@@ -2257,39 +2209,55 @@
     });
 
     $('btn-run-ai').addEventListener('click', async () => {
-      if (!photoCaptured || photoWidth <= 0) {
+      if (!photoCaptured || !photoDataUrl) {
         showToast('❌ कृपया पहले अपनी फसल की असली फोटो खींचें या चुनें!');
         return;
       }
+      const btn = $('btn-run-ai');
+      btn.disabled = true;
+      btn.textContent = '🔍 AI आपकी फोटो देखकर जांच रहा है...';
+      $('ai-result').innerHTML = '';
       try {
         const res = await api('/api/ai/analyze-crop', {
           method: 'POST',
           body: JSON.stringify({
             cropName: $('ai-crop-name').value.trim(),
-            photoCaptured,
-            photoWidth,
-            ...pixelStats
+            imageDataUrl: photoDataUrl
           })
         });
         $('ai-result').innerHTML = `
           <div class="card" style="background:#f0fdf4;border:2px solid var(--green);">
-            <h3>📊 AI जांच रिपोर्ट (${res.cropName})</h3>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <h3>📊 असली AI फोटो जांच रिपोर्ट (${escapeHtml(res.cropDetected || res.cropName)})</h3>
+              ${res.severity ? `<span class="badge">स्थिति: ${escapeHtml(res.severity)}</span>` : ''}
+            </div>
             <div style="display:flex;gap:16px;margin-top:8px;font-size:18px;font-weight:900;">
-              <span style="color:#15803d;">✅ ${res.healthyPct}% अच्छी फसल</span>
-              <span style="color:#b91c1c;">⚠️ ${res.damagedPct}% खराब / रोगग्रस्त</span>
+              <span style="color:#15803d;">✅ ${escapeHtml(res.healthyPct)}% अच्छी फसल</span>
+              <span style="color:#b91c1c;">⚠️ ${escapeHtml(res.damagedPct)}% खराब / रोगग्रस्त</span>
             </div>
             <div class="progress-bar">
-              <div class="progress-good" style="width:${res.healthyPct}%;">${res.healthyPct}% अच्छा</div>
+              <div class="progress-good" style="width:${Number(res.healthyPct)}%;">${escapeHtml(res.healthyPct)}% अच्छा</div>
             </div>
-            <p style="margin:8px 0;"><strong>पहचानी गई समस्या:</strong> ${res.issue}</p>
+            ${res.visualEvidence ? `<p style="margin:8px 0;font-size:14px;color:var(--muted);"><strong>👁️ फोटो में दिखा:</strong> ${escapeHtml(res.visualEvidence)}</p>` : ''}
+            <p style="margin:8px 0;"><strong>पहचानी गई समस्या:</strong> ${escapeHtml(res.issue)}</p>
             <h4 style="color:var(--green-dark);margin-top:10px;">💊 100% सही करने का पूरा उपाय:</h4>
             <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
-              ${res.steps.map(s => `<div>${s}</div>`).join('')}
+              ${(res.steps || []).map(s => `<div>${escapeHtml(s)}</div>`).join('')}
             </div>
           </div>
         `;
       } catch (err) {
-        showToast('❌ ' + err.message);
+        const isNotCrop = err.data && err.data.notCropPhoto;
+        $('ai-result').innerHTML = `
+          <div style="background:#fef2f2;border:2px solid #ef4444;border-radius:12px;padding:14px;color:#7f1d1d;">
+            <strong>${isNotCrop ? '🚫 यह फसल की फोटो नहीं है — दूसरी फोटो अस्वीकार की गई!' : '❌ फोटो जांच में समस्या'}</strong>
+            <p style="margin-top:6px;line-height:1.5;">${escapeHtml(err.message)}</p>
+          </div>
+        `;
+        showToast('❌ ' + err.message, 6000);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = `🔍 ${T('analyzeBtn')}`;
       }
     });
   }
@@ -2313,6 +2281,7 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 प्राइस एजेंट (${pCount})</button>
               <button type="button" id="adm-tab-payments" class="btn ${activeTab === 'payments' ? 'btn-primary' : 'btn-outline'} btn-sm">💳 पेमेंट गेटवे</button>
+              <button type="button" id="adm-tab-ai" class="btn ${activeTab === 'ai' ? 'btn-primary' : 'btn-outline'} btn-sm">📸 AI विज़न</button>
               <button type="button" id="adm-tab-mandi" class="btn ${activeTab === 'mandi' ? 'btn-primary' : 'btn-outline'} btn-sm">📊 मंडी भाव (${mandi.length})</button>
               <button type="button" id="adm-tab-store" class="btn ${activeTab === 'store' ? 'btn-primary' : 'btn-outline'} btn-sm">🛒 स्टोर कीमत (${prods.length})</button>
               <button type="button" id="adm-tab-pin" class="btn ${activeTab === 'pin' ? 'btn-primary' : 'btn-outline'} btn-sm">🔐 PIN</button>
@@ -2329,6 +2298,14 @@
           const latest = await api('/api/admin/payment-config');
           if (latest && latest.config) state.overview.paymentConfig = latest.config;
           if (latest && Array.isArray(latest.paymentOrders)) state.overview.paymentOrders = latest.paymentOrders;
+        } catch {}
+        draw();
+      });
+      $('adm-tab-ai').addEventListener('click', async () => {
+        activeTab = 'ai';
+        try {
+          const latest = await api('/api/admin/ai-config');
+          if (latest && latest.config) state.overview.aiConfig = latest.config;
         } catch {}
         draw();
       });
@@ -2722,13 +2699,6 @@
                 </div>
               </div>
 
-              <div class="form-full">
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
-                  <input id="adm-pg-demo" type="checkbox" style="width:22px;height:22px;" ${pg.allowDemoCheckout ? 'checked' : ''} />
-                  <span>🧪 डेमो परीक्षण चेकआउट की अनुमति दें (सिर्फ बिना गेटवे टेस्टिंग के लिए — लाइव वेबसाइट पर बंद रखें)</span>
-                </label>
-              </div>
-
               <div class="form-full" style="display:flex;gap:10px;flex-wrap:wrap;">
                 <button type="submit" id="btn-adm-pg-save" class="btn btn-primary">💾 पेमेंट सेटिंग सेव करें</button>
                 <button type="button" id="btn-adm-pg-test" class="btn btn-gold">🔍 सेव करें व कनेक्शन जांचें</button>
@@ -2739,7 +2709,7 @@
               <strong>📘 Razorpay / Cashfree चालू करने के 3 आसान कदम:</strong>
               <ol style="padding-left:20px;margin-top:6px;font-size:13px;line-height:1.7;">
                 <li><strong>Razorpay (https://dashboard.razorpay.com)</strong> या <strong>Cashfree (https://merchant.cashfree.com)</strong> पर अपना बैंक खाता KYC पूरा करें।</li>
-                <li>Dashboard → Settings → API Keys में जाकर <code>Key ID + Key Secret</code> (टेस्ट के लिए <code>rzp_test_...</code> या असली पैसे के लिए <code>rzp_live_...</code>) जनरेट करें।</li>
+                <li>Dashboard → Settings → API Keys में जाकर <code>Key ID + Key Secret</code> जनरेट करें।</li>
                 <li>ऊपर पेस्ट करके <strong>"सेव करें व कनेक्शन जांचें"</strong> दबाएं — तुरंत AI Crop Doctor पर UPI, QR और कार्ड से असली ₹200 भुगतान शुरू हो जाएगा!</li>
               </ol>
             </div>
@@ -2769,7 +2739,6 @@
             razorpayWebhookSecret: $('adm-rzp-wh-secret').value.trim(),
             cashfreeMode: $('adm-cf-mode').value,
             cashfreeSecretKey: $('adm-cf-secret').value.trim(),
-            allowDemoCheckout: !!$('adm-pg-demo').checked,
             testConnection: !!testConnection
           };
           const cfAppVal = $('adm-cf-app-id').value.trim();
@@ -2797,6 +2766,94 @@
           const btn = $('btn-adm-pg-test');
           btn.disabled = true;
           try { await submitPaymentConfig(true); } catch (err) { showToast('❌ ' + err.message); } finally { if ($('btn-adm-pg-test')) $('btn-adm-pg-test').disabled = false; }
+        });
+      } else if (activeTab === 'ai') {
+        const ai = state.overview.aiConfig || {};
+        body.innerHTML = `
+          <div class="card">
+            <h3 style="margin-bottom:8px;">📸 असली AI फसल फोटो जांच & चैटबॉट (Gemini / OpenAI Vision)</h3>
+            <div class="notice-badge" style="margin-bottom:14px;">
+              ${ai.liveReady
+                ? `🟢 <strong>सक्रिय AI प्रदाता:</strong> ${escapeHtml(String(ai.provider || '').toUpperCase())} (${escapeHtml(ai.provider === 'gemini' ? ai.geminiModel : ai.openaiModel)})`
+                : '🔴 <strong>अभी कोई AI Vision कुंजी सेट नहीं है</strong> — बिना AI कुंजी के फसल फोटो जांच नहीं चलेगी।'}
+            </div>
+            <form id="adm-ai-form" class="form-grid">
+              <div class="form-full">
+                <label for="adm-ai-provider">AI Vision प्रदाता चुनें</label>
+                <select id="adm-ai-provider">
+                  <option value="none" ${ai.provider === 'none' ? 'selected' : ''}>बंद (AI सेट नहीं)</option>
+                  <option value="gemini" ${ai.provider === 'gemini' ? 'selected' : ''}>Google Gemini Vision (अनुशंसित — aistudio.google.com)</option>
+                  <option value="openai" ${ai.provider === 'openai' ? 'selected' : ''}>OpenAI Vision (GPT-4o / GPT-4o-mini)</option>
+                </select>
+              </div>
+              <div class="form-full card" style="background:var(--cream);margin:0;">
+                <h4 style="margin-bottom:8px;">🔷 Google Gemini Vision ${ai.envLocked && ai.envLocked.gemini ? '(Vercel Env सक्रिय)' : ''}</h4>
+                <div class="form-grid" style="margin:0;">
+                  <div>
+                    <label for="adm-ai-gemini-key">Gemini API Key ${ai.hasGeminiKey ? '✅ सेव है (' + escapeHtml(ai.geminiKeyPreview) + ')' : ''}</label>
+                    <input id="adm-ai-gemini-key" type="password" placeholder="${ai.hasGeminiKey ? 'पहले से सेव (बदलने के लिए नया लिखें)' : 'AIza... (aistudio.google.com से बनाएं)'}" />
+                  </div>
+                  <div>
+                    <label for="adm-ai-gemini-model">Gemini Model</label>
+                    <input id="adm-ai-gemini-model" type="text" value="${escapeHtml(ai.geminiModel || 'gemini-2.5-flash')}" />
+                  </div>
+                </div>
+              </div>
+              <div class="form-full card" style="background:var(--cream);margin:0;">
+                <h4 style="margin-bottom:8px;">🟢 OpenAI Vision ${ai.envLocked && ai.envLocked.openai ? '(Vercel Env सक्रिय)' : ''}</h4>
+                <div class="form-grid" style="margin:0;">
+                  <div>
+                    <label for="adm-ai-openai-key">OpenAI API Key ${ai.hasOpenaiKey ? '✅ सेव है (' + escapeHtml(ai.openaiKeyPreview) + ')' : ''}</label>
+                    <input id="adm-ai-openai-key" type="password" placeholder="${ai.hasOpenaiKey ? 'पहले से सेव (बदलने के लिए नया लिखें)' : 'sk-... डालें'}" />
+                  </div>
+                  <div>
+                    <label for="adm-ai-openai-model">OpenAI Model</label>
+                    <input id="adm-ai-openai-model" type="text" value="${escapeHtml(ai.openaiModel || 'gpt-4o-mini')}" />
+                  </div>
+                </div>
+              </div>
+              <div class="form-full" style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="submit" id="btn-adm-ai-save" class="btn btn-primary">💾 AI सेटिंग सेव करें</button>
+                <button type="button" id="btn-adm-ai-test" class="btn btn-gold">🔍 सेव करें व कनेक्शन जांचें</button>
+              </div>
+            </form>
+            <div class="card" style="background:#f8fafc;margin-top:16px;font-size:13px;line-height:1.7;">
+              <strong>✅ AI Crop Doctor अब केवल असली फसल फोटो ही स्वीकार करेगा:</strong>
+              जब कोई व्यक्ति सेल्फी, गाड़ी, स्क्रीनशॉट, कागज या कोई भी गैर-फसल फोटो डालेगा तो AI तुरंत <strong>अस्वीकार एरर</strong> देगा और केवल असली फसल/पत्ती/पौधे की फोटो देखकर ही सही रोग व इलाज बताएगा।
+            </div>
+          </div>
+        `;
+        const submitAiConfig = async testConnection => {
+          const payload = {
+            provider: $('adm-ai-provider').value,
+            geminiApiKey: $('adm-ai-gemini-key').value.trim(),
+            geminiModel: $('adm-ai-gemini-model').value.trim(),
+            openaiApiKey: $('adm-ai-openai-key').value.trim(),
+            openaiModel: $('adm-ai-openai-model').value.trim(),
+            testConnection: !!testConnection
+          };
+          const res = await api('/api/admin/ai-config', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          state.overview.aiConfig = res.config;
+          if (res.testResult) {
+            showToast(res.testResult.ok ? res.testResult.message : '❌ ' + res.testResult.error, 6000);
+          } else {
+            showToast('✅ AI विज़न सेटिंग सेव हो गई!');
+          }
+          draw();
+        };
+        $('adm-ai-form').addEventListener('submit', async e => {
+          e.preventDefault();
+          const btn = $('btn-adm-ai-save');
+          btn.disabled = true;
+          try { await submitAiConfig(false); } catch (err) { showToast('❌ ' + err.message); } finally { if ($('btn-adm-ai-save')) $('btn-adm-ai-save').disabled = false; }
+        });
+        $('btn-adm-ai-test').addEventListener('click', async () => {
+          const btn = $('btn-adm-ai-test');
+          btn.disabled = true;
+          try { await submitAiConfig(true); } catch (err) { showToast('❌ ' + err.message); } finally { if ($('btn-adm-ai-test')) $('btn-adm-ai-test').disabled = false; }
         });
       } else {
         body.innerHTML = `

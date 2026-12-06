@@ -1,32 +1,27 @@
 # 🌾 मेरा खेत (MeraKhet)
 
-A fast, lightweight, farmer-friendly Indian AgriTech web platform built with zero external dependencies using **Node.js**, **HTML5**, **CSS3**, and **Vanilla JavaScript**.
+A fast, zero-bloat Indian AgriTech web platform built with **Node.js (v20+)**, **HTML5**, **CSS3**, **Vanilla JavaScript**, and `@vercel/blob`, engineered with **OpenAI Harness Engineering 2.0**, **`CASCADEAGENT.md`**, and an **Andrej Karpathy LLM Wiki** (`raw/` + `wiki/`).
 
-## Key Features
-- **3 Separate Role Logins**:
-  - **Kissan (Farmer) Login**: Name, Phone + OTP, Village, Tehsil, District, State, Pin Code.
-  - **Vayapari (Trader) Login**: Name, Phone + Phone OTP, Village/Mandi, Address, Aadhaar + Aadhaar OTP.
-  - **Delivery Partner Login**: Name, Phone + Phone OTP, Vehicle Type & Number, Service Area, Aadhaar + Aadhaar OTP.
-- **23 Indian Languages**: Full UI & catalog translation across all 22 scheduled Indian languages + English (`public/i18n.js`).
-- **Mandi Rates (`78+` World Crops & `72+` Mandis)**: Search by crop, category, state, or any local tehsil mandi, aligned with 2026–27 MSP and linked to Agmarknet / e-NAM & Google live rate verification.
-- **Farm Store (`76+` Products with Home Delivery)**: World fertilizers (`खाद`), crop medicines (`दवाई`), certified seeds (`बीज`), farm machinery (`कृषि यंत्र`), irrigation/solar, and safety/storage gear.
-- **Custom Price Manager**: Edit any Mandi rate or Farm Store price directly inside the UI (`db.json` persistence).
-- **Direct Crop Selling & Sell from Home**: List crops anytime or connect directly with verified Vayaparis (with 1-tap Call & pickup requests).
-- **Government Schemes & Subsidy Center**: Official links, dates, documents, step-by-step "How to Apply" guides, and live Subsidy Calculator + application submission.
-- **Live Weather & Crop Disease Guide**: Live Open-Meteo weather integration + visual disease/treatment guide.
-- **AI Crop Doctor (₹200 Subscription)**: Upload crop photos to inspect healthy % vs damaged % with step-by-step recovery guidance.
-- **Kissan Mitra Chatbot + n8n Integration**: Built-in farmer Q&A chatbot + optional n8n webhook bridge (`n8n/merakhet-kissan-chatbot.json`).
-- **Anti-Bot Security**: Rate limiting, OTP brute-force lockout, honeypot traps, CSP/security headers, and farmer-friendly human math challenge.
-- **Kisan Helpline**: Always-accessible `1800-180-1551`.
+## Core Features
+- **Password Authentication (4 Roles):** Kissan, Vayapari, Delivery, and PIN-protected Admin (`scrypt` password hashing, human math verification, HMAC-SHA256 `mk1.` tokens, rate limiting). No OTP, Aadhaar, Tehsil, or Pin Code required.
+- **23 Indian Languages (`frontend/i18n.js`):** Full localized UI & crop/mandi dictionary across all 22 scheduled Indian languages plus English.
+- **Live Weather (Open-Meteo India):** `countryCode=IN` geocoding + 7-day forecast with temperature, feels-like, humidity, wind, pressure, cloud cover, sunrise/sunset, and agricultural advisory (no fake temperature fallback).
+- **Mandi Rates & Store (`database/catalog.js`):** `78+` crops across major Indian mandis with MSP references + Farm Store with cart & COD order tracking.
+- **Sell From Home to Real Traders:** Lists only real registered traders (`db.vayapariDirectory`), with trader profile editing (`POST /api/vayapari/profile`) and direct call/pickup requests.
+- **Govt Schemes (14) & Subsidies (10) + Live Updates:** Complete eligibility, dates, documents, apply steps, official URLs, and Google News RSS updates.
+- **Crop & Disease Guide (20 Entries):** Seasonal timing (`whenOccurs`), symptoms, and solutions.
+- **AI Crop Doctor (₹200 Razorpay / Cashfree + Strict Crop-Only Vision AI):** Unlocked after real HMAC-verified Razorpay/Cashfree payment; validates real JPG/PNG/WEBP images and uses Gemini/OpenAI Vision to inspect the actual crop photo and reject non-crop images (`HTTP 422`).
+- **Live Website Chatbot:** Grounded directly in live DB/weather/mandi/trader/scheme data inside Settings & floating widget (powered by Gemini/OpenAI when configured, or structured live DB answers).
 
-## Project Structure
-- `frontend/` — HTML5, CSS3, Vanilla JS, 23-language i18n dictionary, and agricultural images (`index.html`, `styles.css`, `app.js`, `i18n.js`, `images/`)
-- `backend/` — Node.js HTTP server (`server.js`), anti-bot security & rate limiting (`security.js`), and live weather / Google News RSS / 1-second Rate Guard Agent / AI chatbot services (`services.js`)
-- `database/` — JSON database layer (`db.js`, `db.json` auto-generated at runtime) and global crops, mandis, farm supplies & subsidies catalog (`catalog.js`)
-- `n8n/` — Ready-to-import n8n Kissan Mitra workflow (`merakhet-kissan-chatbot.json`)
+## Harness & Wiki Architecture
+- [`AGENTS.md`](AGENTS.md) — Concise machine-readable repo map
+- [`HARNESS.md`](HARNESS.md) — OpenAI Harness Engineering 2.0 architectural boundaries & invariants
+- [`CASCADEAGENT.md`](CASCADEAGENT.md) — Agent execution protocol & done gates
+- [`raw/`](raw/) — Immutable requirement sources
+- [`wiki/index.md`](wiki/index.md) — Karpathy LLM Wiki master index & [`wiki/log.md`](wiki/log.md) audit log
 
-## Run Locally
+## Commands
 ```bash
-node backend/server.js
+npm start         # Start server on http://localhost:3000
+npm run harness   # Run invariant linter, wiki link linter, and full test suite
 ```
-(Or `node server.js` / `npm start`) — then open **http://localhost:3000** in your browser.

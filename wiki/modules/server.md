@@ -1,0 +1,23 @@
+# Server & Modular HTTP Routes
+
+> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Sources: [`server.js`](../../server.js), [`backend/server.js`](../../backend/server.js), [`backend/routes/`](../../backend/routes/helpers.js) • Related: `[[invariants]]` • `[[auth-and-roles]]` • `[[payments]]`
+
+## 1. Entry & Request Pipeline (`backend/server.js`)
+1. Root [`server.js`](../../server.js) boots `backend/server.js` (also used as Vercel entrypoint).
+2. `loadDotEnv()` parses `.env` at startup without overwriting process environment variables.
+3. Every request calls `applySecurityHeaders(res)` and applies `checkRateLimit(ipApiHits, clientIp, 60, 60_000)` on `/api/*` routes (exempting `/api/market/live` and payment webhooks `/api/payments/*/webhook`).
+4. Dispatches sequentially through `ROUTE_HANDLERS`:
+   - `backend/routes/public.js` -> health, security math challenge, Open-Meteo weather, live RSS schemes, data overview, mandi search, live ticker, public payment & AI status.
+   - `backend/routes/auth.js` -> signin, role registrations (`kissan`, `vayapari`, `delivery`, `admin`), session check `/api/auth/me`, profile update `/api/account/update`.
+   - `backend/routes/payments.js` -> Razorpay/Cashfree order creation, verification, sync-status, and webhooks.
+   - `backend/routes/admin.js` -> PIN change, price agent auto-mode/suggest/approve, manual price updates, Payment Gateway & AI Vision Admin config + test endpoints.
+   - `backend/routes/farmer.js` -> Trader profile update, delivery status update, crop listing, trader pickup requests, store orders, subsidies, feedback, AI chatbot, crop AI diagnosis (`POST /api/ai/analyze-crop`), and deprecated `410 /api/subscription/activate`.
+5. Falls back to `/india-locations.js` dynamic browser payload or static file serving from `frontend/` with path-traversal guard (`filePath.startsWith(FRONTEND_DIR)`).
+
+## 2. Shared Route Helpers (`backend/routes/helpers.js`)
+- `requireRole(req, res, role, errorMessage)` — loads DB, resolves `getSessionUser`, rejects `401` (no session) or `403` (role mismatch).
+- `readSignupCredentials(req, res)` — verifies human challenge + validates Indian mobile number (`6-9` prefix, 10 digits, anti-fake check) + checks 6+ char password.
+- `resolveSignUpUser(...)` — handles new signup hashing (`scrypt`) OR verifies existing password on re-registration (with 5-minute lock after 5 failures).
+- `buildTraderDirectoryItem(user)` / `parseCropsBuying(raw)` / `formatFarmerAddress(user)` / `getRequestOrigin(req)`.
+
+See `[[security]]`, `[[payments]]`, `[[ai-vision]]`, `[[services]]`.

@@ -328,30 +328,6 @@ function buildMandiCatalog(query = '', stateFilter = '', categoryFilter = '', ma
         r.mandi.toLowerCase().includes(q) ||
         r.state.toLowerCase().includes(q)
     );
-
-    // If user typed a local village/district mandi name not in list, generate live local mandi rates for that exact place!
-    if (filtered.length === 0) {
-      const localMandiName = query.trim() + ' मंडी (स्थानीय)';
-      const st = stateFilter || 'भारत (स्थानीय मंडी)';
-      filtered = WORLD_CROPS.slice(0, 10).map((crop, idx) => {
-        const seed = hashCode(crop.name + localMandiName);
-        const delta = (seed % 5) * 10 - 20;
-        const min = Math.max(100, crop.min + delta);
-        const max = Math.max(min + 50, crop.max + delta);
-        return {
-          id: 900 + idx,
-          crop: crop.name,
-          category: crop.cat,
-          mandi: localMandiName,
-          state: st,
-          min,
-          max,
-          modal: Math.round((min + max) / 2),
-          unit: '₹/क्विंटल',
-          trend: idx % 2 === 0 ? '+35' : '+15'
-        };
-      });
-    }
   }
 
   return {

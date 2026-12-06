@@ -1,0 +1,139 @@
+const crypto = require('crypto');
+const { loadDb, getSessionUser } = require('../../database/db');
+const {
+  otpFailures,
+  isValidIndianPhone,
+  isValidPassword,
+  hashPassword,
+  verifyPassword,
+  cleanText,
+  verifyHuman,
+  sendJson,
+  readBody
+} = require('../security');
+
+function formatFarmerAddress(user) {
+  return [
+    user.village,
+    user.district ? `जिला ${user.district}` : '',
+    user.state
+  ].filter(Boolean).join(', ');
+}
+
+function parseCropsBuying(raw) {
+  const arr = Array.isArray(raw) ? raw : String(raw || '').split(',');
+  return [...new Set(arr.map(x => cleanText(x, 40)).filter(Boolean))].slice(0, 20);
+}
+
+function buildTraderDirectoryItem(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    phone: user.phone,
+    village: user.village || 'मुख्य मंडी',
+    district: user.district || '',
+    state: user.state || '',
+    address: user.address || '',
+    cropsBuying: Array.isArray(user.cropsBuying) ? user.cropsBuying : [],
+    rateNote: user.rateNote || 'सत्यापित व्यापारी - घर से फसल खरीद',
+    timings: user.timings || 'सुबह 8 से शाम 7 बजे',
+    isActive: user.isActive !== false
+  };
+}
+
+function getRequestOrigin(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || 'https';
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!host) return 'https://merakhet.vercel.app';
+  const safeProto = host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : proto;
+  return `${safeProto}://${host}`;
+}
+
+function checkPasswordLock(failKey) {
+  const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
+  return Date.now() < fails.lockedUntil;
+}
+
+function recordPasswordFailure(failKey) {
+  const fails = otpFailures.get(failKey) || { count: 0, lockedUntil: 0 };
+  fails.count += 1;
+  if (fails.count >= 5) {
+    fails.lockedUntil = Date.now() + 5 * 60 * 1000;
+    fails.count = 0;
+  }
+  otpFailures.set(failKey, fails);
+}
+
+function resolveSignUpUser(db, { role, phone, password, createDefaults }) {
+  const failKey = `signup:${role}:${phone}`;
+  if (checkPasswordLock(failKey)) {
+    return { status: 429, error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' };
+  }
+  let user = db.users.find(u => u.phone === phone && u.role === role);
+  if (user) {
+    if (user.passwordHash) {
+      if (!verifyPassword(password, user.passwordHash)) {
+        recordPasswordFailure(failKey);
+        return {
+          status: 401,
+          error: 'इस मोबाइल नंबर से खाता पहले से बना है! सही पासवर्ड डालें या "साइन इन" टैब से लॉगिन करें।'
+        };
+      }
+    } else {
+      user.passwordHash = hashPassword(password);
+    }
+  } else {
+    user = {
+      id: `${role}-${crypto.randomBytes(4).toString('hex')}`,
+      role,
+      passwordHash: hashPassword(password),
+      createdAt: new Date().toISOString(),
+      ...(createDefaults || {})
+    };
+    db.users.push(user);
+  }
+  otpFailures.delete(failKey);
+  return { ok: true, user };
+}
+
+async function readSignupCredentials(req, res) {
+  const body = await readBody(req);
+  const human = verifyHuman(body);
+  if (!human.ok) {
+    sendJson(res, 403, { error: human.reason });
+    return null;
+  }
+  const phone = String(body.phone || '').replace(/[\s-]/g, '').trim();
+  const password = String(body.password || '').trim();
+  if (!isValidIndianPhone(phone)) {
+    sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' });
+    return null;
+  }
+  if (!isValidPassword(password)) {
+    sendJson(res, 400, { error: 'पासवर्ड कम से कम 6 अक्षर या अंक का होना चाहिए।' });
+    return null;
+  }
+  return { body, phone, password };
+}
+
+async function requireRole(req, res, role, errorMessage) {
+  const db = await loadDb();
+  const user = getSessionUser(req, db);
+  if (!user || (role ? user.role !== role : false)) {
+    sendJson(res, role ? 403 : 401, { error: errorMessage });
+    return null;
+  }
+  return { db, user };
+}
+
+module.exports = {
+  formatFarmerAddress,
+  parseCropsBuying,
+  buildTraderDirectoryItem,
+  getRequestOrigin,
+  checkPasswordLock,
+  recordPasswordFailure,
+  resolveSignUpUser,
+  readSignupCredentials,
+  requireRole
+};

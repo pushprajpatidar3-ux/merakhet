@@ -1,10 +1,14 @@
 {
   "name": "merakhet",
-  "version": "1.0.0",
-  "description": "MeraKhet - Farmer-friendly Indian AgriTech platform with Kissan/Vayapari/Delivery logins, 23 Indian languages, Mandi rates, Farm Store, Subsidies, Govt Schemes, AI Crop Doctor, and n8n Chatbot.",
+  "version": "2.0.0",
+  "description": "MeraKhet - Farmer-first Indian AgriTech platform built with OpenAI Harness Engineering 2.0, CASCADEAGENT.md, and Karpathy LLM Wiki docs.",
   "main": "backend/server.js",
   "scripts": {
-    "start": "node backend/server.js"
+    "start": "node server.js",
+    "lint:harness": "node scripts/harness-check.js --harness",
+    "lint:wiki": "node scripts/harness-check.js --wiki",
+    "test": "node tests/run-all.js",
+    "harness": "node scripts/harness-check.js && node tests/run-all.js"
   },
   "engines": {
     "node": ">=20.0.0"
