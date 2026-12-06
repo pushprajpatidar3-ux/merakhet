@@ -31,6 +31,10 @@ const DEFAULT_DB = {
   storeOrders: [],
   subsidyApplications: [],
   feedbacks: [],
+  commissionLedger: [],
+  payoutRequests: [],
+  partnerMessages: [],
+  ownerCommissionEarned: 0,
   purgedFakeSeedV2: true,
   purgedDemoV3: true,
   hiddenProductIds: [],
@@ -167,10 +171,13 @@ function normalizeDbShape(parsed) {
   }
 
   if (!Array.isArray(parsed.commissionLedger)) parsed.commissionLedger = [];
+  parsed.commissionLedger = parsed.commissionLedger.filter(c => c && c.type !== 'referral');
+  if (!Array.isArray(parsed.payoutRequests)) parsed.payoutRequests = [];
   if (!Array.isArray(parsed.partnerMessages)) parsed.partnerMessages = [];
   if (!Array.isArray(parsed.hiddenProductIds)) parsed.hiddenProductIds = [];
   if (!Array.isArray(parsed.hiddenYojanaIds)) parsed.hiddenYojanaIds = [];
   if (!Array.isArray(parsed.hiddenSubsidyIds)) parsed.hiddenSubsidyIds = [];
+  parsed.ownerCommissionEarned = Math.max(0, Math.round(Number(parsed.ownerCommissionEarned || 0) || 0));
   delete parsed.otps;
   delete parsed.smsConfig;
   delete parsed.n8nWebhookUrl;
@@ -178,15 +185,17 @@ function normalizeDbShape(parsed) {
 
   for (const u of (parsed.users || [])) {
     if (!u || typeof u !== 'object') continue;
-    if (!u.referralCode) {
-      u.referralCode = generateReferralCode(u.id || u.phone || u.name);
-    }
-    if (!Array.isArray(u.referredUserPhones)) u.referredUserPhones = [];
-    const rc = Math.max(Math.floor(Number(u.referralCount || 0) || 0), u.referredUserPhones.length);
-    u.referralCount = Number.isFinite(rc) && rc >= 0 ? rc : 0;
-    u.referralRewardEarned = Math.floor(u.referralCount / 10) * 50;
+    delete u.referralCode;
+    delete u.referralCount;
+    delete u.referralRewardEarned;
+    delete u.referredUserPhones;
+    delete u.referredByUserId;
+    delete u.referredByCode;
     u.deliveredOrdersCount = Math.max(0, Math.floor(Number(u.deliveredOrdersCount || 0) || 0));
     u.deliveryCommissionEarned = Math.max(0, Math.round(Number(u.deliveryCommissionEarned || 0) || 0));
+    u.merchantEarningsEarned = Math.max(0, Math.round(Number(u.merchantEarningsEarned || 0) || 0));
+    u.payoutPaidAmount = Math.max(0, Math.round(Number(u.payoutPaidAmount || 0) || 0));
+    if (typeof u.upiId !== 'string') u.upiId = '';
     if (u.role === 'vayapari' && !['crop_buyer', 'dawai_khad', 'both'].includes(u.sellerType)) {
       u.sellerType = 'crop_buyer';
     }
@@ -218,14 +227,134 @@ function normalizeDbShape(parsed) {
   return parsed;
 }
 
-function generateReferralCode(seed) {
-  return 'MK' + crypto.createHash('sha256').update(String(seed || crypto.randomBytes(8).toString('hex'))).digest('hex').slice(0, 6).toUpperCase();
-}
+const DELIVERY_FEE_INR = 50;
+const PLATFORM_COMMISSION_PCT = 10;
 
 function computeDeliveryCommission(orderTotal) {
   const amt = Number(orderTotal || 0);
   if (!Number.isFinite(amt) || amt <= 0) return 0;
-  return Math.max(30, Math.min(500, Math.round(amt * 0.08)));
+  return DELIVERY_FEE_INR;
+}
+
+function computeOrderEconomics(itemsSubtotal) {
+  const sub = Math.max(0, Math.round(Number(itemsSubtotal || 0)));
+  if (!Number.isFinite(sub) || sub <= 0) {
+    return {
+      itemsSubtotal: 0,
+      deliveryFee: 0,
+      total: 0,
+      deliveryCommissionAmount: 0,
+      platformCommissionRate: PLATFORM_COMMISSION_PCT,
+      platformCommissionAmount: 0,
+      merchantNetAmount: 0
+    };
+  }
+  const deliveryFee = DELIVERY_FEE_INR;
+  const platformCommissionAmount = Math.max(1, Math.round((sub * PLATFORM_COMMISSION_PCT) / 100));
+  const merchantNetAmount = Math.max(0, sub - platformCommissionAmount);
+  return {
+    itemsSubtotal: sub,
+    deliveryFee,
+    total: sub + deliveryFee,
+    deliveryCommissionAmount: deliveryFee,
+    platformCommissionRate: PLATFORM_COMMISSION_PCT,
+    platformCommissionAmount,
+    merchantNetAmount
+  };
+}
+
+function getUserPayoutSummary(db, user) {
+  if (!user || user.role === 'admin') {
+    return { grossEarned: 0, paidAmount: 0, pendingAmount: 0, availableBalance: 0, upiId: '' };
+  }
+  const delEarn = user.role === 'delivery' ? Math.max(0, Math.round(Number(user.deliveryCommissionEarned || 0))) : 0;
+  const merchEarn = user.role === 'vayapari' ? Math.max(0, Math.round(Number(user.merchantEarningsEarned || 0))) : 0;
+  const grossEarned = delEarn + merchEarn;
+  const reqs = (db && Array.isArray(db.payoutRequests) ? db.payoutRequests : []).filter(r => r && r.userId === user.id);
+  const paidAmount = reqs.filter(r => r.status === 'paid').reduce((s, r) => s + Math.round(Number(r.amount || 0)), 0);
+  const pendingAmount = reqs.filter(r => r.status === 'pending').reduce((s, r) => s + Math.round(Number(r.amount || 0)), 0);
+  return {
+    grossEarned,
+    paidAmount,
+    pendingAmount,
+    availableBalance: Math.max(0, grossEarned - paidAmount - pendingAmount),
+    upiId: user.upiId || ''
+  };
+}
+
+function applyOrderDeliveryCommission(db, deliveryUser, order) {
+  if (!deliveryUser || !order) return { deliveryCommission: 0, platformCommission: 0 };
+  const statusStr = String(order.status || '');
+  const isOutForDelivery = /रास्ते\s*में|out\s*for\s*delivery|pickup/i.test(statusStr);
+  const isDelivered = /डिलीवर\s*हो\s*गया|delivered/i.test(statusStr);
+  const now = new Date().toISOString();
+  if (isOutForDelivery && !isDelivered) {
+    order.orderStage = 'OUT_FOR_DELIVERY';
+    order.pickedUpAt = order.pickedUpAt || now;
+    order.deliveryPartnerId = deliveryUser.id;
+    return { deliveryCommission: 0, platformCommission: 0 };
+  }
+  if (!isDelivered) return { deliveryCommission: 0, platformCommission: 0 };
+  const baseSub = Number(order.itemsSubtotal || 0) > 0
+    ? Number(order.itemsSubtotal)
+    : Math.max(0, Number(order.total || 0) - Number(order.deliveryFee || 0));
+  const econ = computeOrderEconomics(baseSub);
+  if (!Array.isArray(db.commissionLedger)) db.commissionLedger = [];
+
+  let deliveryCommission = 0;
+  if (!order.commissionCredited) {
+    deliveryCommission = computeDeliveryCommission(order.total || econ.total);
+    if (deliveryCommission > 0) {
+      order.deliveredByUserId = deliveryUser.id;
+      order.deliveredByPhone = deliveryUser.phone;
+      order.deliveredAt = order.deliveredAt || now;
+      order.deliveryCommissionAmount = deliveryCommission;
+      order.commissionCredited = true;
+      order.orderStage = 'DELIVERED';
+      deliveryUser.deliveredOrdersCount = Math.max(0, Number(deliveryUser.deliveredOrdersCount || 0)) + 1;
+      deliveryUser.deliveryCommissionEarned = Math.max(0, Number(deliveryUser.deliveryCommissionEarned || 0)) + deliveryCommission;
+      db.commissionLedger.unshift({
+        id: `COM-${order.id}`,
+        type: 'delivery',
+        userId: deliveryUser.id,
+        userName: deliveryUser.name,
+        orderId: order.id,
+        amount: deliveryCommission,
+        createdAt: order.deliveredAt
+      });
+    }
+  }
+
+  let platformCommission = 0;
+  if (!order.platformCommissionCredited) {
+    platformCommission = Math.max(0, Math.round(Number(order.platformCommissionAmount || econ.platformCommissionAmount || 0)));
+    order.platformCommissionRate = 10;
+    order.platformCommissionAmount = platformCommission;
+    order.merchantNetAmount = Math.max(0, Math.round(Number(order.merchantNetAmount || econ.merchantNetAmount || 0)));
+    order.platformCommissionCredited = true;
+    db.ownerCommissionEarned = Math.max(0, Math.round(Number(db.ownerCommissionEarned || 0))) + platformCommission;
+    if (platformCommission > 0) {
+      db.commissionLedger.unshift({
+        id: `PLAT-${order.id}`,
+        type: 'platform',
+        userId: 'admin-owner',
+        userName: 'वेबसाइट मालिक (10% Zomato कमीशन)',
+        orderId: order.id,
+        amount: platformCommission,
+        createdAt: now
+      });
+    }
+  }
+
+  if (order.acceptedBySellerId && !order.merchantCredited) {
+    const seller = (db.users || []).find(u => u && u.id === order.acceptedBySellerId && u.role === 'vayapari' && !u.suspended);
+    if (seller) {
+      const mNet = Math.max(0, Math.round(Number(order.merchantNetAmount || econ.merchantNetAmount || 0)));
+      seller.merchantEarningsEarned = Math.max(0, Math.round(Number(seller.merchantEarningsEarned || 0))) + mNet;
+      order.merchantCredited = true;
+    }
+  }
+  return { deliveryCommission, platformCommission };
 }
 
 function getEffectivePaymentConfig(db) {
@@ -593,8 +722,12 @@ module.exports = {
   DEFAULT_DB,
   loadDb,
   saveDb,
-  generateReferralCode,
+  DELIVERY_FEE_INR,
+  PLATFORM_COMMISSION_PCT,
   computeDeliveryCommission,
+  computeOrderEconomics,
+  getUserPayoutSummary,
+  applyOrderDeliveryCommission,
   getSigningSecret,
   verifyAdminPin,
   getEffectivePaymentConfig,

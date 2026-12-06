@@ -110,7 +110,6 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       phone,
       password,
       name,
-      referralCode: body.referralCode || '',
       createDefaults: { aiSubscribed: false }
     });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
@@ -187,8 +186,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       role: 'vayapari',
       phone,
       password,
-      name,
-      referralCode: body.referralCode || ''
+      name
     });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 
@@ -242,8 +240,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       role: 'delivery',
       phone,
       password,
-      name,
-      referralCode: body.referralCode || ''
+      name
     });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
 

@@ -22,7 +22,7 @@ const {
   runOneSecondRateGuard
 } = require('../services');
 const { syncAiPricesIfNeeded } = require('../price-agent');
-const { canViewFarmerListings, filterActiveTraders } = require('./helpers');
+const { canViewFarmerListings, filterActiveTraders, getUserPayoutSummary } = require('./helpers');
 
 let lastManualMarketRefreshMs = 0;
 
@@ -159,6 +159,11 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
         scopedOrders = db.storeOrders || [];
       } else if (user.role === 'vayapari') {
         scopedReqs = (db.vayapariRequests || []).filter(r => r && !r.hidden && (r.vayapariId === user.id || r.vayapariPhone === user.phone));
+        if (user.verifiedByAdmin === true && (user.sellerType === 'dawai_khad' || user.sellerType === 'both')) {
+          scopedOrders = (db.storeOrders || []).filter(o =>
+            o && !o.hidden && (!o.acceptedBySellerId || o.acceptedBySellerId === user.id || o.sellerId === user.id)
+          );
+        }
       } else if (user.role === 'delivery') {
         scopedOrders = user.verifiedByAdmin === true ? (db.storeOrders || []).filter(o => o && !o.hidden) : [];
       } else {
@@ -209,6 +214,11 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       verifiedDeliveryDirectory: scopedDeliveryPartners,
       partnerMessages: scopedPartnerMsgs,
       commissionLedger: scopedLedger,
+      payoutSummary: user ? getUserPayoutSummary(db, user) : null,
+      payoutRequests: user
+        ? (user.role === 'admin' ? (db.payoutRequests || []).slice(0, 60) : (db.payoutRequests || []).filter(r => r && r.userId === user.id).slice(0, 30))
+        : [],
+      ownerCommissionEarned: user && user.role === 'admin' ? (db.ownerCommissionEarned || 0) : undefined,
       cropListings: visibleCropListings,
       vayapariRequests: scopedReqs,
       storeOrders: scopedOrders,

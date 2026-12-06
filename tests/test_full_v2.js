@@ -136,6 +136,9 @@ async function runTests() {
     assert(appJs.includes('btn-run-agent-auto') && appJs.includes('AI प्राइस एजेंट') && appJs.includes('क्लिक करने की ज़रूरत नहीं'), 'Zero-click Autonomous AI Price Agent UI must exist');
     assert(appJs.includes('mandi-district') && appJs.includes('mandi-tier') && appJs.includes('mandi-rate-table'), 'Mandi UI must expose State/District/Mandi-size filters and crop rate table');
     assert(appJs.includes('mountAllIndiaMandiExplorer') && appJs.includes('adm-mandi-explorer'), 'Admin Mandi tab must also expose shared All-India Mandi Explorer');
+    assert(!html.includes('k-referral') && !html.includes('v-referral') && !html.includes('d-referral'), 'Referral form inputs must be removed');
+    assert(!appJs.includes('btn-copy-ref'), 'Referral card & copy button must be removed');
+    assert(appJs.includes('adm-tab-payouts') && appJs.includes('vap-accept-order-btn'), 'Zomato seller accept & Option A Admin payout tabs must exist');
     assert(!appJs.includes('तहसील'), 'Frontend must adhere to non-tehsil naming policy');
 
     // Old n8n endpoints removed
@@ -243,14 +246,15 @@ async function runTests() {
     assert.strictEqual(chatTrader.data.refreshOverview, true);
     assert(chatTrader.data.reply.includes('9826500202'), 'Chatbot must mention real logged-in trader');
 
-    // Mutual contact (Dawai/Khad Seller <-> Delivery Partner), Delivery Commission & ₹50 Referral per 10 users
+    // Mutual contact (Dawai/Khad Seller <-> Delivery Partner), Zomato Order Flow, ₹50 Delivery & 10% Platform Commission, Option A UPI Payouts
     ch = await getSolvedChallenge(baseUrl);
     const dSignup = await postJson('/api/auth/delivery-login', {
       name: 'रामू डिलीवरी', phone: '9826500205', password: 'deliv@88',
       vehicleType: 'बाइक / स्कूटर', vehicleNumber: 'MP09DL5555', serviceArea: 'इंदौर, सांवेर',
-      referralCode: kSignup.data.user.referralCode, ...ch
+      ...ch
     });
     assert.strictEqual(dSignup.status, 200);
+    assert(!('referralCode' in dSignup.data.user), 'Removed referralCode must not appear in user response');
     const dToken = dSignup.data.token;
 
     ch = await getSolvedChallenge(baseUrl);
@@ -287,42 +291,92 @@ async function runTests() {
     }, dkToken);
     assert.strictEqual(pMsgRes.status, 200);
 
-    // Farmer places order & Delivery partner delivers -> earns idempotent delivery commission
+    // Farmer places Zomato-style store order (Items + ₹50 Delivery Fee = Total, 10% Owner Platform Commission, 90% Merchant Net)
     const ordRes = await postJson('/api/store/order', { items: [{ id: 'f-2', qty: 1 }], paymentMode: 'COD' }, kToken);
     assert.strictEqual(ordRes.status, 200);
+    const placed = ordRes.data.order;
+    assert.strictEqual(placed.deliveryFee, 50, 'Order deliveryFee must be flat ₹50');
+    assert.strictEqual(placed.total, placed.itemsSubtotal + 50, 'Total must equal itemsSubtotal + ₹50');
+    assert.strictEqual(placed.platformCommissionAmount, Math.round(placed.itemsSubtotal * 0.10), 'Owner commission must be 10% of items subtotal');
+    assert.strictEqual(placed.merchantNetAmount, placed.itemsSubtotal - placed.platformCommissionAmount);
+    assert.strictEqual(placed.orderStage, 'PLACED');
+
+    // Crop-only trader blocked from accepting medicine order; Verified Dawai-Khad Seller accepts & packs it (Zomato step 2)
+    const cropBuyerPackTry = await postJson('/api/vayapari/order-status', { orderId: placed.id }, vToken);
+    assert.strictEqual(cropBuyerPackTry.status, 403, 'Non-dawai trader must not accept store medicine order');
+    const dkOvOrders = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dkToken } })).json();
+    assert(dkOvOrders.storeOrders.some(o => o.id === placed.id), 'Verified dawai/khad seller must see pending store order');
+    const packRes = await postJson('/api/vayapari/order-status', { orderId: placed.id }, dkToken);
+    assert.strictEqual(packRes.status, 200);
+    assert.strictEqual(packRes.data.order.orderStage, 'PACKED');
+
+    // Delivery picks up (OUT_FOR_DELIVERY, ₹0 yet) then delivers -> flat ₹50 Delivery + 10% Owner Commission + Merchant Net credited idempotently
+    const outRes = await postJson('/api/delivery/update-status', { orderId: placed.id, status: 'रास्ते में है (Out for Delivery)' }, dToken);
+    assert.strictEqual(outRes.status, 200);
+    assert.strictEqual(outRes.data.order.orderStage, 'OUT_FOR_DELIVERY');
+    assert.strictEqual(outRes.data.commissionEarned, 0);
+
     const delDone1 = await postJson('/api/delivery/update-status', {
-      orderId: ordRes.data.order.id,
+      orderId: placed.id,
       status: 'किसान को डिलीवर हो गया ✅'
     }, dToken);
     assert.strictEqual(delDone1.status, 200);
-    assert(delDone1.data.commissionEarned >= 30, 'Delivered order must award server-computed commission');
+    assert.strictEqual(delDone1.data.commissionEarned, 50, 'Delivered order must award flat ₹50 delivery commission');
+    assert.strictEqual(delDone1.data.platformCommissionEarned, placed.platformCommissionAmount, 'Delivered order must credit 10% platform commission to owner');
     const firstTotalComm = delDone1.data.totalDeliveryCommission;
     const delDone2 = await postJson('/api/delivery/update-status', {
-      orderId: ordRes.data.order.id,
+      orderId: placed.id,
       status: 'किसान को डिलीवर हो गया ✅'
     }, dToken);
     assert.strictEqual(delDone2.status, 200);
     assert.strictEqual(delDone2.data.commissionEarned, 0, 'Duplicate delivered call must not double-credit commission');
     assert.strictEqual(delDone2.data.totalDeliveryCommission, firstTotalComm);
 
-    // Register 9 more referred users (already 1 referred = total 10) -> Kissan earns ₹50 referral reward!
-    for (let i = 1; i <= 9; i += 1) {
-      const refCh = await getSolvedChallenge(baseUrl);
-      const rUp = await postJson('/api/auth/kissan-login', {
-        name: `किसान साथी ${i}`,
-        phone: `98265003${String(10 + i)}`,
-        password: `Farmer@${100 + i}`,
-        state: 'Madhya Pradesh',
-        district: 'Indore',
-        village: 'Sanwer',
-        referralCode: kSignup.data.user.referralCode,
-        ...refCh
-      }, '', { 'x-forwarded-for': `10.20.0.${i}` });
-      assert.strictEqual(rUp.status, 200);
-    }
-    const kMeAfter10 = await (await fetch(`${baseUrl}/api/auth/me`, { headers: { 'x-auth-token': kToken } })).json();
-    assert.strictEqual(kMeAfter10.user.referralCount, 10);
-    assert.strictEqual(kMeAfter10.user.referralRewardEarned, 50, '10 referred users must award ₹50 referral bonus');
+    // Owner dashboard shows earned 10% platform commission
+    const admAfterDelOv = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': admToken } })).json();
+    assert.strictEqual(admAfterDelOv.ownerCommissionEarned, placed.platformCommissionAmount, 'Admin overview must track earned 10% Zomato platform commission');
+
+    // Option A UPI Payout Flow: validate UPI ID, block overdraw, submit ₹50 payout, Admin marks Paid with UTR, block duplicate resolve
+    const badUpiRes = await postJson('/api/account/upi', { upiId: 'invalid-upi' }, dToken);
+    assert.strictEqual(badUpiRes.status, 400);
+    const saveUpiRes = await postJson('/api/account/upi', { upiId: 'ramudelivery@ybl' }, dToken);
+    assert.strictEqual(saveUpiRes.status, 200);
+    assert.strictEqual(saveUpiRes.data.user.upiId, 'ramudelivery@ybl');
+
+    const overdrawPay = await postJson('/api/payout/request', { upiId: 'ramudelivery@ybl', amount: 120 }, dToken);
+    assert.strictEqual(overdrawPay.status, 400, 'Must reject payout exceeding available ₹50 balance');
+
+    const reqPay = await postJson('/api/payout/request', { upiId: 'ramudelivery@ybl', amount: 50 }, dToken);
+    assert.strictEqual(reqPay.status, 200);
+    assert.strictEqual(reqPay.data.payoutSummary.availableBalance, 0);
+    assert.strictEqual(reqPay.data.payoutSummary.pendingAmount, 50);
+
+    const nonAdmResolve = await postJson('/api/admin/payouts/resolve', {
+      requestId: reqPay.data.payoutRequest.id, action: 'paid', utrNumber: 'UTR99999'
+    }, dToken);
+    assert.strictEqual(nonAdmResolve.status, 403);
+
+    const noUtrResolve = await postJson('/api/admin/payouts/resolve', {
+      requestId: reqPay.data.payoutRequest.id, action: 'paid', utrNumber: ''
+    }, admToken);
+    assert.strictEqual(noUtrResolve.status, 400, 'Mark paid must require valid UTR number');
+
+    const admPaidRes = await postJson('/api/admin/payouts/resolve', {
+      requestId: reqPay.data.payoutRequest.id, action: 'paid', utrNumber: 'UTR4321987654'
+    }, admToken);
+    assert.strictEqual(admPaidRes.status, 200);
+    assert.strictEqual(admPaidRes.data.payoutRequest.status, 'paid');
+
+    const dupResolve = await postJson('/api/admin/payouts/resolve', {
+      requestId: reqPay.data.payoutRequest.id, action: 'paid', utrNumber: 'UTR4321987655'
+    }, admToken);
+    assert.strictEqual(dupResolve.status, 409, 'Already settled payout must return 409 Conflict');
+
+    const dOvSettled = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dToken } })).json();
+    assert.strictEqual(dOvSettled.payoutSummary.paidAmount, 50);
+    assert.strictEqual(dOvSettled.payoutSummary.availableBalance, 0);
+    const dkOvSettled = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dkToken } })).json();
+    assert.strictEqual(dkOvSettled.payoutSummary.grossEarned, placed.merchantNetAmount, 'Verified seller net earnings must equal 90% of items subtotal');
 
     // Autonomous AI Price Agent applies 100% verified prices with zero manual review queue
     const aiAgentRes = await postJson('/api/admin/agent-suggest', {}, admToken);

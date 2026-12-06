@@ -781,7 +781,6 @@
       village: loc.village,
       district: loc.district,
       state: loc.state,
-      referralCode: $('k-referral') ? $('k-referral').value.trim() : '',
       website_hp: $('k-hp').value
     };
     if (!appendHumanPayload(bodyObj, 'k')) return;
@@ -815,7 +814,6 @@
       sellerType: $('v-seller-type') ? $('v-seller-type').value : 'crop_buyer',
       village: $('v-village').value.trim(),
       address: $('v-address').value.trim(),
-      referralCode: $('v-referral') ? $('v-referral').value.trim() : '',
       website_hp: $('v-hp').value
     };
     if (!appendHumanPayload(bodyObj, 'v')) return;
@@ -849,7 +847,6 @@
         vehicleType: $('d-vehicle-type').value,
         vehicleNumber: $('d-vehicle-num').value.trim(),
         serviceArea: $('d-area').value.trim(),
-        referralCode: $('d-referral') ? $('d-referral').value.trim() : '',
         website_hp: $('d-hp').value
       };
       if (!appendHumanPayload(bodyObj, 'd')) return;
@@ -1932,41 +1929,152 @@
     bindSubRefresh();
   }
 
+  function resolveOrderStageIndex(order) {
+    const stg = String((order && order.orderStage) || '').toUpperCase();
+    const txt = String((order && order.status) || '');
+    if (stg === 'DELIVERED' || /डिलीवर\s*हो\s*गया|delivered/i.test(txt)) return 3;
+    if (stg === 'OUT_FOR_DELIVERY' || /रास्ते\s*में|out\s*for\s*delivery|pickup/i.test(txt)) return 2;
+    if (stg === 'PACKED' || order.acceptedBySellerId || /स्वीकार|पैक|packed/i.test(txt)) return 1;
+    return 0;
+  }
+
+  function renderZomatoOrderStepper(order) {
+    const step = resolveOrderStageIndex(order);
+    const steps = ['📝 ऑर्डर प्राप्त', '🏪 दुकान पैकिंग', '🚚 रास्ते में', '✅ डिलीवर'];
+    const sub = Number(order.itemsSubtotal || 0);
+    const dFee = Number.isFinite(Number(order.deliveryFee)) && Number(order.deliveryFee) > 0 ? Number(order.deliveryFee) : 0;
+    const plat = Number(order.platformCommissionAmount || 0);
+    return `
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0;">
+        ${steps.map((lbl, i) => `
+          <span class="badge" style="font-size:11px;padding:3px 7px;background:${i <= step ? '#dcfce7' : '#f1f5f9'};color:${i <= step ? '#14532d' : '#64748b'};font-weight:${i <= step ? '800' : '500'};">
+            ${escapeHtml(lbl)}
+          </span>
+        `).join('')}
+      </div>
+      ${sub > 0 ? `
+        <div style="font-size:11px;color:var(--muted);">
+          सामान ₹${escapeHtml(sub)}${dFee ? ` + डिलीवरी ₹${escapeHtml(dFee)}` : ''} = कुल ₹${escapeHtml(order.total)}${plat ? ` • वेबसाइट शुल्क (10%): ₹${escapeHtml(plat)}` : ''}
+        </div>
+      ` : ''}
+      ${order.acceptedBySellerName ? `<div style="font-size:11px;color:var(--forest);">🏪 दुकान: <strong>${escapeHtml(order.acceptedBySellerName)}</strong></div>` : ''}
+      ${order.deliveryPartner ? `<div style="font-size:11px;color:#0369a1;">🚚 डिलीवरी: <strong>${escapeHtml(order.deliveryPartner)}</strong></div>` : ''}
+    `;
+  }
+
+  function renderUpiWalletCard(prefix, summary, requests, titleLabel) {
+    const sum = summary || { grossEarned: 0, paidAmount: 0, pendingAmount: 0, availableBalance: 0, upiId: '' };
+    const reqList = Array.isArray(requests) ? requests : [];
+    const curUpi = sum.upiId || (state.user && state.user.upiId) || '';
+    return `
+      <div class="card" style="background:linear-gradient(135deg,#f0fdf4,#eff6ff);border:1.5px solid #0284c7;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <h3 style="color:#075985;margin:0;">💳 ${escapeHtml(titleLabel || 'UPI कमाई व निकासी (Option A)')}</h3>
+          <span class="badge" style="background:#dcfce7;color:#14532d;">निकासी हेतु उपलब्ध: ₹${escapeHtml(sum.availableBalance)}</span>
+        </div>
+        <div class="cards-grid" style="margin-bottom:12px;">
+          <div class="item-card" style="margin:0;">
+            <span style="font-size:12px;color:var(--muted);">कुल अर्जित कमाई</span>
+            <div class="price-big">₹${escapeHtml(sum.grossEarned)}</div>
+          </div>
+          <div class="item-card" style="margin:0;">
+            <span style="font-size:12px;color:var(--muted);">उपलब्ध निकासी शेष</span>
+            <div class="price-big" style="color:#15803d;">₹${escapeHtml(sum.availableBalance)}</div>
+          </div>
+          <div class="item-card" style="margin:0;">
+            <span style="font-size:12px;color:var(--muted);">पूर्ण भुगतान / लंबित</span>
+            <div style="font-weight:800;font-size:16px;">✅ ₹${escapeHtml(sum.paidAmount)} / ⏳ ₹${escapeHtml(sum.pendingAmount)}</div>
+          </div>
+        </div>
+        <form id="${prefix}-upi-form" class="form-grid" style="margin-bottom:10px;">
+          <div>
+            <label for="${prefix}-upi-id">अपनी PhonePe / GPay / Paytm UPI ID सेव करें</label>
+            <input id="${prefix}-upi-id" type="text" maxlength="96" value="${escapeHtml(curUpi)}" placeholder="जैसे: 9826011223@ybl या name@okaxis" required />
+          </div>
+          <div style="display:flex;align-items:flex-end;gap:8px;">
+            <button type="submit" class="btn btn-outline" style="width:100%;">💾 UPI ID सेव करें</button>
+          </div>
+        </form>
+        <form id="${prefix}-payout-form" class="form-grid" style="margin-bottom:10px;">
+          <div>
+            <label for="${prefix}-pay-amt">निकासी राशि (₹ — अधिकतम ₹${escapeHtml(sum.availableBalance)})</label>
+            <input id="${prefix}-pay-amt" type="number" min="1" max="${escapeHtml(Math.max(1, sum.availableBalance))}" value="${escapeHtml(sum.availableBalance > 0 ? sum.availableBalance : '')}" placeholder="राशि ₹ लिखें" ${sum.availableBalance > 0 ? '' : 'disabled'} required />
+          </div>
+          <div style="display:flex;align-items:flex-end;">
+            <button type="submit" class="btn btn-gold btn-block" ${sum.availableBalance > 0 ? '' : 'disabled'}>💸 निकासी अनुरोध भेजें (UPI)</button>
+          </div>
+        </form>
+        ${reqList.length ? `
+          <div style="font-size:12px;margin-top:8px;">
+            <strong>📜 मेरे निकासी अनुरोध (${reqList.length}):</strong>
+            <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
+              ${reqList.slice(0, 6).map(r => `
+                <div style="background:#fff;padding:8px;border-radius:8px;border:1px solid #cbd5e1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                  <span><strong>₹${escapeHtml(r.amount)}</strong> → <code>${escapeHtml(r.upiId)}</code>${r.utrNumber ? ` • UTR: <strong>${escapeHtml(r.utrNumber)}</strong>` : ''}</span>
+                  <span class="badge">${r.status === 'paid' ? '✅ भुगतान पूर्ण' : (r.status === 'rejected' ? '❌ अस्वीकृत' : '⏳ एडमिन जांच लंबित')}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function bindUpiWalletHandlers(prefix, onUpdated) {
+    const upiForm = $(`${prefix}-upi-form`);
+    if (upiForm) {
+      upiForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        try {
+          const res = await api('/api/account/upi', {
+            method: 'POST',
+            body: JSON.stringify({ upiId: $(`${prefix}-upi-id`).value.trim() })
+          });
+          if (res.user) state.user = res.user;
+          if (res.payoutSummary) state.overview.payoutSummary = res.payoutSummary;
+          showToast('✅ आपकी UPI ID सुरक्षित रूप से सेव हो गई!');
+          onUpdated();
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        }
+      });
+    }
+    const payForm = $(`${prefix}-payout-form`);
+    if (payForm) {
+      payForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        try {
+          const res = await api('/api/payout/request', {
+            method: 'POST',
+            body: JSON.stringify({
+              upiId: $(`${prefix}-upi-id`).value.trim(),
+              amount: Number($(`${prefix}-pay-amt`).value)
+            })
+          });
+          if (!Array.isArray(state.overview.payoutRequests)) state.overview.payoutRequests = [];
+          state.overview.payoutRequests.unshift(res.payoutRequest);
+          if (res.payoutSummary) state.overview.payoutSummary = res.payoutSummary;
+          if (state.user) state.user.upiId = res.payoutRequest.upiId;
+          showToast(`✅ ₹${res.payoutRequest.amount} का UPI निकासी अनुरोध एडमिन को भेजा गया!`, 5500);
+          onUpdated();
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        }
+      });
+    }
+  }
+
   function renderAccountView(root) {
     const u = state.user;
     const T = k => window.t(k, state.lang);
     const orders = (state.overview.storeOrders || []).filter(o => o.phone === u.phone);
-    const refCount = Number(u.referralCount || 0);
-    const refMod = refCount % 10;
-    const refNeeded = 10 - refMod;
-    const refEarned = Number(u.referralRewardEarned || 0);
-    const refShareUrl = `${window.location.origin}/?ref=${encodeURIComponent(u.referralCode || '')}`;
     root.innerHTML = `
       <div class="card">
         ${backHeader('👤 ' + T('accountTitle'))}
         <div class="notice-badge">
           📱 ${escapeHtml(u.phone || 'Admin')} • ${escapeHtml(String(u.role || '').toUpperCase())} ${u.aiSubscribed ? '• ✅ ' + escapeHtml(T('aiActiveBadge')) : ''}
         </div>
-        ${u.role !== 'admin' ? `
-          <div class="card" style="background:linear-gradient(135deg,#fffbeb,#f0fdf4);border:1.5px solid var(--gold);margin-bottom:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <div>
-                <h3 style="color:var(--forest);margin-bottom:2px;">🎁 रेफर करें और ₹50 पाएं (हर 10 नए उपयोगकर्ताओं पर)</h3>
-                <div style="font-size:13px;color:var(--muted);">आपका रेफरल कोड: <strong style="color:var(--forest);font-size:15px;">${escapeHtml(u.referralCode || '')}</strong></div>
-              </div>
-              <span class="badge" style="background:var(--gold-soft);color:#92400e;">कुल कमाई: ₹${escapeHtml(refEarned)}</span>
-            </div>
-            <div style="margin-top:8px;font-size:13px;">
-              ✅ जुड़े उपयोगकर्ता: <strong>${escapeHtml(refCount)}</strong> (अगले ₹50 बोनस के लिए <strong>${escapeHtml(refNeeded)}</strong> और जोड़ें)
-            </div>
-            <div class="progress-bar" style="height:18px;margin-top:6px;">
-              <div class="progress-good" style="width:${refMod * 10}%;">${refMod}/10</div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-              <button type="button" id="btn-copy-ref" class="btn btn-primary btn-sm">📋 रेफरल कोड / लिंक कॉपी करें</button>
-            </div>
-          </div>
-        ` : ''}
         <form id="account-form" class="form-grid" style="margin-bottom:18px;">
           <div class="form-full">
             <label>${escapeHtml(T('fullName'))}</label>
@@ -1995,12 +2103,17 @@
           <div class="item-card">
             <strong>🛒 स्टोर ऑर्डर (${orders.length})</strong>
             <div style="font-size:13px;color:var(--muted);">
-              ${orders.length ? orders.slice(0, 3).map(o => `<div>• ${escapeHtml(o.id)} — ₹${escapeHtml(o.total)} (${escapeHtml(o.status)})</div>`).join('') : 'अभी कोई ऑर्डर नहीं।'}
+              ${orders.length ? orders.slice(0, 4).map(o => `
+                <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #cbd5e1;">
+                  <strong>${escapeHtml(o.id)} — ₹${escapeHtml(o.total)}</strong> (${escapeHtml(o.status)})
+                  ${renderZomatoOrderStepper(o)}
+                </div>
+              `).join('') : 'अभी कोई ऑर्डर नहीं।'}
             </div>
           </div>
           ${u.role === 'delivery' ? `
             <div class="item-card">
-              <strong>🚚 डिलीवरी कमीशन</strong>
+              <strong>🚚 डिलीवरी कमीशन (₹50 / डिलीवरी)</strong>
               <div class="price-big">₹${escapeHtml(u.deliveryCommissionEarned || 0)}</div>
               <div style="font-size:13px;color:var(--muted);">पूर्ण डिलीवरी: ${escapeHtml(u.deliveredOrdersCount || 0)} ऑर्डर</div>
             </div>
@@ -2009,14 +2122,6 @@
       </div>
     `;
     bindBack();
-    if ($('btn-copy-ref')) {
-      $('btn-copy-ref').addEventListener('click', () => {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(refShareUrl).catch(() => {});
-        }
-        showToast(`✅ रेफरल लिंक कॉपी हुआ: ${u.referralCode}`, 5000);
-      });
-    }
 
     const accPicker = setupLocationPicker({
       stateSel: $('acc-state'),
@@ -2334,6 +2439,7 @@
     const D = v => window.tData(v, state.lang);
     const categories = [...new Set(products.map(p => p.category))];
 
+    const dawaiSellers = state.overview.dawaiSellersDirectory || [];
     root.innerHTML = `
       <div class="card">
         ${backHeader(`🛒 ${T('storeTitle')} (${products.length}+)`)}
@@ -2348,12 +2454,45 @@
         <div id="store-cards" class="cards-grid" style="margin-bottom:18px;"></div>
         <div class="card" style="background:#f0fdf4;border-color:var(--green);">
           <h3>🛍️ ${T('yourCart')} (<span id="cart-count">0</span> ${T('itemsLbl')})</h3>
+          ${dawaiSellers.length ? `
+            <div style="margin-top:8px;">
+              <label for="cart-seller-id" style="font-size:13px;">🏪 दवाई/खाद दुकान चुनें (वैकल्पिक — Zomato दुकान पैकिंग के लिए)</label>
+              <select id="cart-seller-id">
+                <option value="">कोई भी नज़दीकी सत्यापित दवाई-खाद दुकान</option>
+                ${dawaiSellers.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} — ${escapeHtml(s.village || '')}</option>`).join('')}
+              </select>
+            </div>
+          ` : ''}
           <div id="cart-items" style="margin:10px 0;"></div>
           <button id="btn-place-order" class="btn btn-gold btn-block hidden">✅ ${T('placeOrderCod')}</button>
         </div>
+        <div id="store-my-orders" style="margin-top:16px;"></div>
       </div>
     `;
     bindBack();
+
+    const drawMyOrders = () => {
+      const myOrders = (state.overview.storeOrders || []).filter(o => o.phone === u.phone);
+      const wrap = $('store-my-orders');
+      if (!wrap) return;
+      wrap.innerHTML = myOrders.length ? `
+        <div class="card" style="background:#fffbeb;border-color:var(--gold);">
+          <h3 style="margin-bottom:10px;">📦 मेरे ऑर्डर — लाइव Zomato ट्रैकर (${myOrders.length})</h3>
+          <div class="cards-grid">
+            ${myOrders.slice(0, 8).map(o => `
+              <div class="item-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong>${escapeHtml(o.id)}</strong>
+                  <span class="badge">₹${escapeHtml(o.total)}</span>
+                </div>
+                <div style="font-size:12px;color:var(--forest);font-weight:700;">${escapeHtml(o.status)}</div>
+                ${renderZomatoOrderStepper(o)}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : '';
+    };
 
     const drawCart = () => {
       $('cart-count').textContent = state.cart.reduce((s, c) => s + c.qty, 0);
@@ -2363,10 +2502,16 @@
         $('btn-place-order').classList.add('hidden');
         return;
       }
-      const total = state.cart.reduce((s, c) => s + c.price * c.qty, 0);
+      const itemsSubtotal = state.cart.reduce((s, c) => s + c.price * c.qty, 0);
+      const deliveryFee = 50;
+      const grandTotal = itemsSubtotal + deliveryFee;
       $('cart-items').innerHTML =
         state.cart.map(c => `<div>• ${escapeHtml(D(c.name))} × ${escapeHtml(c.qty)} = <strong>₹${escapeHtml(c.price * c.qty)}</strong></div>`).join('') +
-        `<div style="margin-top:8px;font-size:18px;font-weight:900;color:var(--green-dark);">${escapeHtml(T('totalAmt'))}: ₹${escapeHtml(total)}</div>`;
+        `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #86efac;font-size:14px;">
+          <div>सामान की कीमत: <strong>₹${escapeHtml(itemsSubtotal)}</strong></div>
+          <div>🚚 डिलीवरी पार्टनर शुल्क (फिक्स्ड): <strong>₹${escapeHtml(deliveryFee)}</strong></div>
+          <div style="margin-top:4px;font-size:18px;font-weight:900;color:var(--green-dark);">${escapeHtml(T('totalAmt'))}: ₹${escapeHtml(grandTotal)}</div>
+        </div>`;
       $('btn-place-order').classList.remove('hidden');
     };
 
@@ -2414,16 +2559,24 @@
       try {
         const res = await api('/api/store/order', {
           method: 'POST',
-          body: JSON.stringify({ items: state.cart, paymentMode: 'कैश ऑन डिलीवरी (COD)' })
+          body: JSON.stringify({
+            items: state.cart,
+            sellerId: $('cart-seller-id') ? $('cart-seller-id').value : '',
+            paymentMode: 'कैश ऑन डिलीवरी (COD)'
+          })
         });
         state.cart = [];
+        if (!Array.isArray(state.overview.storeOrders)) state.overview.storeOrders = [];
+        state.overview.storeOrders.unshift(res.order);
         drawCart();
-        showToast(`✅ ऑर्डर ${res.order.id} कन्फर्म! आपके गाँव ${u.village} में डिलीवरी होगी।`, 6000);
+        drawMyOrders();
+        showToast(`✅ ऑर्डर ${res.order.id} (₹${res.order.total}) कन्फर्म! दुकान पैकिंग व ₹50 डिलीवरी ट्रैकर चालू।`, 6000);
       } catch (err) {
         showToast('❌ ' + err.message);
       }
     });
     drawCart();
+    drawMyOrders();
   }
 
   function renderHomeSellView(root) {
@@ -2861,15 +3014,17 @@
 
     const draw = () => {
       const uCount = (state.overview.adminUsers || []).length;
+      const pendPayCount = (state.overview.payoutRequests || []).filter(r => r && r.status === 'pending').length;
       $('admin-dashboard').innerHTML = `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
               <h2 style="color:var(--danger);">👑 वेबसाइट मालिक (Admin) प्राइस व सुरक्षा कंट्रोल — ${escapeHtml(u.name)}</h2>
-              <p style="color:var(--muted);font-size:14px;">AI प्राइस एजेंट, पेमेंट गेटवे, AI विज़न तथा व्यापारी/डिलीवरी सत्यापन प्रबंधित करें।</p>
+              <p style="color:var(--muted);font-size:14px;">AI प्राइस एजेंट, 10% Zomato कमाई, UPI निकासी भुगतान, पेमेंट गेटवे तथा सत्यापन प्रबंधित करें।</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 AI प्राइस एजेंट</button>
+              <button type="button" id="adm-tab-payouts" class="btn ${activeTab === 'payouts' ? 'btn-primary' : 'btn-outline'} btn-sm">💸 निकासी व कमाई${pendPayCount ? ` (${pendPayCount})` : ''}</button>
               <button type="button" id="adm-tab-control" class="btn ${activeTab === 'control' ? 'btn-primary' : 'btn-outline'} btn-sm">🎛️ रखें / हटाएं कंट्रोल</button>
               <button type="button" id="adm-tab-users" class="btn ${activeTab === 'users' ? 'btn-primary' : 'btn-outline'} btn-sm">👥 उपयोगकर्ता / सत्यापन${uCount ? ` (${uCount})` : ''}</button>
               <button type="button" id="adm-tab-payments" class="btn ${activeTab === 'payments' ? 'btn-primary' : 'btn-outline'} btn-sm">💳 पेमेंट गेटवे</button>
@@ -2884,6 +3039,11 @@
       `;
 
       $('adm-tab-agent').addEventListener('click', () => { activeTab = 'agent'; draw(); });
+      $('adm-tab-payouts').addEventListener('click', async () => {
+        activeTab = 'payouts';
+        await refreshOverviewSilently();
+        draw();
+      });
       $('adm-tab-control').addEventListener('click', async () => {
         activeTab = 'control';
         try {
@@ -3542,6 +3702,117 @@
           btn.disabled = true;
           try { await submitAiConfig(true); } catch (err) { showToast('❌ ' + err.message); } finally { if ($('btn-adm-ai-test')) $('btn-adm-ai-test').disabled = false; }
         });
+      } else if (activeTab === 'payouts') {
+        const ownerEarned = Number(state.overview.ownerCommissionEarned || 0);
+        const allPayouts = state.overview.payoutRequests || [];
+        const pendingPayouts = allPayouts.filter(r => r && r.status === 'pending');
+        const resolvedPayouts = allPayouts.filter(r => r && r.status !== 'pending');
+        const allOrders = state.overview.storeOrders || [];
+        const paidTotal = resolvedPayouts.filter(r => r.status === 'paid').reduce((s, r) => s + Number(r.amount || 0), 0);
+        const pendingTotal = pendingPayouts.reduce((s, r) => s + Number(r.amount || 0), 0);
+
+        body.innerHTML = `
+          <div class="card">
+            <h3 style="margin-bottom:10px;color:var(--forest);">💸 Option A: वेबसाइट मालिक 10% Zomato कमाई व UPI निकासी निपटान</h3>
+            <div class="cards-grid" style="margin-bottom:16px;">
+              <div class="item-card" style="background:#f0fdf4;border-color:var(--green);">
+                <span style="font-size:12px;color:var(--muted);">👑 आपकी वेबसाइट कमाई (10% प्लेटफॉर्म शुल्क)</span>
+                <div class="price-big">₹${escapeHtml(ownerEarned)}</div>
+                <div style="font-size:12px;color:var(--forest);">डिलीवर दवाई-खाद ऑर्डर्स से स्वतः अर्जित</div>
+              </div>
+              <div class="item-card" style="background:#fffbeb;border-color:var(--gold);">
+                <span style="font-size:12px;color:var(--muted);">⏳ लंबित UPI निकासी (${pendingPayouts.length})</span>
+                <div class="price-big" style="color:#92400e;">₹${escapeHtml(pendingTotal)}</div>
+                <div style="font-size:12px;color:var(--muted);">PhonePe / GPay से भुगतान कर UTR दर्ज करें</div>
+              </div>
+              <div class="item-card" style="background:#eff6ff;border-color:#0284c7;">
+                <span style="font-size:12px;color:var(--muted);">✅ कुल UPI भुगतान पूर्ण (${resolvedPayouts.filter(r => r.status === 'paid').length})</span>
+                <div class="price-big" style="color:#075985;">₹${escapeHtml(paidTotal)}</div>
+                <div style="font-size:12px;color:var(--muted);">कुल स्टोर ऑर्डर्स: ${escapeHtml(allOrders.length)}</div>
+              </div>
+            </div>
+
+            <h4 style="margin-bottom:8px;">⏳ लंबित निकासी अनुरोध (${pendingPayouts.length})</h4>
+            <div class="cards-grid" style="margin-bottom:18px;">
+              ${pendingPayouts.length ? pendingPayouts.map(r => `
+                <div class="item-card" style="border-color:var(--gold);background:#fffdf5;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong>${escapeHtml(r.userName)} (${r.role === 'delivery' ? '🚚 डिलीवरी' : '🏪 दुकान'})</strong>
+                    <span class="badge">₹${escapeHtml(r.amount)}</span>
+                  </div>
+                  <div style="font-size:13px;">📱 ${escapeHtml(r.phone)}</div>
+                  <div style="font-size:13px;">UPI: <strong><code>${escapeHtml(r.upiId)}</code></strong></div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline btn-sm adm-copy-upi" data-upi="${escapeHtml(r.upiId)}" style="flex:1;">📋 UPI कॉपी</button>
+                    <a href="upi://pay?pa=${encodeURIComponent(r.upiId)}&pn=${encodeURIComponent(r.userName || 'MeraKhet')}&am=${encodeURIComponent(r.amount)}&cu=INR&tn=${encodeURIComponent('MeraKhet Payout ' + r.id)}" class="btn btn-gold btn-sm" style="flex:1;">📲 UPI ऐप खोलें</a>
+                  </div>
+                  <input type="text" class="adm-utr-input" placeholder="भुगतान बाद UTR / Ref नंबर लिखें (जैसे: 4321987654)" />
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn btn-primary btn-sm adm-pay-resolve" data-id="${escapeHtml(r.id)}" data-action="paid" style="flex:1;">✅ भुगतान पूर्ण</button>
+                    <button type="button" class="btn btn-danger btn-sm adm-pay-resolve" data-id="${escapeHtml(r.id)}" data-action="reject">❌ अस्वीकार</button>
+                  </div>
+                </div>
+              `).join('') : '<p style="color:var(--muted);">अभी कोई लंबित निकासी अनुरोध नहीं है।</p>'}
+            </div>
+
+            <h4 style="margin-bottom:8px;">📦 Zomato-स्टाइल ऑर्डर व कमीशन हिसाब (${Math.min(12, allOrders.length)})</h4>
+            <div class="cards-grid" style="margin-bottom:18px;">
+              ${allOrders.length ? allOrders.slice(0, 12).map(o => `
+                <div class="item-card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong>${escapeHtml(o.id)}</strong>
+                    <span class="badge">${escapeHtml(o.status)}</span>
+                  </div>
+                  <div style="font-size:13px;">👨‍🌾 ${escapeHtml(o.farmerName)} • कुल बिल: <strong>₹${escapeHtml(o.total)}</strong></div>
+                  <div style="font-size:12px;color:var(--forest);">
+                    सामान: ₹${escapeHtml(o.itemsSubtotal || o.total)} • 🚚 डिलीवरी: ₹${escapeHtml(o.deliveryCommissionAmount || 50)} • 👑 वेबसाइट (10%): ₹${escapeHtml(o.platformCommissionAmount || 0)} • 🏪 दुकान नेट: ₹${escapeHtml(o.merchantNetAmount || 0)}
+                  </div>
+                  ${renderZomatoOrderStepper(o)}
+                </div>
+              `).join('') : '<p style="color:var(--muted);">अभी कोई स्टोर ऑर्डर नहीं है।</p>'}
+            </div>
+
+            ${resolvedPayouts.length ? `
+              <h4 style="margin-bottom:8px;">📜 पूर्ण व निपटाए गए निकासी इतिहास (${resolvedPayouts.length})</h4>
+              <div class="cards-grid">
+                ${resolvedPayouts.slice(0, 20).map(r => `
+                  <div class="item-card">
+                    <div style="display:flex;justify-content:space-between;">
+                      <strong>${escapeHtml(r.userName)} — ₹${escapeHtml(r.amount)}</strong>
+                      <span class="badge">${r.status === 'paid' ? '✅ PAID' : '❌ REJECTED'}</span>
+                    </div>
+                    <div style="font-size:12px;">UPI: <code>${escapeHtml(r.upiId)}</code>${r.utrNumber ? ` • UTR: <strong>${escapeHtml(r.utrNumber)}</strong>` : ''}</div>
+                    <div style="font-size:11px;color:var(--muted);">${escapeHtml(r.resolvedAt || r.createdAt)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+        body.querySelectorAll('.adm-copy-upi').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(btn.dataset.upi).catch(() => {});
+            showToast(`📋 UPI ID कॉपी हुई: ${btn.dataset.upi}`);
+          });
+        });
+        body.querySelectorAll('.adm-pay-resolve').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const card = btn.closest('.item-card');
+            const utrNumber = card && card.querySelector('.adm-utr-input') ? card.querySelector('.adm-utr-input').value.trim() : '';
+            try {
+              const res = await api('/api/admin/payouts/resolve', {
+                method: 'POST',
+                body: JSON.stringify({ requestId: btn.dataset.id, action: btn.dataset.action, utrNumber })
+              });
+              const idx = (state.overview.payoutRequests || []).findIndex(x => x.id === res.payoutRequest.id);
+              if (idx >= 0) state.overview.payoutRequests[idx] = res.payoutRequest;
+              showToast(res.payoutRequest.status === 'paid' ? `✅ UTR ${res.payoutRequest.utrNumber} के साथ भुगतान पूर्ण!` : 'ℹ️ निकासी अनुरोध अस्वीकृत किया गया।');
+              draw();
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            }
+          });
+        });
       } else {
         body.innerHTML = `
           <div class="card" style="max-width:480px;">
@@ -3581,8 +3852,6 @@
     const orders = state.overview.storeOrders || [];
     const dawaiSellers = state.overview.dawaiSellersDirectory || [];
     const partnerMsgs = state.overview.partnerMessages || [];
-    const refCount = Number(u.referralCount || 0);
-    const refEarned = Number(u.referralRewardEarned || 0);
     const commEarned = Number(u.deliveryCommissionEarned || 0);
     const deliveredCnt = Number(u.deliveredOrdersCount || 0);
     $('delivery-dashboard').innerHTML = `
@@ -3598,14 +3867,9 @@
         </div>
         <div class="cards-grid" style="margin-top:12px;">
           <div class="item-card" style="background:#f0fdf4;border-color:var(--green);">
-            <strong>💰 डिलीवरी कमीशन कमाई</strong>
+            <strong>💰 डिलीवरी कमीशन (Zomato जैसा फिक्स्ड रेट)</strong>
             <div class="price-big">₹${escapeHtml(commEarned)}</div>
-            <div style="font-size:12px;color:var(--muted);">पूर्ण डिलीवरी: <strong>${escapeHtml(deliveredCnt)}</strong> • हर डिलीवरी पर न्यूनतम ₹30 या ऑर्डर का 8%</div>
-          </div>
-          <div class="item-card" style="background:#fffbeb;border-color:var(--gold);">
-            <strong>🎁 रेफरल बोनस (कोड: ${escapeHtml(u.referralCode || '')})</strong>
-            <div class="price-big">₹${escapeHtml(refEarned)}</div>
-            <div style="font-size:12px;color:var(--muted);">जुड़े यूजर: <strong>${escapeHtml(refCount)}</strong> (हर 10 यूजर जोड़ने पर ₹50)</div>
+            <div style="font-size:12px;color:var(--muted);">पूर्ण डिलीवरी: <strong>${escapeHtml(deliveredCnt)}</strong> • हर सफल डिलीवरी पर <strong>पक्का ₹50 कमीशन</strong></div>
           </div>
         </div>
         ${!isVerified ? `
@@ -3614,6 +3878,8 @@
           </div>
         ` : ''}
       </div>
+
+      ${isVerified ? renderUpiWalletCard('dp', state.overview.payoutSummary, state.overview.payoutRequests, 'डिलीवरी कमीशन निकासी (Option A UPI)') : ''}
 
       <div class="card">
         <h3 style="margin-bottom:12px;">🧪 दवाई व खाद बेचने वाले विक्रेता — सीधा संपर्क (${dawaiSellers.length})</h3>
@@ -3646,7 +3912,8 @@
                 <span class="badge">${escapeHtml(o.status)}</span>
               </div>
               <div class="price-big">₹${escapeHtml(o.total)} <span style="font-size:12px;color:var(--muted);">(${escapeHtml(o.paymentMode)})</span></div>
-              <div style="font-size:12px;color:var(--forest);font-weight:700;">💰 आपका डिलीवरी कमीशन: ₹${escapeHtml(o.deliveryCommissionAmount || Math.max(30, Math.min(500, Math.round(Number(o.total || 0) * 0.08))))}</div>
+              <div style="font-size:12px;color:var(--forest);font-weight:700;">💰 आपका डिलीवरी कमीशन: पक्का ₹50</div>
+              ${renderZomatoOrderStepper(o)}
               <div>👨‍🌾 <strong>${escapeHtml(o.farmerName)}</strong> (${escapeHtml(o.phone)})</div>
               <div style="font-size:13px;">📍 डिलीवरी पता: ${escapeHtml(o.deliveryAddress)}</div>
               <div style="font-size:13px;background:var(--cream);padding:8px;border-radius:8px;">
@@ -3654,8 +3921,8 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
                 <a href="tel:${escapeHtml(safeTel(o.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 कॉल करें</a>
-                <button class="btn btn-outline btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="रास्ते में है (Out for Delivery)" style="flex:1;">🚚 रास्ते में</button>
-                <button class="btn btn-primary btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="किसान को डिलीवर हो गया ✅" style="flex:1;">✅ डिलीवर (+कमीशन)</button>
+                <button class="btn btn-outline btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="रास्ते में है (Out for Delivery)" style="flex:1;">🚚 पिकअप / रास्ते में</button>
+                <button class="btn btn-primary btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="किसान को डिलीवर हो गया ✅" style="flex:1;">✅ डिलीवर (+₹50)</button>
               </div>
             </div>
           `).join('') : '<p style="color:var(--muted);">अभी कोई होम डिलीवरी ऑर्डर उपलब्ध नहीं है।</p>'}
@@ -3677,6 +3944,7 @@
         </div>
       ` : ''}
     `;
+    bindUpiWalletHandlers('dp', renderDeliveryPortal);
 
     $('delivery-dashboard').querySelectorAll('.del-msg-seller-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -3712,6 +3980,7 @@
           showToast(res.commissionEarned > 0
             ? `🎉 ऑर्डर ${res.order.id} डिलीवर! ₹${res.commissionEarned} डिलीवरी कमीशन जुड़ा।`
             : `✅ ऑर्डर ${res.order.id} अपडेट: ${res.order.status}`, 5500);
+          refreshOverviewSilently().then(() => { if (state.activeView === 'delivery' || !$('delivery-dashboard').classList.contains('hidden')) renderDeliveryPortal(); });
         } catch (err) {
           showToast('❌ ' + err.message);
         }
@@ -3723,13 +3992,13 @@
     const u = state.user;
     const reqs = (state.overview.vayapariRequests || []).filter(r => r.vayapariId === u.id || r.vayapariPhone === u.phone);
     const listings = state.overview.cropListings || [];
+    const storeOrders = state.overview.storeOrders || [];
     const deliveryPartners = state.overview.verifiedDeliveryDirectory || [];
     const partnerMsgs = state.overview.partnerMessages || [];
     const locData = window.MK_INDIA_LOCATIONS || { states: [] };
     const cropsStr = Array.isArray(u.cropsBuying) ? u.cropsBuying.join(', ') : (u.cropsBuying || 'गेहूँ, सोयाबीन, चना');
     const sellerType = u.sellerType || 'crop_buyer';
-    const refCount = Number(u.referralCount || 0);
-    const refEarned = Number(u.referralRewardEarned || 0);
+    const isDawaiSeller = sellerType === 'dawai_khad' || sellerType === 'both';
 
     $('vayapari-dashboard').innerHTML = `
       <div class="card">
@@ -3740,15 +4009,41 @@
           </div>
           <span class="badge">${u.isActive !== false ? '🟢 सक्रिय' : '🔴 छुपी प्रोफ़ाइल'}</span>
         </div>
-        <div class="notice-badge" style="margin-top:10px;background:#fffbeb;border-left-color:var(--gold);color:#78350f;">
-          🎁 रेफरल कोड: <strong>${escapeHtml(u.referralCode || '')}</strong> • जुड़े यूजर: <strong>${escapeHtml(refCount)}/10</strong> • रेफरल बोनस: <strong>₹${escapeHtml(refEarned)}</strong> (10 जोड़ने पर ₹50)
-        </div>
         ${!u.verifiedByAdmin ? `
           <div class="notice-badge" style="margin-top:12px;margin-bottom:0;background:#fff8e1;color:#92400e;border-left-color:#f59e0b;">
             🔒 एडमिन सत्यापन लंबित (PENDING_VERIFICATION): डिलीवरी पार्टनर संपर्क व किसानों की फसल लिस्टिंग एडमिन सत्यापन के बाद दिखेंगी। तब तक अपनी दुकान व सामान प्रोफ़ाइल सेव करें।
           </div>
         ` : ''}
       </div>
+
+      ${isDawaiSeller && u.verifiedByAdmin ? `
+        <div class="card" style="border:1.5px solid var(--gold);background:#fffdf5;">
+          <h3 style="margin-bottom:10px;color:#92400e;">🏪 दवाई व खाद दुकान ऑर्डर्स (Zomato पैटर्न • ${storeOrders.length})</h3>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:10px;">किसान के ऑर्डर को स्वीकार कर पैक करें। हर ऑर्डर पर 10% वेबसाइट प्लेटफॉर्म शुल्क के बाद आपका शुद्ध नेट हिस्सा आपकी कमाई में जुड़ता है।</p>
+          <div class="cards-grid">
+            ${storeOrders.length ? storeOrders.map(o => `
+              <div class="item-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong>${escapeHtml(o.id)}</strong>
+                  <span class="badge">${escapeHtml(o.status)}</span>
+                </div>
+                <div style="font-size:13px;">👨‍🌾 ${escapeHtml(o.farmerName)} • 📍 ${escapeHtml(o.deliveryAddress)}</div>
+                <div style="font-size:13px;background:var(--cream);padding:6px 8px;border-radius:8px;">
+                  ${(o.items || []).map(it => `<div>• ${escapeHtml(it.name)} × ${escapeHtml(it.qty)}</div>`).join('')}
+                </div>
+                <div style="font-size:12px;color:var(--forest);font-weight:700;">
+                  सामान ₹${escapeHtml(o.itemsSubtotal || o.total)} − 10% वेबसाइट शुल्क ₹${escapeHtml(o.platformCommissionAmount || 0)} = <strong>दुकान नेट: ₹${escapeHtml(o.merchantNetAmount || 0)}</strong>
+                </div>
+                ${renderZomatoOrderStepper(o)}
+                ${!o.acceptedBySellerId && o.orderStage !== 'DELIVERED' ? `
+                  <button type="button" class="btn btn-primary btn-sm vap-accept-order-btn" data-id="${escapeHtml(o.id)}">✅ ऑर्डर स्वीकार व पैक करें</button>
+                ` : `<div style="font-size:12px;color:var(--forest);font-weight:700;">${o.acceptedBySellerId === u.id ? '📦 आपकी दुकान द्वारा पैक किया गया ✅' : ''}</div>`}
+              </div>
+            `).join('') : '<p style="color:var(--muted);">अभी कोई नया दवाई-खाद ऑर्डर लंबित नहीं है।</p>'}
+          </div>
+        </div>
+        ${renderUpiWalletCard('vp', state.overview.payoutSummary, state.overview.payoutRequests, 'दवाई दुकान कमाई व UPI निकासी (Option A)')}
+      ` : ''}
 
       <div class="card" style="background:linear-gradient(135deg,#f0fdf4,#fefce8);border:1.5px solid var(--leaf);">
         <h3 style="margin-bottom:10px;color:var(--forest);">✏️ मेरी दुकान / व्यापारी प्रोफ़ाइल (किसान व डिलीवरी पार्टनर को दिखेगा)</h3>
@@ -3886,6 +4181,24 @@
       populateVpDistrictList();
       $('vp-state').addEventListener('change', populateVpDistrictList);
     }
+
+    $('vayapari-dashboard').querySelectorAll('.vap-accept-order-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        try {
+          const res = await api('/api/vayapari/order-status', {
+            method: 'POST',
+            body: JSON.stringify({ orderId: btn.dataset.id })
+          });
+          const idx = (state.overview.storeOrders || []).findIndex(x => x.id === res.order.id);
+          if (idx >= 0) state.overview.storeOrders[idx] = res.order;
+          showToast(`✅ ऑर्डर ${res.order.id} पैक हो गया! अब डिलीवरी पार्टनर पिकअप करेगा।`);
+          renderVayapariPortal();
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        }
+      });
+    });
+    bindUpiWalletHandlers('vp', renderVayapariPortal);
 
     $('vayapari-dashboard').querySelectorAll('.vap-msg-del-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -4029,12 +4342,6 @@
 
   async function boot() {
     localStorage.removeItem('mk_token');
-    const urlRef = (new URLSearchParams(window.location.search).get('ref') || '').trim().toUpperCase();
-    if (urlRef) {
-      if ($('k-referral')) $('k-referral').value = urlRef;
-      if ($('v-referral')) $('v-referral').value = urlRef;
-      if ($('d-referral')) $('d-referral').value = urlRef;
-    }
     applyWebsiteSettings();
     initLanguages();
     syncAdminRoute();

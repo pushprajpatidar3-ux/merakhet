@@ -157,6 +157,12 @@ function isValidIndianPhone(raw) {
   return true;
 }
 
+function isValidUpiId(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s.length < 5 || s.length > 96 || DISALLOWED_NAME_CHARS.test(s) || /\s/.test(s)) return false;
+  return /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$/.test(s);
+}
+
 function isValidAadhaar(raw) {
   const num = String(raw || '').replace(/[\s-]/g, '').trim();
   if (!/^[2-9]\d{11}$/.test(num)) return false;
@@ -626,7 +632,11 @@ function verifyPassword(raw, storedHash) {
 
 function sanitizeUser(user) {
   if (!user || typeof user !== 'object') return null;
-  const { passwordHash, tehsil, pincode, aadhaarMasked, ...safeUser } = user;
+  const {
+    passwordHash, tehsil, pincode, aadhaarMasked,
+    referralCode, referralCount, referralRewardEarned, referredUserPhones, referredByUserId, referredByCode,
+    ...safeUser
+  } = user;
   if (!safeUser.verificationStatus) {
     if (safeUser.role === 'admin' || safeUser.verifiedByAdmin === true) {
       safeUser.verificationStatus = 'VERIFIED';
@@ -650,6 +660,7 @@ module.exports = {
   isAllowedCsrfRequest,
   checkRateLimit,
   isValidIndianPhone,
+  isValidUpiId,
   isValidAadhaar,
   isValidPassword,
   isValidLoginPassword,

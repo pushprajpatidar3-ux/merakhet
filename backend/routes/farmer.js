@@ -1,10 +1,4 @@
-const {
-  saveDb,
-  getEffectiveAiConfig,
-  isAiVisionReady,
-  applyCustomMandiPrices,
-  applyCustomProductPrices
-} = require('../../database/db');
+const { saveDb, computeOrderEconomics, getEffectiveAiConfig, isAiVisionReady, applyCustomMandiPrices, applyCustomProductPrices } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
 const { sanitizeUser, cleanText, hasDisallowedChars, isValidFiniteAmount, isValidStrictName, sanitizeStrictName, sendJson, readBody } = require('../security');
 const { STATIC_CATALOG, fetchLiveWeather, fetchLiveGovtSchemes, marketState, buildChatbotReply } = require('../services');
@@ -60,12 +54,13 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     order.status = cleanText(body.status || 'डिलीवर हो गया', 60);
     order.deliveryPartner = `${user.name} (${user.phone})`;
     order.updatedAt = new Date().toISOString();
-    const commissionEarned = applyOrderDeliveryCommission(db, user, order);
+    const commRes = applyOrderDeliveryCommission(db, user, order);
     await saveDb(db);
     return sendJson(res, 200, {
       ok: true,
       order,
-      commissionEarned,
+      commissionEarned: commRes.deliveryCommission,
+      platformCommissionEarned: commRes.platformCommission,
       totalDeliveryCommission: user.deliveryCommissionEarned || 0,
       deliveredOrdersCount: user.deliveredOrdersCount || 0
     }), true;
@@ -178,7 +173,11 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     const body = await readBody(req);
     const normalized = normalizeStoreOrderItems(body.items, applyCustomProductPrices(WORLD_PRODUCTS, db));
     if (!normalized.ok) return sendJson(res, 400, { error: normalized.error }), true;
-    const { items: verifiedItems, total } = normalized;
+    const { items: verifiedItems, total: itemsSubtotal } = normalized;
+    const econ = computeOrderEconomics(itemsSubtotal);
+    const preferredSeller = body.sellerId
+      ? filterActiveTraders(db).find(v => v.id === cleanText(body.sellerId, 60) && v.verifiedByAdmin === true)
+      : null;
     const order = {
       id: 'ORD-' + Math.floor(100000 + Math.random() * 900000),
       farmerName: user.name,
@@ -186,8 +185,11 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
       deliveryAddress: formatFarmerAddress(user),
       paymentMode: cleanText(body.paymentMode || 'कैश ऑन डिलीवरी (COD)', 60) || 'कैश ऑन डिलीवरी (COD)',
       items: verifiedItems,
-      total,
-      status: 'होम डिलीवरी के लिए कन्फर्म',
+      ...econ,
+      sellerId: preferredSeller ? preferredSeller.id : '',
+      sellerName: preferredSeller ? preferredSeller.name : '',
+      orderStage: 'PLACED',
+      status: 'ऑर्डर प्राप्त (दुकान स्वीकृति प्रतीक्षित)',
       createdAt: new Date().toISOString()
     };
     db.storeOrders.unshift(order);
@@ -196,9 +198,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
   }
 
   if (urlPath === '/api/subsidy/apply' && req.method === 'POST') {
-    return sendJson(res, 410, {
-      error: 'वेबसाइट के अंदर से सब्सिडी आवेदन बंद कर दिया गया है — कृपया आधिकारिक सरकारी पोर्टल लिंक से ही आवेदन करें।'
-    }), true;
+    return sendJson(res, 410, { error: 'वेबसाइट के अंदर से सब्सिडी आवेदन बंद कर दिया गया है — कृपया आधिकारिक सरकारी पोर्टल लिंक से ही आवेदन करें।' }), true;
   }
 
   if (urlPath === '/api/feedback' && req.method === 'POST') {
@@ -255,9 +255,8 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
           yojanasCount: STATIC_CATALOG.yojanas.length,
           latestSchemeNews: (liveSchemes.updates || []).slice(0, 4).map(u => u.title),
           myOrdersCount: (db.storeOrders || []).filter(o => o.phone === user.phone).length,
-          referralCount: user.referralCount || 0,
-          referralRewardEarned: user.referralRewardEarned || 0,
-          deliveryCommissionEarned: user.deliveryCommissionEarned || 0
+          deliveryCommissionEarned: user.deliveryCommissionEarned || 0,
+          merchantEarningsEarned: user.merchantEarningsEarned || 0
         }
       });
       if (liveAiOut.ok && liveAiOut.reply) {
@@ -280,9 +279,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
   }
 
   if (urlPath === '/api/subscription/activate' && req.method === 'POST') {
-    return sendJson(res, 410, {
-      error: '❌ डेमो भुगतान प्रणाली स्थायी रूप से हटा दी गई है। कृपया आधिकारिक Razorpay या Cashfree चेकआउट से ₹100 भुगतान करें।'
-    }), true;
+    return sendJson(res, 410, { error: '❌ डेमो भुगतान प्रणाली स्थायी रूप से हटा दी गई है। कृपया आधिकारिक Razorpay या Cashfree चेकआउट से ₹100 भुगतान करें।' }), true;
   }
 
   if (urlPath === '/api/ai/analyze-crop' && req.method === 'POST') {

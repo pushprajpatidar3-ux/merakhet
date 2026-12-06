@@ -11,6 +11,7 @@
 ## 2. Schema & Automatic Migrations (`normalizeDbShape`)
 Core collections in `DEFAULT_DB`:
 - `users`, `sessions`, `cropListings`, `vayapariDirectory`, `vayapariRequests`, `storeOrders`, `subsidyApplications`, `feedbacks`
+- `commissionLedger`, `payoutRequests`, `partnerMessages`, `ownerCommissionEarned` — tracks idempotent flat **₹50** delivery commissions (`DELIVERY_FEE_INR = 50`), **10%** Zomato-style platform commission (`PLATFORM_COMMISSION_PCT = 10`, computed via `computeOrderEconomics`), merchant net shares (`merchantEarningsEarned`), and Option A UPI withdrawal requests (`paid` with UTR / `rejected` / `pending`). Legacy referral fields (`referralCode`, `referralCount`, `referralRewardEarned`) are stripped on load.
 - `customPrices` (`mandi`, `products`), `agentAutoApply` (locked `true` for autonomous AI pricing with empty `pendingAgentPrices` queues), `agentAuditLog`, `adminPinHash` (salted `scrypt`, replacing legacy plaintext `adminPin`; `verifyAdminPin` blocks the `'2026'` default in production if `ADMIN_PIN` env var and custom hash are absent)
 - `paymentConfig` (`provider`, Razorpay & Cashfree keys), `paymentOrders`
 - `aiConfig` (`provider`, Gemini & OpenAI keys/models)

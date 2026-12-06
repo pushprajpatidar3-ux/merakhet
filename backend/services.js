@@ -1,4 +1,4 @@
-const { loadDb, saveDb, generateReferralCode, computeDeliveryCommission } = require('../database/db');
+const { loadDb, saveDb, computeDeliveryCommission, computeOrderEconomics } = require('../database/db');
 const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../database/catalog');
 const { cleanText, hasDisallowedChars } = require('./security');
 const INDIA_LOCATIONS = require('../database/india-locations');
@@ -956,8 +956,15 @@ function auditAndRepairWebsiteDb(db) {
         const dp = (db.users || []).find(u => u && u.id === o.deliveredByUserId && u.role === 'delivery' && u.verifiedByAdmin === true && !u.suspended);
         if (dp) {
           const comm = computeDeliveryCommission(o.total);
+          const sub = Number(o.itemsSubtotal || 0) > 0 ? Number(o.itemsSubtotal) : Math.max(0, Number(o.total || 0) - Number(o.deliveryFee || 0));
+          const econ = computeOrderEconomics(sub);
+          const platComm = Number.isFinite(Number(o.platformCommissionAmount)) && Number(o.platformCommissionAmount) > 0
+            ? Math.round(Number(o.platformCommissionAmount))
+            : econ.platformCommissionAmount;
           o.deliveryCommissionAmount = comm;
           o.commissionCredited = true;
+          o.platformCommissionRate = 10;
+          o.platformCommissionAmount = platComm;
           dp.deliveredOrdersCount = Math.max(0, Number(dp.deliveredOrdersCount || 0)) + 1;
           dp.deliveryCommissionEarned = Math.max(0, Number(dp.deliveryCommissionEarned || 0)) + comm;
           if (!Array.isArray(db.commissionLedger)) db.commissionLedger = [];
@@ -970,24 +977,37 @@ function auditAndRepairWebsiteDb(db) {
             amount: comm,
             createdAt: o.deliveredAt || new Date().toISOString()
           });
-          pushFix(`डिलीवरी कमीशन ${o.id}`, '₹0', `₹${comm}`, 'बकाया डिलीवरी कमीशन ऑटो-क्रेडिट किया गया');
+          if (!o.platformCommissionCredited && platComm > 0) {
+            o.platformCommissionCredited = true;
+            db.ownerCommissionEarned = Math.max(0, Math.round(Number(db.ownerCommissionEarned || 0))) + platComm;
+            db.commissionLedger.unshift({
+              id: `PLAT-${o.id}`,
+              type: 'platform',
+              userId: 'admin-owner',
+              userName: 'वेबसाइट मालिक (10% Zomato कमीशन)',
+              orderId: o.id,
+              amount: platComm,
+              createdAt: o.deliveredAt || new Date().toISOString()
+            });
+          }
+          pushFix(`डिलीवरी कमीशन ${o.id}`, '₹0', `₹${comm}`, 'बकाया ₹50 डिलीवरी कमीशन व 10% वेबसाइट शुल्क ऑटो-क्रेडिट हुआ');
         }
       }
     }
   }
 
-  // Ensure users have referral codes, valid counters & sync directory suspended users
+  // Strip any legacy referral fields & ensure verification statuses on users
   const suspendedUserIds = new Set();
   for (const u of (db.users || [])) {
     if (!u || typeof u !== 'object') continue;
     if (u.suspended) suspendedUserIds.add(u.id);
-    if (!u.referralCode) {
-      u.referralCode = generateReferralCode(u.id || u.phone || u.name);
-      dbDirty = true;
-    }
-    const expectedReward = Math.floor(Math.max(0, Number(u.referralCount || 0)) / 10) * 50;
-    if (u.referralRewardEarned !== expectedReward) {
-      u.referralRewardEarned = expectedReward;
+    if ('referralCode' in u || 'referralCount' in u || 'referralRewardEarned' in u || 'referredUserPhones' in u) {
+      delete u.referralCode;
+      delete u.referralCount;
+      delete u.referralRewardEarned;
+      delete u.referredUserPhones;
+      delete u.referredByUserId;
+      delete u.referredByCode;
       dbDirty = true;
     }
     if ((u.role === 'vayapari' || u.role === 'delivery') && !u.verificationStatus) {
@@ -1133,19 +1153,18 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
     );
   }
 
-  // 4. User Personal Account Activity (Orders, Referrals, Commissions, Requests)
-  if (/मेरा|ऑर्डर|आवेदन|खाता|कमीशन|रेफरल|order|status|referral|commission|मेरे/.test(q)) {
+  // 4. User Personal Account Activity (Orders, Commissions, Payouts, Requests)
+  if (/मेरा|ऑर्डर|आवेदन|खाता|कमीशन|निकासी|upi|order|status|commission|payout|मेरे/.test(q)) {
     const myOrders = (db.storeOrders || []).filter(o => o.phone === user.phone);
     const myReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone || r.vayapariPhone === user.phone);
-    const refCount = Number(user.referralCount || 0);
-    const refEarned = Number(user.referralRewardEarned || 0);
     const delEarned = Number(user.deliveryCommissionEarned || 0);
+    const merchEarned = Number(user.merchantEarningsEarned || 0);
     return (
       `📋 **आपका लाइव खाता सारांश (${user.name}):**\n` +
       `🛒 **स्टोर ऑर्डर (${myOrders.length}):** ${myOrders.length ? myOrders.slice(0, 3).map(o => `${o.id} (₹${o.total} - ${o.status})`).join(', ') : 'अभी कोई ऑर्डर नहीं'}\n` +
-      `🤝 **व्यापारी अनुरोध (${myReqs.length}):** ${myReqs.length ? myReqs.slice(0, 2).map(r => `${r.crop} (${r.status})`).join(', ') : 'कोई लंबित अनुरोध नहीं'}\n` +
-      `🎁 **रेफरल (${refCount}/10 जुड़े):** कोड ${user.referralCode || '-'} • कमाई **₹${refEarned}** (10 यूजर जोड़ने पर ₹50)` +
-      (user.role === 'delivery' ? `\n🚚 **डिलीवरी कमीशन:** कुल कमाई **₹${delEarned}** (${user.deliveredOrdersCount || 0} डिलीवरी)` : '')
+      `🤝 **व्यापारी अनुरोध (${myReqs.length}):** ${myReqs.length ? myReqs.slice(0, 2).map(r => `${r.crop} (${r.status})`).join(', ') : 'कोई लंबित अनुरोध नहीं'}` +
+      (user.role === 'delivery' ? `\n🚚 **डिलीवरी कमीशन (₹50/डिलीवरी):** कुल कमाई **₹${delEarned}** (${user.deliveredOrdersCount || 0} डिलीवरी) • UPI: ${user.upiId || 'सेट नहीं'}` : '') +
+      (user.role === 'vayapari' ? `\n🏪 **दवाई/खाद नेट कमाई (10% वेबसाइट शुल्क बाद):** **₹${merchEarned}**` : '')
     );
   }
 
