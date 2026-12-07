@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>मेरा खेत (MeraKhet) - किसान का डिजिटल साथी</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23124727' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22V8'/%3E%3Cpath d='M12 8C12 4.5 9 2 5 2c0 4 2.5 6 7 6Z'/%3E%3Cpath d='M12 12c0-3.5 3-6 7-6 0 4-2.5 6-7 6Z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/styles.css?v=20261207g" />
+  <link rel="stylesheet" href="/styles.css?v=20261207k" />
 </head>
 <body>
   <header class="topbar">
@@ -79,14 +79,11 @@
             <span data-i18n="vayapariLoginTab">व्यापारी / दवाई-खाद दुकान</span>
           </button>
         </div>
-        <div id="admin-entry-wrap" style="display:flex;justify-content:flex-end;margin:-4px 0 12px;">
-          <button type="button" id="btn-open-admin-login" class="btn btn-outline btn-sm">👑 वेबसाइट मालिक / एडमिन (Admin)</button>
-        </div>
 
-        <!-- SHARED DIRECT MOBILE OTP VERIFICATION BAR (PASSWORD-FREE PHONE.EMAIL / FAST2SMS) -->
-        <div id="shared-otp-box" class="hidden" style="background:#eff6ff;padding:12px;border-radius:12px;border:1.5px solid #0284c7;margin-bottom:14px;">
-          <div style="font-size:13px;font-weight:800;color:#075985;margin-bottom:4px;">📲 डायरेक्ट मोबाइल OTP लॉगिन (पासवर्ड की ज़रूरत नहीं)</div>
-          <div id="auth-otp-info" style="font-size:12px;color:#0369a1;margin-bottom:8px;">नीचे अपना 10 अंकों का असली मोबाइल नंबर लिखें — OTP भेजें बटन दबाएं या सीधे मुख्य बटन से SMS OTP सत्यापित करें।</div>
+        <!-- SHARED DIRECT MOBILE OTP VERIFICATION BAR (MOUNTED DIRECTLY UNDER PHONE INPUT) -->
+        <div id="shared-otp-box" class="hidden" style="background:#eff6ff;padding:12px;border-radius:12px;border:1.5px solid #0284c7;">
+          <div style="font-size:13px;font-weight:800;color:#075985;margin-bottom:4px;">📲 डायरेक्ट मोबाइल OTP सत्यापन (पासवर्ड की ज़रूरत नहीं)</div>
+          <div id="auth-otp-info" style="font-size:12px;color:#0369a1;margin-bottom:8px;">👆 ऊपर लिखे 10 अंकों के मोबाइल नंबर पर फ्री SMS OTP भेजें (या नीचे मुख्य बटन दबाएं)।</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button type="button" id="btn-auth-send-otp" class="btn btn-primary btn-sm">📲 नंबर पर फ्री SMS OTP भेजें</button>
             <span id="auth-otp-verified-badge" class="badge hidden" style="background:#dcfce7;color:#14532d;font-weight:800;">✅ OTP सत्यापित</span>
@@ -114,6 +111,7 @@
               <label for="si-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
               <input id="si-phone" type="tel" maxlength="10" placeholder="जैसे: 9826011223" required />
             </div>
+            <div id="slot-otp-si" class="form-full"></div>
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
               <input id="si-hp" type="text" tabindex="-1" autocomplete="off" />
             </div>
@@ -146,6 +144,7 @@
               <label for="k-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
               <input id="k-phone" type="tel" maxlength="10" placeholder="जैसे: 9826011223" required />
             </div>
+            <div id="slot-otp-k" class="form-full"></div>
 
             <div>
               <label for="k-state" data-i18n="state">आपका राज्य कौन सा है?</label>
@@ -205,13 +204,25 @@
               <label for="v-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
               <input id="v-phone" type="tel" maxlength="10" placeholder="जैसे: 9826543210" required />
             </div>
+            <div id="slot-otp-v" class="form-full"></div>
 
             <div>
-              <label for="v-village">गाँव / मंडी का नाम</label>
-              <input id="v-village" type="text" maxlength="60" placeholder="जैसे: पिपरिया मंडी" required />
+              <label for="v-state" data-i18n="state">राज्य चुनें</label>
+              <select id="v-state" required></select>
             </div>
 
             <div>
+              <label for="v-district" data-i18n="district">जिला चुनें</label>
+              <select id="v-district" required></select>
+            </div>
+
+            <div class="form-full">
+              <label for="v-village-select" data-i18n="villageMandi">गाँव / मंडी का नाम</label>
+              <select id="v-village-select" required></select>
+              <input id="v-village" class="hidden" type="text" maxlength="60" placeholder="अपने गाँव / मंडी का नाम लिखें" style="margin-top:8px;" />
+            </div>
+
+            <div class="form-full">
               <label for="v-address" data-i18n="address">पूरा पता</label>
               <input id="v-address" type="text" maxlength="200" placeholder="मंडी रोड, जिला, राज्य" required />
             </div>
@@ -350,8 +361,8 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/india-locations.js?v=20261207j"></script>
-  <script src="/i18n.js?v=20261207j"></script>
-  <script src="/app.js?v=20261207j"></script>
+  <script src="/india-locations.js?v=20261207k"></script>
+  <script src="/i18n.js?v=20261207k"></script>
+  <script src="/app.js?v=20261207k"></script>
 </body>
 </html>

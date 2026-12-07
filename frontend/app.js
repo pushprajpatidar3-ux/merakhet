@@ -242,6 +242,12 @@
   function renderOtpBox() {
     const box = $('shared-otp-box');
     if (!box) return;
+    const isAdmin = authRole === 'admin' && isAdminRoute();
+    const targetSlotId = authMode === 'signin' ? 'slot-otp-si' : (authRole === 'vayapari' ? 'slot-otp-v' : 'slot-otp-k');
+    const targetSlot = !isAdmin ? $(targetSlotId) : null;
+    if (targetSlot && box.parentNode !== targetSlot) {
+      targetSlot.appendChild(box);
+    }
     const show = isOtpRequiredNow();
     box.classList.toggle('hidden', !show);
     if (!show) return;
@@ -265,8 +271,8 @@
     }
     if (infoEl) {
       infoEl.textContent = cfg.provider === 'phone_email'
-        ? 'पासवर्ड की ज़रूरत नहीं — 10 अंकों का असली नंबर लिखकर नीचे या मुख्य बटन दबाएं और SMS OTP सत्यापित करें।'
-        : 'पासवर्ड की ज़रूरत नहीं — 10 अंकों का असली नंबर लिखकर 6-अंकीय SMS OTP मंगाएं और दर्ज करें।';
+        ? '👆 ऊपर लिखे 10 अंकों के नंबर पर फ्री SMS OTP भेजें (या नीचे मुख्य बटन दबाएं — पासवर्ड की ज़रूरत नहीं)।'
+        : '👆 ऊपर लिखे 10 अंकों के नंबर पर 6-अंकीय SMS OTP मंगाएं और दर्ज करें।';
     }
   }
 
@@ -420,18 +426,146 @@
   const activeLocationRefreshers = [];
   function attachSelectSearch(selectEl, placeholder) {
     if (!selectEl) return () => {};
-    let searchEl = selectEl._searchInput;
-    if (!searchEl || !searchEl.isConnected) {
-      searchEl = document.createElement('input');
-      searchEl.type = 'search';
-      searchEl.className = 'select-search-box';
-      searchEl.placeholder = placeholder || '🔍 खोजें...';
-      searchEl.setAttribute('aria-label', placeholder || 'Search options');
-      selectEl.parentNode.insertBefore(searchEl, selectEl);
-      selectEl._searchInput = searchEl;
-    } else if (placeholder) {
-      searchEl.placeholder = placeholder;
+    if (selectEl._comboInitialized && typeof selectEl._syncSearchOptions === 'function') {
+      if (placeholder && selectEl._comboSearch) selectEl._comboSearch.placeholder = placeholder;
+      selectEl._syncSearchOptions(false);
+      return selectEl._syncSearchOptions;
     }
+
+    if (!window._mkComboDocBound) {
+      window._mkComboDocBound = true;
+      document.addEventListener('click', e => {
+        document.querySelectorAll('.mk-combo.open').forEach(el => {
+          if (!el.contains(e.target)) {
+            el.classList.remove('open');
+            const p = el.querySelector('.mk-combo-panel');
+            const t = el.querySelector('.mk-combo-trigger');
+            if (p) p.classList.add('hidden');
+            if (t) t.setAttribute('aria-expanded', 'false');
+          }
+        });
+      });
+    }
+
+    const wrap = document.createElement('div');
+    wrap.className = 'mk-combo';
+    selectEl.parentNode.insertBefore(wrap, selectEl);
+    wrap.appendChild(selectEl);
+    selectEl.classList.add('mk-combo-native');
+    selectEl.tabIndex = -1;
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'mk-combo-trigger';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.innerHTML = '<span class="mk-combo-label"></span><span class="mk-combo-arrow">🔍 ▾</span>';
+
+    const panel = document.createElement('div');
+    panel.className = 'mk-combo-panel hidden';
+    panel.setAttribute('role', 'listbox');
+
+    const searchEl = document.createElement('input');
+    searchEl.type = 'search';
+    searchEl.className = 'mk-combo-search';
+    searchEl.placeholder = placeholder || '🔍 लिखकर खोजें...';
+    searchEl.setAttribute('aria-label', placeholder || 'Search options');
+
+    const listEl = document.createElement('div');
+    listEl.className = 'mk-combo-list';
+
+    panel.appendChild(searchEl);
+    panel.appendChild(listEl);
+    wrap.appendChild(trigger);
+    wrap.appendChild(panel);
+
+    const updateTriggerLabel = () => {
+      const lbl = trigger.querySelector('.mk-combo-label');
+      if (!lbl) return;
+      const selOpt = selectEl.selectedOptions && selectEl.selectedOptions[0];
+      lbl.textContent = selOpt ? selOpt.textContent : (selectEl.options[0] ? selectEl.options[0].textContent : (placeholder || 'चुनें...'));
+    };
+
+    const closePanel = () => {
+      wrap.classList.remove('open');
+      panel.classList.add('hidden');
+      trigger.setAttribute('aria-expanded', 'false');
+    };
+
+    const renderList = (query = '') => {
+      const specs = selectEl._allOptSpecs || [];
+      const q = String(query || '').trim().toLowerCase();
+      const filtered = !q
+        ? specs
+        : specs.filter(o => o.value === '__custom__' || `${o.text} ${o.en}`.toLowerCase().includes(q));
+      const cur = selectEl.value;
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="mk-combo-empty">कोई मिलता विकल्प नहीं मिला</div>';
+        return;
+      }
+      listEl.innerHTML = filtered.map(o => `
+        <button type="button" class="mk-combo-opt${o.value === cur ? ' selected' : ''}" data-val="${escapeHtml(o.value)}" role="option" aria-selected="${o.value === cur ? 'true' : 'false'}">
+          <span>${escapeHtml(o.text)}</span>
+          ${o.value === cur ? '<span>✓</span>' : ''}
+        </button>
+      `).join('');
+      listEl.querySelectorAll('.mk-combo-opt').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.val;
+          if (selectEl.value !== val) {
+            selectEl.value = val;
+            updateTriggerLabel();
+            selectEl.dispatchEvent(new Event('change'));
+          } else {
+            updateTriggerLabel();
+          }
+          closePanel();
+        });
+      });
+    };
+
+    const openPanel = () => {
+      document.querySelectorAll('.mk-combo.open').forEach(el => {
+        if (el !== wrap) {
+          el.classList.remove('open');
+          const p = el.querySelector('.mk-combo-panel');
+          const t = el.querySelector('.mk-combo-trigger');
+          if (p) p.classList.add('hidden');
+          if (t) t.setAttribute('aria-expanded', 'false');
+        }
+      });
+      wrap.classList.add('open');
+      panel.classList.remove('hidden');
+      trigger.setAttribute('aria-expanded', 'true');
+      searchEl.value = '';
+      renderList('');
+      searchEl.focus();
+    };
+
+    trigger.addEventListener('click', () => {
+      if (wrap.classList.contains('open')) closePanel();
+      else openPanel();
+    });
+
+    searchEl.addEventListener('input', () => renderList(searchEl.value));
+    searchEl.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closePanel();
+        trigger.focus();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const firstOpt = listEl.querySelector('.mk-combo-opt');
+        if (firstOpt) firstOpt.click();
+      }
+    });
+
+    selectEl.addEventListener('change', updateTriggerLabel);
+    selectEl.addEventListener('invalid', e => {
+      e.preventDefault();
+      openPanel();
+      showToast('⚠️ कृपया सूची में से विकल्प चुनें।');
+    });
 
     const syncOptions = (clearQuery = false) => {
       if (clearQuery) searchEl.value = '';
@@ -440,31 +574,13 @@
         text: o.textContent,
         en: (o.dataset && o.dataset.en) || ''
       }));
+      updateTriggerLabel();
+      if (wrap.classList.contains('open')) renderList(searchEl.value);
     };
+
+    selectEl._comboInitialized = true;
+    selectEl._comboSearch = searchEl;
     selectEl._syncSearchOptions = syncOptions;
-
-    if (!searchEl._boundFilter) {
-      searchEl._boundFilter = true;
-      searchEl.addEventListener('input', () => {
-        const specs = selectEl._allOptSpecs || [];
-        const q = searchEl.value.trim().toLowerCase();
-        const prevVal = selectEl.value;
-        const filtered = !q
-          ? specs
-          : specs.filter(o => !o.value || o.value === '__custom__' || `${o.text} ${o.en}`.toLowerCase().includes(q));
-        selectEl.innerHTML = filtered.map(o =>
-          `<option value="${escapeHtml(o.value)}"${o.en ? ` data-en="${escapeHtml(o.en)}"` : ''}>${escapeHtml(o.text)}</option>`
-        ).join('');
-        const realMatches = filtered.filter(o => o.value && o.value !== '__custom__');
-        if (q && q.length >= 2 && realMatches.length === 1 && selectEl.value !== realMatches[0].value) {
-          selectEl.value = realMatches[0].value;
-          selectEl.dispatchEvent(new Event('change'));
-        } else if (filtered.some(o => o.value === prevVal)) {
-          selectEl.value = prevVal;
-        }
-      });
-    }
-
     syncOptions(false);
     return syncOptions;
   }
@@ -682,7 +798,6 @@
 
     if ($('auth-mode-tabs')) $('auth-mode-tabs').classList.toggle('hidden', isAdmin);
     if ($('auth-role-tabs')) $('auth-role-tabs').classList.toggle('hidden', isAdmin);
-    if ($('admin-entry-wrap')) $('admin-entry-wrap').classList.toggle('hidden', isAdmin);
 
     if ($('mode-signup')) $('mode-signup').classList.toggle('active', authMode === 'signup');
     if ($('mode-signin')) $('mode-signin').classList.toggle('active', authMode === 'signin');
@@ -715,12 +830,6 @@
   if ($('mode-signin')) $('mode-signin').addEventListener('click', () => { authMode = 'signin'; if (authRole === 'admin') authRole = 'kissan'; renderAuthForms(); });
   $('tab-kissan').addEventListener('click', () => switchAuthTab('kissan'));
   $('tab-vayapari').addEventListener('click', () => switchAuthTab('vayapari'));
-  if ($('btn-open-admin-login')) {
-    $('btn-open-admin-login').addEventListener('click', () => {
-      window.location.hash = '#admin';
-      syncAdminRoute();
-    });
-  }
   if ($('btn-admin-back')) {
     $('btn-admin-back').addEventListener('click', () => {
       if (window.history && window.history.replaceState) {
@@ -739,6 +848,15 @@
         districtSel: $('k-district'),
         villageSel: $('k-village-select'),
         villageCustomInput: $('k-village')
+      })
+    : null;
+
+  const vayapariPicker = ($('v-state') && $('v-district') && $('v-village-select'))
+    ? setupLocationPicker({
+        stateSel: $('v-state'),
+        districtSel: $('v-district'),
+        villageSel: $('v-village-select'),
+        villageCustomInput: $('v-village')
       })
     : null;
 
@@ -908,8 +1026,15 @@
     if (authRole === 'vayapari') {
       const phone = $('v-phone').value.trim();
       const name = $('v-name').value.trim();
-      if (!name || !$('v-village').value.trim() || !$('v-address').value.trim()) {
-        showToast('❌ कृपया नाम, गाँव/मंडी और पूरा पता भरें।');
+      const vLoc = vayapariPicker
+        ? vayapariPicker.getValues()
+        : {
+            village: $('v-village') ? $('v-village').value.trim() : '',
+            district: $('v-district') ? $('v-district').value.trim() : '',
+            state: $('v-state') ? $('v-state').value.trim() : ''
+          };
+      if (!name || !vLoc.village || !$('v-address').value.trim()) {
+        showToast('❌ कृपया नाम, राज्य/जिला/गाँव और पूरा पता भरें।');
         return;
       }
       if (!validateAuthPhoneClient(phone)) return;
@@ -917,7 +1042,9 @@
         name,
         phone,
         sellerType: $('v-seller-type') ? $('v-seller-type').value : 'crop_buyer',
-        village: $('v-village').value.trim(),
+        state: vLoc.state,
+        district: vLoc.district,
+        village: vLoc.village,
         address: $('v-address').value.trim(),
         website_hp: $('v-hp').value
       };
@@ -2936,8 +3063,8 @@
               <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:14px;color:#7f1d1d;font-size:14px;">
                 <strong>🔴 लाइव UPI / कार्ड पेमेंट गेटवे (Razorpay / Cashfree) अभी सेट नहीं है</strong>
                 <p style="margin-top:8px;line-height:1.6;">
-                  असली ₹1 UPI (PhonePe, GPay, Paytm, QR) और क्रेडिट/डेबिट कार्ड भुगतान के लिए वेबसाइट मालिक को
-                  <strong>एडमिन पोर्टल (💳 पेमेंट गेटवे)</strong> या Vercel Environment Variables में Razorpay
+                  असली ₹1 UPI (PhonePe, GPay, Paytm, QR) और क्रेडिट/डेबिट कार्ड भुगतान के लिए सिस्टम एडमिन को
+                  <strong>पेमेंट सेटिंग</strong> या Vercel Environment Variables में Razorpay
                   <code>Key ID + Key Secret</code> या Cashfree <code>App ID + Secret Key</code> जोड़ना होगा।
                 </p>
               </div>
@@ -2950,7 +3077,7 @@
           <div class="notice-badge">✅ ${T('aiUnlockedNote')} ${receiptBadge}</div>
           ${!aiCfg.liveReady ? `
             <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:12px;margin-bottom:12px;color:#7f1d1d;font-size:13px;">
-              ⚠️ <strong>असली AI विज़न सेवा (Gemini / OpenAI) अभी सेट नहीं है:</strong> वेबसाइट मालिक को एडमिन पोर्टल (<code>📸 AI विज़न</code>) में API कुंजी जोड़नी होगी ताकि असली फोटो देखकर रोग पहचाना जा सके।
+              ⚠️ <strong>असली AI विज़न सेवा (Gemini / OpenAI) अभी सेट नहीं है:</strong> सिस्टम एडमिन द्वारा AI विज़न कुंजी सक्रिय किए जाने के बाद असली फोटो देखकर रोग पहचाना जा सकेगा।
             </div>
           ` : ''}
           <div class="form-grid">
@@ -4104,19 +4231,16 @@
           </div>
           <div>
             <label for="vp-state">राज्य</label>
-            <select id="vp-state">
-              <option value="">-- चुनें --</option>
-              ${(locData.states || []).map(s => `<option value="${escapeHtml(s.hi)}" ${s.hi === u.state || s.en === u.state ? 'selected' : ''}>${escapeHtml(s.hi)} (${escapeHtml(s.en)})</option>`).join('')}
-            </select>
+            <select id="vp-state"></select>
           </div>
           <div>
             <label for="vp-district">जिला</label>
-            <input id="vp-district" list="vp-district-list" type="text" maxlength="60" value="${escapeHtml(u.district || '')}" placeholder="🔍 जिला खोजें या लिखें (जैसे: इंदौर)" />
-            <datalist id="vp-district-list"></datalist>
+            <select id="vp-district"></select>
           </div>
           <div>
-            <label for="vp-village">गाँव / मंडी / कस्बे का नाम</label>
-            <input id="vp-village" type="text" maxlength="60" value="${escapeHtml(u.village || '')}" required />
+            <label for="vp-village-select">गाँव / मंडी / कस्बे का नाम</label>
+            <select id="vp-village-select"></select>
+            <input id="vp-village" class="hidden" type="text" maxlength="60" placeholder="अपने गाँव / मंडी का नाम लिखें" style="margin-top:8px;" />
           </div>
           <div>
             <label for="vp-timings">खुलने का समय</label>
@@ -4184,35 +4308,39 @@
       </div>
     `;
 
-    const syncVpStateSearch = attachSelectSearch($('vp-state'), '🔍 राज्य खोजें (Search State)...');
-    const populateVpDistrictList = () => {
-      const sVal = $('vp-state') ? $('vp-state').value : '';
-      const sObj = (locData.states || []).find(s => s.hi === sVal || s.en === sVal);
-      const list = sObj ? (sObj.districts || []).map(locData.parseDistrictEntry) : [];
-      if ($('vp-district-list')) {
-        $('vp-district-list').innerHTML = list.map(d => `<option value="${escapeHtml(d.hi)}">${escapeHtml(d.hi)} (${escapeHtml(d.en)})</option>`).join('');
-      }
-    };
-    if ($('vp-state')) {
-      syncVpStateSearch(false);
-      populateVpDistrictList();
-      $('vp-state').addEventListener('change', populateVpDistrictList);
-    }
+    const vpLocPicker = ($('vp-state') && $('vp-district') && $('vp-village-select'))
+      ? setupLocationPicker({
+          stateSel: $('vp-state'),
+          districtSel: $('vp-district'),
+          villageSel: $('vp-village-select'),
+          villageCustomInput: $('vp-village'),
+          initialState: u.state || '',
+          initialDistrict: u.district || '',
+          initialVillage: u.village || ''
+        })
+      : null;
 
     $('vap-profile-form').addEventListener('submit', async e => {
       e.preventDefault();
       const btn = $('btn-save-vap');
       btn.disabled = true;
       const stockedCategories = [...document.querySelectorAll('.vp-stock-cat:checked')].map(el => el.value);
+      const vpLoc = vpLocPicker
+        ? vpLocPicker.getValues()
+        : {
+            state: $('vp-state') ? $('vp-state').value.trim() : '',
+            district: $('vp-district') ? $('vp-district').value.trim() : '',
+            village: $('vp-village') ? $('vp-village').value.trim() : ''
+          };
       try {
         const res = await api('/api/vayapari/profile', {
           method: 'POST',
           body: JSON.stringify({
             sellerType: $('vp-seller-type').value,
             name: $('vp-name').value.trim(),
-            state: $('vp-state').value.trim(),
-            district: $('vp-district').value.trim(),
-            village: $('vp-village').value.trim(),
+            state: vpLoc.state,
+            district: vpLoc.district,
+            village: vpLoc.village,
             timings: $('vp-timings').value.trim(),
             address: $('vp-address').value.trim(),
             cropsBuying: $('vp-crops').value.trim(),

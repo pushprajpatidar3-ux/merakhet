@@ -2,6 +2,12 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-07] Public Owner Button Removal, Phone-Docked OTP & In-Dropdown Option-Bar Search
+- **Action:** Removed `#admin-entry-wrap` / `#btn-open-admin-login` from the public login/signup screen in [`frontend/index.html`](../frontend/index.html) & [`frontend/app.js`](../frontend/app.js) while keeping `/#admin` accessible privately for the owner.
+- **Action:** Docked `#shared-otp-box` dynamically into `#slot-otp-si`, `#slot-otp-k`, and `#slot-otp-v` directly beneath each mobile number input across Sign In, Kissan Sign Up, and Vayapari Sign Up.
+- **Action:** Replaced separate stacked select search inputs with unified `.mk-combo` dropdown comboboxes (`attachSelectSearch` in [`frontend/app.js`](../frontend/app.js) & [`frontend/styles.css`](../frontend/styles.css)) featuring `.mk-combo-search` inside the opened option list across State, District & Village pickers (also added to `#form-vayapari` & `#vap-profile-form`); bumped `?v=20261207k`.
+- **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
+
 ## [2026-12-07] Subscription Price Updated to ₹1 (`100` paise)
 - **Action:** Updated AI Crop & Soil Doctor subscription price from `₹100` (`10000` paise) to `₹1` (`100` paise) across [`backend/payments.js`](../backend/payments.js), [`backend/routes/farmer.js`](../backend/routes/farmer.js), [`database/db.js`](../database/db.js), [`frontend/index.html`](../frontend/index.html), [`frontend/app.js`](../frontend/app.js), [`frontend/i18n.js`](../frontend/i18n.js), [`tests/mock_gateway_preload.js`](../tests/mock_gateway_preload.js), [`tests/test_payments_v3.js`](../tests/test_payments_v3.js), [`AGENTS.md`](../AGENTS.md), [`README.md`](../README.md), [`.env.example`](../.env.example), and `wiki/`; bumped `?v=20261207j`.
 - **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).

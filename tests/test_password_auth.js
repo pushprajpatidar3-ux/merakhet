@@ -134,7 +134,7 @@ async function testAuthHttpFlows() {
     for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password', 'si-password', 'k-password', 'v-password', 'toggle-pw-btn', 'k-pw-status', 'v-pw-status']) {
       assert(!html.includes(removed), `HTML must not contain ${removed}`);
     }
-    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'डायरेक्ट मोबाइल OTP लॉगिन']) {
+    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'डायरेक्ट मोबाइल OTP सत्यापन']) {
       assert(html.includes(present), `HTML must contain ${present}`);
     }
     assert(appJs.includes('submitActiveAuthForm') && appJs.includes('startOtpFlowForPhone') && !appJs.includes('si-password'), 'Frontend JS must use 1-click Direct OTP auth without passwords');

@@ -147,8 +147,10 @@ async function runTests() {
     assert(!html.includes('hdr-account') && !html.includes('hdr-settings') && !html.includes('hdr-feedback'), 'Topbar must not duplicate drawer utility buttons');
     assert(html.includes('nav-account') && html.includes('nav-feedback') && html.includes('nav-settings') && html.includes('btn-logout'), 'Three-line drawer must contain Account, Feedback, Settings & Logout');
     assert(html.includes('chat-fab') && html.includes('chat-logo-fab'), 'Single right-side AI chatbot logo must exist');
-    assert(html.includes('btn-open-admin-login'), 'Visible Admin login trigger must exist');
-    assert(appJs.includes('attachSelectSearch') && appJs.includes('adm-tab-control'), 'State/district search and full Admin Keep/Remove control tab must exist');
+    assert(!html.includes('btn-open-admin-login') && !html.includes('admin-entry-wrap'), 'Public auth screen must hide owner/admin button cleanly behind /#admin');
+    assert(html.includes('slot-otp-si') && html.includes('slot-otp-k') && html.includes('slot-otp-v'), 'OTP box slots must sit directly below phone inputs on all user auth tabs');
+    assert(html.includes('v-state') && html.includes('v-district') && html.includes('v-village-select'), 'Trader/shop signup must provide State/District/Village selectors');
+    assert(appJs.includes('attachSelectSearch') && appJs.includes('mk-combo-panel') && appJs.includes('mk-combo-search') && appJs.includes('adm-tab-control'), 'Unified searchable option-bar comboboxes and Admin control tab must exist');
     assert(!appJs.includes('btn-run-price-agent') && !appJs.includes('chk-agent-auto') && !appJs.includes('रिव्यू मोड'), 'Admin Price Agent must not contain review mode UI');
     assert(appJs.includes('btn-run-agent-auto') && appJs.includes('AI प्राइस एजेंट') && appJs.includes('क्लिक करने की ज़रूरत नहीं'), 'Zero-click Autonomous AI Price Agent UI must exist');
     assert(appJs.includes('mandi-district') && appJs.includes('mandi-tier') && appJs.includes('mandi-rate-table'), 'Mandi UI must expose State/District/Mandi-size filters and crop rate table');
