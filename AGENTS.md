@@ -33,7 +33,7 @@ Never reverse dependencies (`database/` cannot import `routes/` or `services.js`
 - **Zero Demo / Fake Data:** No `allowDemoCheckout`, no `MKDEMO-`, no hardcoded fake traders/listings/weather, no fake `greenRatio` AI guesses.
 - **No Tehsil / Pin Code / Aadhaar / Fake Numbers / Subsidy Calculator / n8n URLs:** Strict Indian mobile format + repeated/sequential fake-number blocker + Direct Passwordless SMS OTP login/signup (Phone.Email / Fast2SMS single-use `otpProofToken`, fail-closed `403` without OTP) + Admin `#a-pin` (`ADMIN_PIN` / `scrypt`).
 - **No In-App Delivery / Third-Party Brand System:** Store shows real Admin-verified local shops (`findNearbyStoreLocations` / `/api/store/nearby-shops`), district mandis, and Google Maps / Govt PMKSK links honestly (never fabricating local shops).
-- **Crop-Only AI Crop Doctor:** Requires verified ₹100 Razorpay/Cashfree subscription AND configured Gemini/OpenAI Vision (`isCropPhoto: true` strictly enforced; HTTP `422` on non-crop photos).
+- **Crop-Only AI Crop Doctor:** Requires verified ₹1 Razorpay/Cashfree subscription AND configured Gemini/OpenAI Vision (`isCropPhoto: true` strictly enforced; HTTP `422` on non-crop photos).
 - **Slow Rural Internet & CSP Compliance:** Zero external build tools or frontend bundlers; zero inline `<script>` / `onclick=` attributes (`script-src 'self'` + Cloudflare Turnstile `challenges.cloudflare.com` + Razorpay/Cashfree SDKs only).
 
 ## 5. Deep Knowledge Routing

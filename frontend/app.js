@@ -1118,7 +1118,7 @@
             state.user = cfRes.user;
             if (state.overview) state.overview.pendingPaymentOrder = null;
             openView('ai-doctor');
-            showToast(`🎉 ₹100 Cashfree भुगतान सफल (${cfRes.receipt.transactionId})! AI फसल व मिट्टी डॉक्टर अनलॉक हो गया।`, 6000);
+            showToast(`🎉 ₹1 Cashfree भुगतान सफल (${cfRes.receipt.transactionId})! AI फसल व मिट्टी डॉक्टर अनलॉक हो गया।`, 6000);
             return;
           }
         } catch (err) {
@@ -2135,7 +2135,7 @@
             <strong>🏪 खाता व सुविधा स्थिति</strong>
             <div style="font-size:13px;color:var(--muted);margin-top:6px;">
               ${u.role === 'kissan'
-                ? (u.aiSubscribed ? '✅ AI फसल व मिट्टी डॉक्टर (₹100) सक्रिय है' : '📸 AI डॉक्टर अनलॉक करने के लिए ₹100 सदस्यता लें')
+                ? (u.aiSubscribed ? '✅ AI फसल व मिट्टी डॉक्टर (₹1) सक्रिय है' : '📸 AI डॉक्टर अनलॉक करने के लिए ₹1 सदस्यता लें')
                 : (u.verifiedByAdmin ? '✅ Admin द्वारा सत्यापित खाता' : '⏳ Admin सत्यापन लंबित')}
             </div>
           </div>
@@ -2918,7 +2918,7 @@
             </div>
             ${payCfg.liveReady ? `
               <div class="notice-badge" style="font-size:13px;">
-                🔒 <strong>सुरक्षित ऑनलाइन पेमेंट (${escapeHtml(providerLabel)}):</strong> ₹100 का भुगतान PhonePe, Google Pay, Paytm, BHIM UPI, QR कोड या क्रेडिट/डेबिट कार्ड से करें।
+                🔒 <strong>सुरक्षित ऑनलाइन पेमेंट (${escapeHtml(providerLabel)}):</strong> ₹1 का भुगतान PhonePe, Google Pay, Paytm, BHIM UPI, QR कोड या क्रेडिट/डेबिट कार्ड से करें।
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0 14px;">
                 <span class="badge">📱 PhonePe / GPay / Paytm</span>
@@ -2927,7 +2927,7 @@
                 <span class="badge">🏦 नेट बैंकिंग</span>
               </div>
               <button type="button" id="btn-pay-gateway" class="btn btn-gold btn-block" style="font-size:17px;padding:13px;">
-                🔒 ₹100 भुगतान करें (${escapeHtml(providerLabel)} UPI / कार्ड)
+                🔒 ₹1 भुगतान करें (${escapeHtml(providerLabel)} UPI / कार्ड)
               </button>
               <button type="button" id="btn-sync-payment" class="btn btn-outline btn-block ${pendingOrd ? '' : 'hidden'}" style="margin-top:10px;">
                 🔄 पिछला भुगतान स्थिति जांचें ${pendingOrd ? `(${escapeHtml(pendingOrd.orderId)})` : ''}
@@ -2936,7 +2936,7 @@
               <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:14px;color:#7f1d1d;font-size:14px;">
                 <strong>🔴 लाइव UPI / कार्ड पेमेंट गेटवे (Razorpay / Cashfree) अभी सेट नहीं है</strong>
                 <p style="margin-top:8px;line-height:1.6;">
-                  असली ₹100 UPI (PhonePe, GPay, Paytm, QR) और क्रेडिट/डेबिट कार्ड भुगतान के लिए वेबसाइट मालिक को
+                  असली ₹1 UPI (PhonePe, GPay, Paytm, QR) और क्रेडिट/डेबिट कार्ड भुगतान के लिए वेबसाइट मालिक को
                   <strong>एडमिन पोर्टल (💳 पेमेंट गेटवे)</strong> या Vercel Environment Variables में Razorpay
                   <code>Key ID + Key Secret</code> या Cashfree <code>App ID + Secret Key</code> जोड़ना होगा।
                 </p>
@@ -2987,7 +2987,7 @@
               state.user = res.user;
               if (state.overview) state.overview.pendingPaymentOrder = null;
               renderAiDoctorView(root);
-              showToast(`🎉 ₹100 भुगतान सत्यापित (${res.receipt.transactionId})! अब फसल की फोटो खींचकर जांच करें।`, 6000);
+              showToast(`🎉 ₹1 भुगतान सत्यापित (${res.receipt.transactionId})! अब फसल की फोटो खींचकर जांच करें।`, 6000);
             } else {
               showToast('ℹ️ ' + ((res && res.message) || 'भुगतान अभी पूरा नहीं हुआ है।'));
             }
@@ -3032,7 +3032,7 @@
                   amount: order.amountPaise,
                   currency: order.currency || 'INR',
                   name: 'मेरा खेत (MeraKhet)',
-                  description: 'AI फसल डॉक्टर ₹100 सब्सक्रिप्शन',
+                  description: 'AI फसल डॉक्टर ₹1 सब्सक्रिप्शन',
                   order_id: order.orderId,
                   prefill: order.prefill || {},
                   theme: { color: '#1b6d3b' },
@@ -3055,7 +3055,7 @@
                       state.user = verified.user;
                       if (state.overview) state.overview.pendingPaymentOrder = null;
                       renderAiDoctorView(root);
-                      showToast(`🎉 Razorpay ₹100 भुगतान सफल (${verified.receipt.transactionId})! अब फसल की फोटो खींचें।`, 6500);
+                      showToast(`🎉 Razorpay ₹1 भुगतान सफल (${verified.receipt.transactionId})! अब फसल की फोटो खींचें।`, 6500);
                     } catch (err) {
                       if ($('btn-pay-gateway')) $('btn-pay-gateway').disabled = false;
                       showToast('❌ सत्यापन त्रुटि: ' + err.message, 6000);
@@ -3090,7 +3090,7 @@
                 state.user = verified.user;
                 if (state.overview) state.overview.pendingPaymentOrder = null;
                 renderAiDoctorView(root);
-                showToast(`🎉 Cashfree ₹100 भुगतान सफल (${verified.receipt.transactionId})! अब फसल की फोटो खींचें।`, 6500);
+                showToast(`🎉 Cashfree ₹1 भुगतान सफल (${verified.receipt.transactionId})! अब फसल की फोटो खींचें।`, 6500);
                 return;
               }
             } catch (err) {
@@ -3705,7 +3705,7 @@
         const origin = window.location.origin;
         body.innerHTML = `
           <div class="card">
-            <h3 style="margin-bottom:8px;">💳 ₹100 AI फसल डॉक्टर — असली UPI & कार्ड पेमेंट गेटवे सेटअप</h3>
+            <h3 style="margin-bottom:8px;">💳 ₹1 AI फसल डॉक्टर — असली UPI & कार्ड पेमेंट गेटवे सेटअप</h3>
             <div class="notice-badge" style="margin-bottom:14px;">
               ${pg.liveReady
                 ? `🟢 <strong>सक्रिय गेटवे:</strong> ${escapeHtml(String(pg.provider || '').toUpperCase())} ${pg.provider === 'razorpay' ? `(${escapeHtml(pg.razorpayKeyPreview)})` : `(${escapeHtml(pg.cashfreeMode)} • ${escapeHtml(pg.cashfreeAppIdPreview)})`}`
@@ -3774,11 +3774,11 @@
               <ol style="padding-left:20px;margin-top:6px;font-size:13px;line-height:1.7;">
                 <li><strong>Razorpay (https://dashboard.razorpay.com)</strong> या <strong>Cashfree (https://merchant.cashfree.com)</strong> पर अपना बैंक खाता KYC पूरा करें।</li>
                 <li>Dashboard → Settings → API Keys में जाकर <code>Key ID + Key Secret</code> जनरेट करें।</li>
-                <li>ऊपर पेस्ट करके <strong>"सेव करें व कनेक्शन जांचें"</strong> दबाएं — तुरंत AI Crop Doctor पर UPI, QR और कार्ड से असली ₹100 भुगतान शुरू हो जाएगा!</li>
+                <li>ऊपर पेस्ट करके <strong>"सेव करें व कनेक्शन जांचें"</strong> दबाएं — तुरंत AI Crop Doctor पर UPI, QR और कार्ड से असली ₹1 भुगतान शुरू हो जाएगा!</li>
               </ol>
             </div>
 
-            <h4 style="margin:16px 0 8px;">🧾 ₹100 सब्सक्रिप्शन ऑर्डर रिकॉर्ड (${orders.length})</h4>
+            <h4 style="margin:16px 0 8px;">🧾 ₹1 सब्सक्रिप्शन ऑर्डर रिकॉर्ड (${orders.length})</h4>
             ${orders.length ? `
               <div class="cards-grid">
                 ${orders.map(o => `
@@ -3787,7 +3787,7 @@
                     <strong>${escapeHtml(o.userName || 'किसान')} (${escapeHtml(o.phone || '-')})</strong>
                     <div style="font-size:12px;color:var(--muted);">Order: ${escapeHtml(o.orderId)}</div>
                     ${o.paymentId ? `<div style="font-size:12px;color:var(--green-dark);">Payment ID: ${escapeHtml(o.paymentId)} (${escapeHtml(o.method || '')})</div>` : ''}
-                    <div class="price-big">₹${escapeHtml(o.amount || 100)}</div>
+                    <div class="price-big">₹${escapeHtml(o.amount || 1)}</div>
                   </div>
                 `).join('')}
               </div>

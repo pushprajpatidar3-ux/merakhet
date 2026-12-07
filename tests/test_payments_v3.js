@@ -50,11 +50,11 @@ async function runUnitTests() {
   let capturedCalled = false;
   const mockRzpAuthFetch = async (u, o = {}) => {
     if (String(u).endsWith(`/v1/payments/${paymentId}`) && (!o.method || o.method === 'GET')) {
-      return { ok: true, json: async () => ({ id: paymentId, order_id: orderId, amount: 10000, currency: 'INR', status: 'authorized', method: 'card', card: { network: 'Visa', last4: '4242' } }) };
+      return { ok: true, json: async () => ({ id: paymentId, order_id: orderId, amount: 100, currency: 'INR', status: 'authorized', method: 'card', card: { network: 'Visa', last4: '4242' } }) };
     }
     if (String(u).endsWith(`/v1/payments/${paymentId}/capture`) && o.method === 'POST') {
       capturedCalled = true;
-      return { ok: true, json: async () => ({ id: paymentId, order_id: orderId, amount: 10000, currency: 'INR', status: 'captured', method: 'card', card: { network: 'Visa', last4: '4242' } }) };
+      return { ok: true, json: async () => ({ id: paymentId, order_id: orderId, amount: 100, currency: 'INR', status: 'captured', method: 'card', card: { network: 'Visa', last4: '4242' } }) };
     }
     throw new Error('Unexpected URL ' + u);
   };
@@ -76,7 +76,7 @@ async function runUnitTests() {
     orderId,
     fetchFn: async () => ({
       ok: true,
-      json: async () => ({ items: [{ id: paymentId, status: 'captured', amount: 10000, currency: 'INR', method: 'upi', vpa: 'ok@sbi' }] })
+      json: async () => ({ items: [{ id: paymentId, status: 'captured', amount: 100, currency: 'INR', method: 'upi', vpa: 'ok@sbi' }] })
     })
   });
   assert.strictEqual(syncRes.ok, true);
@@ -86,7 +86,7 @@ async function runUnitTests() {
   const cfPending = await verifyCashfreeOrderWithServer({
     cfg: { cashfreeAppId: 'cf_app', cashfreeSecretKey: 'cf_sec', cashfreeMode: 'sandbox' },
     orderId: 'MKCF_ACTIVE',
-    fetchFn: async () => ({ ok: true, json: async () => ({ order_id: 'MKCF_ACTIVE', order_status: 'ACTIVE', order_amount: 100, order_currency: 'INR' }) })
+    fetchFn: async () => ({ ok: true, json: async () => ({ order_id: 'MKCF_ACTIVE', order_status: 'ACTIVE', order_amount: 1, order_currency: 'INR' }) })
   });
   assert.strictEqual(cfPending.ok, false);
   assert.strictEqual(cfPending.status, 402);
@@ -138,6 +138,7 @@ async function runHttpTests() {
     // Unconfigured state: create-order -> 503, legacy demo /api/subscription/activate -> 410
     const cfg0 = await (await fetch(`${baseUrl}/api/payments/config`)).json();
     assert.strictEqual(cfg0.liveReady, false);
+    assert.strictEqual(cfg0.subscriptionAmount, 1);
     assert(!('allowDemoCheckout' in cfg0));
 
     let ch = await getSolvedChallenge(baseUrl);
@@ -314,7 +315,7 @@ async function runHttpTests() {
           entity: {
             id: 'pay_WhTest003',
             order_id: k3Ord.data.orderId,
-            amount: 10000,
+            amount: 100,
             currency: 'INR',
             method: 'upi',
             vpa: 'k3@oksbi'

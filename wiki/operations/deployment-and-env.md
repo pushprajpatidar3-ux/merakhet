@@ -7,7 +7,7 @@
 | --- | --- | --- |
 | `BLOB_READ_WRITE_TOKEN` (or Vercel OIDC) | Private Vercel Blob (`merakhet/db.json`) persistence | Production Serverless |
 | `ADMIN_PIN` & `CHALLENGE_SECRET` | Owner Admin PIN (default `2026`) & HMAC token secret | Admin + Sessions |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Real UPI/QR/Card ₹100 payments & webhooks | Payment Gateway |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Real UPI/QR/Card ₹1 payments & webhooks | Payment Gateway |
 | `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_MODE` | Cashfree v3 payment gateway (`production` / `sandbox`) | Alternate Gateway |
 | `GEMINI_API_KEY` (or `OPENAI_API_KEY`) | Real crop-only AI Vision & AI Chatbot replies | AI Crop Doctor |
 | `OTP_PROVIDER`, `PHONE_EMAIL_CLIENT_ID`, `FAST2SMS_API_KEY` | Free SMS OTP login/signup protection (`backend/otp.js`) | Mobile OTP Verification |

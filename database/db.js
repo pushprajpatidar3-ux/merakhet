@@ -306,7 +306,7 @@ function getPublicPaymentStatus(db) {
   return {
     provider: cfg.provider,
     liveReady,
-    subscriptionAmount: 100,
+    subscriptionAmount: 1,
     currency: 'INR',
     razorpayKeyId: cfg.provider === 'razorpay' ? cfg.razorpayKeyId : '',
     razorpayKeyPreview: maskGatewayKey(cfg.razorpayKeyId),

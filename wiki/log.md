@@ -2,6 +2,10 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-07] Subscription Price Updated to ₹1 (`100` paise)
+- **Action:** Updated AI Crop & Soil Doctor subscription price from `₹100` (`10000` paise) to `₹1` (`100` paise) across [`backend/payments.js`](../backend/payments.js), [`backend/routes/farmer.js`](../backend/routes/farmer.js), [`database/db.js`](../database/db.js), [`frontend/index.html`](../frontend/index.html), [`frontend/app.js`](../frontend/app.js), [`frontend/i18n.js`](../frontend/i18n.js), [`tests/mock_gateway_preload.js`](../tests/mock_gateway_preload.js), [`tests/test_payments_v3.js`](../tests/test_payments_v3.js), [`AGENTS.md`](../AGENTS.md), [`README.md`](../README.md), [`.env.example`](../.env.example), and `wiki/`; bumped `?v=20261207j`.
+- **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
+
 ## [2026-12-07] Direct Passwordless SMS OTP Website Auth (Passwords Removed for Farmers & Traders)
 - **Action:** Removed `#si-password`, `#k-password`, `#v-password`, `#k-pw-status`, `#v-pw-status`, and `.toggle-pw-btn` from [`frontend/index.html`](../frontend/index.html), [`frontend/i18n.js`](../frontend/i18n.js), and [`frontend/app.js`](../frontend/app.js), and wired 1-click `submitActiveAuthForm()` + `startOtpFlowForPhone()` so tapping Submit automatically launches the Phone.Email OTP popup (or Fast2SMS flow) and logs users in immediately on SMS verification (Admin PIN `#a-pin` remains separate).
 - **Action:** Updated `verifyAuthOtpRequirement` ([`backend/otp.js`](../backend/otp.js)), `readSignupCredentials` / `resolveSignUpUser` ([`backend/routes/helpers.js`](../backend/routes/helpers.js)), and `/api/auth/{signin,kissan-login,vayapari-login}` ([`backend/routes/auth.js`](../backend/routes/auth.js)) to accept passwordless OTP-verified accounts (`authMethod: 'otp'`, `phoneVerified: true`) while failing closed (`HTTP 403`) whenever passwordless requests omit a single-use `otpProofToken`.
