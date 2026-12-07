@@ -18,7 +18,8 @@ const {
   verifyOtpChallengeAndIssueProof,
   createOtpProofToken,
   verifyOtpProofToken,
-  verifyPhoneEmailJsonUrl
+  verifyPhoneEmailJsonUrl,
+  verifyAuthOtpRequirement
 } = require(path.join(WORKSPACE, 'backend', 'otp'));
 
 async function testPasswordSecurityUnit() {
@@ -75,6 +76,14 @@ async function testPasswordSecurityUnit() {
   const directProof = createOtpProofToken(otpSecret, '9826500991');
   assert.strictEqual(verifyOtpProofToken(otpSecret, { otpProofToken: directProof, phone: '9826500991' }).ok, true);
 
+  // Direct OTP fail-closed verification checks (when no password is provided)
+  const fakeOtpDb = { sessionSecret: otpSecret, otpConfig: { provider: 'phone_email', phoneEmailClientId: '17737450590807250825', requireOtpOnSignup: true, requireOtpOnSignin: false } };
+  assert.strictEqual(verifyAuthOtpRequirement(fakeOtpDb, {}, '9826500992', 'signin', { hasPassword: false }).ok, false, 'Passwordless signin without OTP must fail closed even if requireOtpOnSignin is false');
+  const reqProof = createOtpProofToken(otpSecret, '9826500992');
+  const okReq = verifyAuthOtpRequirement(fakeOtpDb, { otpProofToken: reqProof }, '9826500992', 'signin', { hasPassword: false });
+  assert.strictEqual(okReq.ok, true);
+  assert.strictEqual(okReq.otpVerified, true);
+
   const h1 = hashPassword('kisan@1');
   const h2 = hashPassword('kisan@1');
   assert(h1.startsWith('scrypt$'));
@@ -119,14 +128,16 @@ async function testAuthHttpFlows() {
       await new Promise(r => setTimeout(r, 150));
     }
 
-    // 1. HTML checks
+    // 1. HTML & JS checks — direct passwordless OTP forms for Kissan/Vayapari, PIN kept for Admin
     const html = await (await fetch(`${baseUrl}/`)).text();
-    for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password']) {
+    const appJs = await (await fetch(`${baseUrl}/app.js`)).text();
+    for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password', 'si-password', 'k-password', 'v-password', 'toggle-pw-btn', 'k-pw-status', 'v-pw-status']) {
       assert(!html.includes(removed), `HTML must not contain ${removed}`);
     }
-    for (const present of ['si-password', 'k-password', 'v-password', 'shared-otp-box', 'btn-auth-send-otp', 'toggle-pw-btn']) {
+    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'डायरेक्ट मोबाइल OTP लॉगिन']) {
       assert(html.includes(present), `HTML must contain ${present}`);
     }
+    assert(appJs.includes('submitActiveAuthForm') && appJs.includes('startOtpFlowForPhone') && !appJs.includes('si-password'), 'Frontend JS must use 1-click Direct OTP auth without passwords');
 
     const postJson = async (p, body, headers = {}) => {
       const r = await fetch(`${baseUrl}${p}`, {
@@ -138,8 +149,70 @@ async function testAuthHttpFlows() {
       return { status: r.status, data };
     };
 
-    // 2. Kissan invalid/fake phones & short (<8 char) password rejected
+    // 1b. Direct passwordless auth fails closed with 403 when otpProofToken is omitted
+    const otpHeaders = { 'x-forwarded-for': '10.9.0.3' };
     let ch = await getSolvedChallenge(baseUrl);
+    const pwlessNoOtpSignup = await postJson('/api/auth/kissan-login', {
+      name: 'डायरेक्ट टेस्ट', phone: '9826500199',
+      state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
+    }, otpHeaders);
+    assert.strictEqual(pwlessNoOtpSignup.status, 403, 'Passwordless signup without OTP proof must fail closed with 403');
+
+    ch = await getSolvedChallenge(baseUrl);
+    const pwlessNoOtpSignin = await postJson('/api/auth/signin', {
+      role: 'kissan', phone: '9826500199', ...ch
+    }, otpHeaders);
+    assert.strictEqual(pwlessNoOtpSignin.status, 403, 'Passwordless signin without OTP proof must fail closed with 403');
+
+    // 1c. End-to-end Direct Passwordless OTP Signup & Signin with single-use HMAC otpProofToken
+    ch = await getSolvedChallenge(baseUrl);
+    const admRes = await postJson('/api/auth/admin-login', { name: 'Owner', pin: '2026', ...ch }, otpHeaders);
+    assert.strictEqual(admRes.status, 200);
+    await postJson('/api/admin/otp-config', {
+      provider: 'phone_email',
+      phoneEmailClientId: '17737450590807250825',
+      requireOtpOnSignup: true,
+      requireOtpOnSignin: true
+    }, { 'x-auth-token': admRes.data.token, ...otpHeaders });
+    const dbDisk = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    const liveOtpProof = createOtpProofToken(dbDisk.sessionSecret, '9826500199');
+    ch = await getSolvedChallenge(baseUrl);
+    const pwlessOtpSignup = await postJson('/api/auth/kissan-login', {
+      name: 'रामेश्वर डायरेक्ट', phone: '9826500199', otpProofToken: liveOtpProof,
+      state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
+    }, otpHeaders);
+    assert.strictEqual(pwlessOtpSignup.status, 200, 'Direct passwordless OTP signup must succeed with valid proof');
+    assert.strictEqual(pwlessOtpSignup.data.user.authMethod, 'otp');
+    assert.strictEqual(pwlessOtpSignup.data.user.phoneVerified, true);
+    assert(!('passwordHash' in pwlessOtpSignup.data.user));
+
+    // Replaying same otpProofToken must fail closed
+    ch = await getSolvedChallenge(baseUrl);
+    const replaySignin = await postJson('/api/auth/signin', {
+      role: 'kissan', phone: '9826500199', otpProofToken: liveOtpProof, ...ch
+    }, otpHeaders);
+    assert.strictEqual(replaySignin.status, 403, 'Replayed otpProofToken must fail closed');
+
+    // Fresh otpProofToken completes direct OTP sign-in with zero password
+    const freshSignInProof = createOtpProofToken(dbDisk.sessionSecret, '9826500199');
+    ch = await getSolvedChallenge(baseUrl);
+    const pwlessOtpSignin = await postJson('/api/auth/signin', {
+      role: 'kissan', phone: '9826500199', otpProofToken: freshSignInProof, ...ch
+    }, otpHeaders);
+    assert.strictEqual(pwlessOtpSignin.status, 200, 'Direct passwordless OTP signin must succeed with valid proof');
+
+    // Unregistered phone cannot auto-create account on /api/auth/signin even with valid OTP proof
+    const unregProof = createOtpProofToken(dbDisk.sessionSecret, '9826500198');
+    ch = await getSolvedChallenge(baseUrl);
+    const unregSignin = await postJson('/api/auth/signin', {
+      role: 'kissan', phone: '9826500198', otpProofToken: unregProof, ...ch
+    }, otpHeaders);
+    assert.strictEqual(unregSignin.status, 401);
+
+    await postJson('/api/admin/otp-config', { provider: 'none', clearPhoneEmailClientId: true }, { 'x-auth-token': admRes.data.token, ...otpHeaders });
+
+    // 2. Legacy API Kissan invalid/fake phones & short (<8 char) password rejected
+    ch = await getSolvedChallenge(baseUrl);
     const badK = await postJson('/api/auth/kissan-login', {
       name: 'रामेश्वर', phone: '9826500115', password: 'kisan6',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch

@@ -13,10 +13,11 @@
     turnstileToken: '',
     turnstileWidgetId: null,
     renderedTurnstilePrefix: null,
-    otpConfig: { provider: 'none', liveReady: false, phoneEmailClientId: '', requireOtpOnSignup: true, requireOtpOnSignin: false },
+    otpConfig: { provider: 'none', liveReady: false, phoneEmailClientId: '', requireOtpOnSignup: true, requireOtpOnSignin: true },
     otpChallengeToken: '',
     otpProofToken: '',
     otpVerifiedPhone: '',
+    pendingOtpAutoSubmit: false,
     phoneEmailPopupBound: false
   };
 
@@ -225,14 +226,14 @@
   function isOtpRequiredNow() {
     if (authRole === 'admin' && isAdminRoute()) return false;
     const cfg = state.otpConfig;
-    if (!cfg || !cfg.liveReady) return false;
-    return authMode === 'signup' ? cfg.requireOtpOnSignup !== false : cfg.requireOtpOnSignin === true;
+    return Boolean(cfg && cfg.liveReady);
   }
 
   function resetOtpState() {
     state.otpChallengeToken = '';
     state.otpProofToken = '';
     state.otpVerifiedPhone = '';
+    state.pendingOtpAutoSubmit = false;
     if ($('auth-otp-code')) $('auth-otp-code').value = '';
     if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.add('hidden');
     if ($('auth-otp-verified-badge')) $('auth-otp-verified-badge').classList.add('hidden');
@@ -264,8 +265,8 @@
     }
     if (infoEl) {
       infoEl.textContent = cfg.provider === 'phone_email'
-        ? 'गलत या नकली नंबर ब्लॉक हैं — नीचे 10 अंकों का असली नंबर लिखें और बटन दबाकर SMS OTP सत्यापित करें।'
-        : 'नीचे 10 अंकों का असली मोबाइल नंबर लिखकर 6-अंकीय SMS OTP मंगाएं और दर्ज करें।';
+        ? 'पासवर्ड की ज़रूरत नहीं — 10 अंकों का असली नंबर लिखकर नीचे या मुख्य बटन दबाएं और SMS OTP सत्यापित करें।'
+        : 'पासवर्ड की ज़रूरत नहीं — 10 अंकों का असली नंबर लिखकर 6-अंकीय SMS OTP मंगाएं और दर्ज करें।';
     }
   }
 
@@ -293,8 +294,15 @@
         state.otpVerifiedPhone = res.verifiedPhone;
         if (phoneEl && res.verifiedPhone) phoneEl.value = res.verifiedPhone;
         renderOtpBox();
-        showToast(`✅ मोबाइल नंबर ${res.verifiedPhone} असली SMS OTP से सत्यापित हो गया!`, 4500);
+        if (state.pendingOtpAutoSubmit) {
+          state.pendingOtpAutoSubmit = false;
+          showToast(`✅ नंबर ${res.verifiedPhone} OTP से सत्यापित! अब लॉगिन पूरा हो रहा है...`, 3500);
+          await submitActiveAuthForm();
+        } else {
+          showToast(`✅ मोबाइल नंबर ${res.verifiedPhone} असली SMS OTP से सत्यापित हो गया!`, 4500);
+        }
       } catch (err) {
+        state.pendingOtpAutoSubmit = false;
         resetOtpState();
         renderOtpBox();
         showToast('❌ ' + err.message, 5500);
@@ -388,17 +396,6 @@
     '9000000001', '9800000000', '9111111111', '9222222222', '9333333333'
   ]);
 
-  const WEAK_PASSWORDS_CLIENT = new Set([
-    '123456', '654321', '1234567', '7654321', '12345678', '87654321',
-    '123456789', '987654321', '1234567890', '0123456789', '12341234',
-    '000000', '111111', '222222', '333333', '444444', '555555',
-    '666666', '777777', '888888', '999999', '112233', '121212',
-    '00000000', '11111111', '22222222', '33333333', '44444444',
-    '55555555', '66666666', '77777777', '88888888', '99999999',
-    'aaaaaaaa', 'password', 'password1', 'pass@123', 'qwerty', 'qwerty123',
-    'qwertyui', 'abcd1234', 'abc12345', 'merakhet', 'admin123', 'kissan', 'farmer'
-  ]);
-
   function isValidIndianPhoneClient(raw) {
     const phone = String(raw || '').replace(/[\s-]/g, '').trim();
     if (!/^[6-9]\d{9}$/.test(phone)) return false;
@@ -412,92 +409,12 @@
     return !BLOCKED_FAKE_PHONES.has(phone);
   }
 
-  function isValidPasswordClient(raw, isSignup = false) {
-    const len = String(raw || '').trim().length;
-    return isSignup ? len >= 8 : len >= 6;
-  }
-
-  function hasSequentialCharsClient(str) {
-    const s = String(str || '').toLowerCase();
-    const kbRows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm', '0123456789'];
-    for (const row of kbRows) {
-      const rev = row.split('').reverse().join('');
-      for (let i = 0; i <= s.length - 5; i += 1) {
-        const sub = s.slice(i, i + 5);
-        if (row.includes(sub) || rev.includes(sub)) return true;
-      }
-    }
-    let asc = 1;
-    let desc = 1;
-    for (let i = 1; i < s.length; i += 1) {
-      const diff = s.charCodeAt(i) - s.charCodeAt(i - 1);
-      asc = diff === 1 ? asc + 1 : 1;
-      desc = diff === -1 ? desc + 1 : 1;
-      if (asc >= 5 || desc >= 5) return true;
-    }
-    return false;
-  }
-
-  function isWeakPasswordClient(raw, phone = '', name = '') {
-    const pw = String(raw || '').trim().toLowerCase();
-    if (pw.length < 8) return true;
-    if (/^(.)\1+$/.test(pw)) return true;
-    if (WEAK_PASSWORDS_CLIENT.has(pw)) return true;
-    if (hasSequentialCharsClient(pw)) return true;
-    const p = String(phone || '').replace(/[\s-]/g, '').trim();
-    if (p.length >= 6 && (pw === p || p.includes(pw) || pw.includes(p))) return true;
-    const nameParts = String(name || '').toLowerCase().split(/\s+/).filter(w => w.length >= 4);
-    return nameParts.some(w => pw === w || pw.includes(w));
-  }
-
-  function validateAuthCredentialsClient(phone, password, isSignup = false, name = '') {
+  function validateAuthPhoneClient(phone) {
     if (!isValidIndianPhoneClient(phone)) {
       showToast('❌ गलत या नकली मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला अपना असली 10 अंकों का भारतीय नंबर डालें।');
       return false;
     }
-    if (!isValidPasswordClient(password, isSignup)) {
-      showToast(isSignup ? '❌ पासवर्ड कम से कम 8 अक्षर या अंक का होना चाहिए!' : '❌ कृपया सही पासवर्ड डालें!');
-      return false;
-    }
-    if (isSignup && isWeakPasswordClient(password, phone, name)) {
-      showToast('❌ यह पासवर्ड बहुत आसान है (जैसे 12345678, आपका नाम या मोबाइल नंबर)। कृपया मजबूत पासवर्ड बनाएं!');
-      return false;
-    }
     return true;
-  }
-
-  function setupLivePasswordStrength(pwId, phoneId, nameId, statusId) {
-    const pwEl = $(pwId);
-    const stEl = $(statusId);
-    if (!pwEl || !stEl) return;
-    const evaluate = () => {
-      const val = pwEl.value.trim();
-      const phone = $(phoneId) ? $(phoneId).value.trim() : '';
-      const name = $(nameId) ? $(nameId).value.trim() : '';
-      if (!val) {
-        stEl.textContent = '';
-        pwEl.setCustomValidity('');
-        return;
-      }
-      if (val.length < 8) {
-        stEl.style.color = '#b45309';
-        stEl.textContent = `⚠️ कम से कम 8 अक्षर लिखें (${val.length}/8)`;
-        pwEl.setCustomValidity('कम से कम 8 अक्षर का पासवर्ड डालें');
-        return;
-      }
-      if (isWeakPasswordClient(val, phone, name)) {
-        stEl.style.color = '#b91c1c';
-        stEl.textContent = '❌ कमजोर पासवर्ड (क्रमिक अंक, आसान शब्द, नाम या मोबाइल नंबर न डालें)';
-        pwEl.setCustomValidity('यह पासवर्ड बहुत कमजोर है');
-        return;
-      }
-      stEl.style.color = '#15803d';
-      stEl.textContent = '✅ मजबूत पासवर्ड';
-      pwEl.setCustomValidity('');
-    };
-    pwEl.addEventListener('input', evaluate);
-    if ($(phoneId)) $(phoneId).addEventListener('input', evaluate);
-    if ($(nameId)) $(nameId).addEventListener('input', evaluate);
   }
 
   const activeLocationRefreshers = [];
@@ -849,55 +766,192 @@
     });
   });
 
+  function startOtpFlowForPhone(phone, { autoSubmit = false } = {}) {
+    const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
+    const phoneEl = getActivePhoneInputEl();
+    if (!isValidIndianPhoneClient(cleanPhone)) {
+      showToast('❌ पहले अपना असली 10 अंकों का भारतीय मोबाइल नंबर डालें (नकली नंबर मान्य नहीं)।');
+      if (phoneEl) phoneEl.focus();
+      return false;
+    }
+    const cfg = state.otpConfig || {};
+    if (!cfg.liveReady) {
+      showToast('⚠️ लाइव SMS OTP सेवा अभी सेट नहीं है — कृपया Admin -> 📱 फ्री OTP सेटअप में Phone.Email सेट करें।');
+      return false;
+    }
+    state.pendingOtpAutoSubmit = Boolean(autoSubmit);
+    if (cfg.provider === 'phone_email' && cfg.phoneEmailClientId) {
+      bindPhoneEmailMessageListener();
+      const w = 500;
+      const h = 560;
+      const left = Math.max(0, Math.round((window.screen.width - w) / 2));
+      const top = Math.max(0, Math.round((window.screen.height - h) / 2));
+      const authUrl = `https://auth.phone.email/log-in?client_id=${encodeURIComponent(cfg.phoneEmailClientId)}&auth_type=8&origin=${encodeURIComponent(window.location.origin)}&user_phone_no=${encodeURIComponent(cleanPhone)}`;
+      const popup = window.open(authUrl, 'peLoginWindow', `toolbar=0,scrollbars=0,location=0,statusbar=0,menubar=0,resizable=0,width=${w},height=${h},top=${top},left=${left}`);
+      if (!popup) {
+        state.pendingOtpAutoSubmit = false;
+        showToast('❌ पॉप-अप ब्लॉक हो गया! कृपया ब्राउज़र में पॉप-अप अनुमति दें और "फ्री SMS OTP भेजें" दबाएं।');
+        return false;
+      }
+      return true;
+    }
+    if (cfg.provider === 'fast2sms') {
+      const prefix = getActiveAuthPrefix();
+      const payload = { phone: cleanPhone };
+      if (!appendHumanPayload(payload, prefix)) {
+        state.pendingOtpAutoSubmit = false;
+        return false;
+      }
+      if ($('btn-auth-send-otp')) $('btn-auth-send-otp').disabled = true;
+      api('/api/auth/otp/send', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }).then(res => {
+        state.otpChallengeToken = res.challengeToken;
+        if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.remove('hidden');
+        if ($('auth-otp-code')) $('auth-otp-code').focus();
+        showToast(`📲 ${cleanPhone} पर 6-अंकीय SMS OTP भेजा गया! ऊपर OTP दर्ज कर जाँचें।`, 5500);
+        resetHumanChallenge();
+      }).catch(err => {
+        state.pendingOtpAutoSubmit = false;
+        showToast('❌ ' + err.message);
+        resetHumanChallenge();
+      }).finally(() => {
+        if ($('btn-auth-send-otp')) $('btn-auth-send-otp').disabled = false;
+      });
+      return true;
+    }
+    return false;
+  }
+
+  async function submitActiveAuthForm() {
+    if (authMode === 'signin') {
+      const phone = $('si-phone').value.trim();
+      if (!validateAuthPhoneClient(phone)) return;
+      const bodyObj = { role: authRole === 'admin' ? 'kissan' : authRole, phone, website_hp: $('si-hp').value };
+      if (!appendHumanPayload(bodyObj, 'si')) return;
+      if (state.otpConfig && state.otpConfig.liveReady && (!state.otpProofToken || state.otpVerifiedPhone !== phone)) {
+        const box = $('shared-otp-box');
+        if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        startOtpFlowForPhone(phone, { autoSubmit: true });
+        return;
+      }
+      if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
+      try {
+        const res = await api('/api/auth/signin', {
+          method: 'POST',
+          body: JSON.stringify(bodyObj)
+        });
+        resetOtpState();
+        state.authenticated = true;
+        state.user = res.user;
+        localStorage.removeItem('mk_token');
+        showToast('✅ OTP साइन इन सफल!');
+        await enterApp();
+      } catch (err) {
+        showToast('❌ ' + err.message);
+        resetHumanChallenge();
+      }
+      return;
+    }
+
+    if (authRole === 'kissan') {
+      const phone = $('k-phone').value.trim();
+      const name = $('k-name').value.trim();
+      if (!name) {
+        showToast('❌ कृपया अपना पूरा नाम लिखें।');
+        if ($('k-name')) $('k-name').focus();
+        return;
+      }
+      if (!validateAuthPhoneClient(phone)) return;
+      const loc = kissanPicker
+        ? kissanPicker.getValues()
+        : {
+            village: $('k-village') ? $('k-village').value.trim() : '',
+            district: $('k-district') ? $('k-district').value.trim() : '',
+            state: $('k-state') ? $('k-state').value.trim() : ''
+          };
+      const bodyObj = {
+        name,
+        phone,
+        village: loc.village,
+        district: loc.district,
+        state: loc.state,
+        website_hp: $('k-hp').value
+      };
+      if (!appendHumanPayload(bodyObj, 'k')) return;
+      if (state.otpConfig && state.otpConfig.liveReady && (!state.otpProofToken || state.otpVerifiedPhone !== phone)) {
+        const box = $('shared-otp-box');
+        if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        startOtpFlowForPhone(phone, { autoSubmit: true });
+        return;
+      }
+      if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
+      try {
+        const res = await api('/api/auth/kissan-login', {
+          method: 'POST',
+          body: JSON.stringify(bodyObj)
+        });
+        resetOtpState();
+        state.authenticated = true;
+        state.user = res.user;
+        localStorage.removeItem('mk_token');
+        showToast('✅ किसान खाता तैयार व OTP लॉगिन सफल!');
+        await enterApp();
+      } catch (err) {
+        showToast('❌ ' + err.message);
+        resetHumanChallenge();
+      }
+      return;
+    }
+
+    if (authRole === 'vayapari') {
+      const phone = $('v-phone').value.trim();
+      const name = $('v-name').value.trim();
+      if (!name || !$('v-village').value.trim() || !$('v-address').value.trim()) {
+        showToast('❌ कृपया नाम, गाँव/मंडी और पूरा पता भरें।');
+        return;
+      }
+      if (!validateAuthPhoneClient(phone)) return;
+      const bodyObj = {
+        name,
+        phone,
+        sellerType: $('v-seller-type') ? $('v-seller-type').value : 'crop_buyer',
+        village: $('v-village').value.trim(),
+        address: $('v-address').value.trim(),
+        website_hp: $('v-hp').value
+      };
+      if (!appendHumanPayload(bodyObj, 'v')) return;
+      if (state.otpConfig && state.otpConfig.liveReady && (!state.otpProofToken || state.otpVerifiedPhone !== phone)) {
+        const box = $('shared-otp-box');
+        if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        startOtpFlowForPhone(phone, { autoSubmit: true });
+        return;
+      }
+      if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
+      try {
+        const res = await api('/api/auth/vayapari-login', {
+          method: 'POST',
+          body: JSON.stringify(bodyObj)
+        });
+        resetOtpState();
+        state.authenticated = true;
+        state.user = res.user;
+        localStorage.removeItem('mk_token');
+        showToast('✅ व्यापारी खाता तैयार व OTP लॉगिन सफल!');
+        await enterApp();
+      } catch (err) {
+        showToast('❌ ' + err.message);
+        resetHumanChallenge();
+      }
+    }
+  }
+
   if ($('btn-auth-send-otp')) {
-    $('btn-auth-send-otp').addEventListener('click', async () => {
+    $('btn-auth-send-otp').addEventListener('click', () => {
       const phoneEl = getActivePhoneInputEl();
       const phone = phoneEl ? String(phoneEl.value || '').replace(/[\s-]/g, '').trim() : '';
-      if (!isValidIndianPhoneClient(phone)) {
-        showToast('❌ पहले ऊपर अपना असली 10 अंकों का भारतीय मोबाइल नंबर डालें (नकली नंबर मान्य नहीं)।');
-        if (phoneEl) phoneEl.focus();
-        return;
-      }
-      const cfg = state.otpConfig || {};
-      if (!cfg.liveReady) {
-        showToast('⚠️ SMS OTP सेवा अभी Admin द्वारा सेटअप की जा रही है।');
-        return;
-      }
-      if (cfg.provider === 'phone_email' && cfg.phoneEmailClientId) {
-        bindPhoneEmailMessageListener();
-        const w = 500;
-        const h = 560;
-        const left = Math.max(0, Math.round((window.screen.width - w) / 2));
-        const top = Math.max(0, Math.round((window.screen.height - h) / 2));
-        const authUrl = `https://auth.phone.email/log-in?client_id=${encodeURIComponent(cfg.phoneEmailClientId)}&auth_type=8&origin=${encodeURIComponent(window.location.origin)}&user_phone_no=${encodeURIComponent(phone)}`;
-        const popup = window.open(authUrl, 'peLoginWindow', `toolbar=0,scrollbars=0,location=0,statusbar=0,menubar=0,resizable=0,width=${w},height=${h},top=${top},left=${left}`);
-        if (!popup) {
-          showToast('❌ पॉप-अप ब्लॉक हो गया! कृपया ब्राउज़र में पॉप-अप अनुमति दें और दोबारा क्लिक करें।');
-        }
-        return;
-      }
-      if (cfg.provider === 'fast2sms') {
-        const prefix = getActiveAuthPrefix();
-        const payload = { phone };
-        if (!appendHumanPayload(payload, prefix)) return;
-        $('btn-auth-send-otp').disabled = true;
-        try {
-          const res = await api('/api/auth/otp/send', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-          });
-          state.otpChallengeToken = res.challengeToken;
-          if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.remove('hidden');
-          if ($('auth-otp-code')) $('auth-otp-code').focus();
-          showToast(`📲 ${phone} पर 6-अंकीय SMS OTP भेजा गया! नीचे OTP दर्ज करें (और आगे बढ़ने के लिए नया सुरक्षा कैप्चा पूरा करें)।`, 5500);
-          resetHumanChallenge();
-        } catch (err) {
-          showToast('❌ ' + err.message);
-          resetHumanChallenge();
-        } finally {
-          $('btn-auth-send-otp').disabled = false;
-        }
-      }
+      startOtpFlowForPhone(phone, { autoSubmit: false });
     });
   }
 
@@ -923,128 +977,37 @@
         state.otpVerifiedPhone = res.verifiedPhone;
         if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.add('hidden');
         renderOtpBox();
-        showToast(`✅ नंबर ${res.verifiedPhone} OTP से सत्यापित हो गया! अब खाता बटन दबाएं।`, 4500);
+        if (state.pendingOtpAutoSubmit && (state.humanMode !== 'turnstile' || state.turnstileToken)) {
+          state.pendingOtpAutoSubmit = false;
+          await submitActiveAuthForm();
+        } else {
+          state.pendingOtpAutoSubmit = false;
+          showToast(`✅ नंबर ${res.verifiedPhone} OTP से सत्यापित हो गया! अब मुख्य बटन दबाएं।`, 4500);
+        }
       } catch (err) {
+        state.pendingOtpAutoSubmit = false;
         showToast('❌ ' + err.message);
       }
     });
   }
 
-  document.querySelectorAll('.toggle-pw-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const input = $(btn.dataset.target);
-      if (!input) return;
-      const show = input.type === 'password';
-      input.type = show ? 'text' : 'password';
-      btn.textContent = show ? '🙈' : '👁️';
-    });
-  });
-
-  setupLivePasswordStrength('k-password', 'k-phone', 'k-name', 'k-pw-status');
-  setupLivePasswordStrength('v-password', 'v-phone', 'v-name', 'v-pw-status');
-
   if ($('form-signin')) {
     $('form-signin').addEventListener('submit', async e => {
       e.preventDefault();
-      const phone = $('si-phone').value.trim();
-      const password = $('si-password').value.trim();
-      if (!validateAuthCredentialsClient(phone, password, false)) return;
-      const bodyObj = { role: authRole === 'admin' ? 'kissan' : authRole, phone, password, website_hp: $('si-hp').value };
-      if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
-      if (!appendHumanPayload(bodyObj, 'si')) return;
-      try {
-        const res = await api('/api/auth/signin', {
-          method: 'POST',
-          body: JSON.stringify(bodyObj)
-        });
-        resetOtpState();
-        state.authenticated = true;
-        state.user = res.user;
-        localStorage.removeItem('mk_token');
-        showToast('✅ साइन इन सफल!');
-        await enterApp();
-      } catch (err) {
-        showToast('❌ ' + err.message);
-        resetHumanChallenge();
-      }
+      await submitActiveAuthForm();
     });
   }
 
   // Kissan Login submit
   $('form-kissan').addEventListener('submit', async e => {
     e.preventDefault();
-    const phone = $('k-phone').value.trim();
-    const password = $('k-password').value.trim();
-    const name = $('k-name').value.trim();
-    if (!validateAuthCredentialsClient(phone, password, true, name)) return;
-    const loc = kissanPicker
-      ? kissanPicker.getValues()
-      : {
-          village: $('k-village') ? $('k-village').value.trim() : '',
-          district: $('k-district') ? $('k-district').value.trim() : '',
-          state: $('k-state') ? $('k-state').value.trim() : ''
-        };
-    const bodyObj = {
-      name,
-      phone,
-      password,
-      village: loc.village,
-      district: loc.district,
-      state: loc.state,
-      website_hp: $('k-hp').value
-    };
-    if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
-    if (!appendHumanPayload(bodyObj, 'k')) return;
-    try {
-      const res = await api('/api/auth/kissan-login', {
-        method: 'POST',
-        body: JSON.stringify(bodyObj)
-      });
-      resetOtpState();
-      state.authenticated = true;
-      state.user = res.user;
-      localStorage.removeItem('mk_token');
-      showToast('✅ किसान खाता तैयार व लॉगिन सफल!');
-      await enterApp();
-    } catch (err) {
-      showToast('❌ ' + err.message);
-      resetHumanChallenge();
-    }
+    await submitActiveAuthForm();
   });
 
   // Vayapari Login submit
   $('form-vayapari').addEventListener('submit', async e => {
     e.preventDefault();
-    const phone = $('v-phone').value.trim();
-    const password = $('v-password').value.trim();
-    const name = $('v-name').value.trim();
-    if (!validateAuthCredentialsClient(phone, password, true, name)) return;
-    const bodyObj = {
-      name,
-      phone,
-      password,
-      sellerType: $('v-seller-type') ? $('v-seller-type').value : 'crop_buyer',
-      village: $('v-village').value.trim(),
-      address: $('v-address').value.trim(),
-      website_hp: $('v-hp').value
-    };
-    if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
-    if (!appendHumanPayload(bodyObj, 'v')) return;
-    try {
-      const res = await api('/api/auth/vayapari-login', {
-        method: 'POST',
-        body: JSON.stringify(bodyObj)
-      });
-      resetOtpState();
-      state.authenticated = true;
-      state.user = res.user;
-      localStorage.removeItem('mk_token');
-      showToast('✅ व्यापारी खाता तैयार व लॉगिन सफल!');
-      await enterApp();
-    } catch (err) {
-      showToast('❌ ' + err.message);
-      resetHumanChallenge();
-    }
+    await submitActiveAuthForm();
   });
 
   if ($('form-admin')) {
@@ -3975,7 +3938,7 @@
               </span>
             </div>
             <div class="notice-badge" style="background:#eff6ff;color:#1e3a8a;border-left-color:#0284c7;margin-bottom:14px;">
-              <strong>🔒 नंबर सुरक्षा स्थिति:</strong> सभी नकली पैटर्न नंबर (<code>9876543210</code>, <code>9898989898</code>, <code>9000000001</code> आदि) लॉगिन व साइन-अप पर पहले से सख्ती से ब्लॉक हैं। असली SMS OTP के लिए <strong>Phone.Email (भारत के लिए 1,000 फ्री SMS/माह — बिना DLT व बिना रिचार्ज)</strong> चुनें:
+              <strong>🔒 डायरेक्ट OTP सुरक्षा स्थिति:</strong> वेबसाइट से पासवर्ड हटाकर सीधा SMS OTP लॉगिन चालू है। सभी नकली पैटर्न नंबर (<code>9876543210</code>, <code>9898989898</code>, <code>9000000001</code> आदि) पहले से सख्ती से ब्लॉक हैं और बिना SMS OTP कोई खाता लॉगिन नहीं हो सकता। असली SMS OTP के लिए <strong>Phone.Email (भारत के लिए 1,000 फ्री SMS/माह — बिना DLT व बिना रिचार्ज)</strong> चुनें:
             </div>
             <div class="card" style="background:#fffbeb;border-color:var(--gold);margin-bottom:14px;">
               <div style="font-size:13px;margin-bottom:8px;">

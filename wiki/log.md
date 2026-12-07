@@ -2,6 +2,11 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-07] Direct Passwordless SMS OTP Website Auth (Passwords Removed for Farmers & Traders)
+- **Action:** Removed `#si-password`, `#k-password`, `#v-password`, `#k-pw-status`, `#v-pw-status`, and `.toggle-pw-btn` from [`frontend/index.html`](../frontend/index.html), [`frontend/i18n.js`](../frontend/i18n.js), and [`frontend/app.js`](../frontend/app.js), and wired 1-click `submitActiveAuthForm()` + `startOtpFlowForPhone()` so tapping Submit automatically launches the Phone.Email OTP popup (or Fast2SMS flow) and logs users in immediately on SMS verification (Admin PIN `#a-pin` remains separate).
+- **Action:** Updated `verifyAuthOtpRequirement` ([`backend/otp.js`](../backend/otp.js)), `readSignupCredentials` / `resolveSignUpUser` ([`backend/routes/helpers.js`](../backend/routes/helpers.js)), and `/api/auth/{signin,kissan-login,vayapari-login}` ([`backend/routes/auth.js`](../backend/routes/auth.js)) to accept passwordless OTP-verified accounts (`authMethod: 'otp'`, `phoneVerified: true`) while failing closed (`HTTP 403`) whenever passwordless requests omit a single-use `otpProofToken`.
+- **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
+
 ## [2026-12-07] Live Phone.Email OTP Activation (`OTP_PROVIDER=phone_email`)
 - **Action:** Configured Phone.Email Admin profile (`https://www.mera-khet.store`) and set Vercel Production/Preview environment variables `OTP_PROVIDER=phone_email` and `PHONE_EMAIL_CLIENT_ID` (plus updated [`.env.example`](../.env.example) and [`wiki/operations/deployment-and-env.md`](operations/deployment-and-env.md)) so `#shared-otp-box` enforces real free SMS OTP across signup and signin on live production.
 - **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`) and live `/api/security/challenge` check.

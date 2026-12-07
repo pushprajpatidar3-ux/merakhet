@@ -183,20 +183,38 @@ async function sendFast2SmsOtp({ apiKey, phone, otpCode, fetchFn = global.fetch 
   }
 }
 
-function verifyAuthOtpRequirement(db, body, phone, mode = 'signup') {
+function verifyAuthOtpRequirement(db, body, phone, mode = 'signup', { hasPassword = false } = {}) {
   const cfg = getEffectiveOtpConfig(db);
-  if (!cfg.liveReady) return { ok: true };
-  const required = mode === 'signin' ? cfg.requireOtpOnSignin : cfg.requireOtpOnSignup;
-  if (!required) return { ok: true };
-  const proofRes = verifyOtpProofToken(getSigningSecret(db), {
-    otpProofToken: body && body.otpProofToken,
-    phone,
-    consume: true
-  });
-  if (!proofRes.ok) {
-    return { ok: false, status: 403, error: proofRes.reason };
+  const rawProof = String((body && body.otpProofToken) || '').trim();
+  const modeRequired = cfg.liveReady && (mode === 'signin' ? cfg.requireOtpOnSignin : cfg.requireOtpOnSignup);
+
+  if (!cfg.liveReady) {
+    if (rawProof) {
+      const proofRes = verifyOtpProofToken(getSigningSecret(db), { otpProofToken: rawProof, phone, consume: true });
+      if (!proofRes.ok) {
+        return { ok: false, status: 403, error: proofRes.reason };
+      }
+      return { ok: true, otpVerified: true };
+    }
+    if (!hasPassword) {
+      return { ok: false, status: 403, error: 'मोबाइल OTP सत्यापन आवश्यक है — कृपया पहले OTP से अपना नंबर सत्यापित करें।' };
+    }
+    return { ok: true, otpVerified: false };
   }
-  return { ok: true };
+
+  if (!hasPassword || modeRequired) {
+    const proofRes = verifyOtpProofToken(getSigningSecret(db), {
+      otpProofToken: rawProof,
+      phone,
+      consume: true
+    });
+    if (!proofRes.ok) {
+      return { ok: false, status: 403, error: proofRes.reason };
+    }
+    return { ok: true, otpVerified: true };
+  }
+
+  return { ok: true, otpVerified: false };
 }
 
 module.exports = {

@@ -117,28 +117,35 @@ function recordPasswordFailure(failKey) {
   otpFailures.set(failKey, fails);
 }
 
-function resolveSignUpUser(db, { role, phone, password, name = '', createDefaults }) {
+function resolveSignUpUser(db, { role, phone, password, otpVerified = false, name = '', createDefaults }) {
   const failKey = `signup:${role}:${phone}`;
   if (checkPasswordLock(failKey)) {
-    return { status: 429, error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' };
+    return { status: 429, error: 'बार-बार गलत प्रयास के कारण 5 मिनट के लिए लॉक किया गया है।' };
   }
   let user = db.users.find(u => u.phone === phone && u.role === role);
   if (user) {
+    if (user.suspended) {
+      return { status: 403, error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' };
+    }
+    if (otpVerified && !password) {
+      user.phoneVerified = true;
+      user.phoneVerifiedAt = new Date().toISOString();
+      if (!user.authMethod) user.authMethod = 'otp';
+      otpFailures.delete(failKey);
+      return { ok: true, user };
+    }
+    if (!password) {
+      return { status: 403, error: 'मोबाइल OTP सत्यापन आवश्यक है।' };
+    }
     if (user.passwordHash) {
       if (!verifyPassword(password, user.passwordHash)) {
         recordPasswordFailure(failKey);
         return {
           status: 401,
-          error: 'इस मोबाइल नंबर से खाता पहले से बना है! सही पासवर्ड डालें या "साइन इन" टैब से लॉगिन करें।'
+          error: 'इस मोबाइल नंबर से खाता पहले से बना है! सही विवरण डालें या "साइन इन" टैब से OTP द्वारा लॉगिन करें।'
         };
       }
-      if (user.suspended) {
-        return { status: 403, error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' };
-      }
     } else {
-      if (user.suspended) {
-        return { status: 403, error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' };
-      }
       if (isWeakPassword(password, phone, name)) {
         return {
           status: 400,
@@ -148,6 +155,28 @@ function resolveSignUpUser(db, { role, phone, password, name = '', createDefault
       user.passwordHash = hashPassword(password);
     }
   } else {
+    if (!password) {
+      if (!otpVerified) {
+        return { status: 403, error: 'नया खाता बनाने के लिए पहले मोबाइल SMS OTP सत्यापित करें।' };
+      }
+      const uid = `${role}-${crypto.randomBytes(4).toString('hex')}`;
+      user = {
+        id: uid,
+        role,
+        passwordHash: '',
+        authMethod: 'otp',
+        phoneVerified: true,
+        phoneVerifiedAt: new Date().toISOString(),
+        verifiedByAdmin: false,
+        verificationStatus: role === 'vayapari' ? 'PENDING_VERIFICATION' : 'ACTIVE',
+        suspended: false,
+        createdAt: new Date().toISOString(),
+        ...(createDefaults || {})
+      };
+      db.users.push(user);
+      otpFailures.delete(failKey);
+      return { ok: true, user };
+    }
     if (isWeakPassword(password, phone, name)) {
       return {
         status: 400,
@@ -185,7 +214,7 @@ async function readSignupCredentials(req, res) {
     sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' });
     return null;
   }
-  if (!isValidPassword(password)) {
+  if (password && !isValidPassword(password)) {
     sendJson(res, 400, { error: 'पासवर्ड कम से कम 8 अक्षर या अंक का होना चाहिए।' });
     return null;
   }

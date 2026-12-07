@@ -66,28 +66,43 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (!isValidIndianPhone(phone)) {
       return sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6-9 से शुरू होने वाला असली 10 अंकों का भारतीय नंबर डालें (नकली या एक जैसे अंक मान्य नहीं)।' }), true;
     }
-    const otpCheck = verifyAuthOtpRequirement(db, body, phone, 'signin');
+    const otpCheck = verifyAuthOtpRequirement(db, body, phone, 'signin', { hasPassword: Boolean(password) });
     if (!otpCheck.ok) {
       return sendJson(res, otpCheck.status || 403, { error: otpCheck.error }), true;
     }
-    if (!isValidLoginPassword(password)) {
-      return sendJson(res, 400, { error: 'कृपया सही पासवर्ड (कम से कम 6–8 अक्षर/अंक) डालें।' }), true;
-    }
     const failKey = `signin:${role}:${phone}`;
     const ipFailKey = `signin-ip:${clientIp}:${phone}`;
-    if (checkPasswordLock(failKey) || checkPasswordLock(ipFailKey)) {
-      return sendJson(res, 429, { error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' }), true;
-    }
-    const user = db.users.find(u => u.phone === phone && u.role === role);
-    if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
-      recordPasswordFailure(failKey);
-      recordPasswordFailure(ipFailKey);
-      return sendJson(res, 401, {
-        error: 'अमान्य मोबाइल नंबर, खाता प्रकार या पासवर्ड। कृपया सही विवरण जांचें या "नया खाता (Sign Up)" से पंजीकरण करें।'
-      }), true;
-    }
-    if (user.suspended) {
-      return sendJson(res, 403, { error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' }), true;
+    let user;
+    if (otpCheck.otpVerified && !password) {
+      user = db.users.find(u => u.phone === phone && u.role === role);
+      if (!user) {
+        return sendJson(res, 401, {
+          error: 'इस मोबाइल नंबर व श्रेणी से कोई खाता नहीं मिला। कृपया सही टैब चुनें या "नया खाता (Sign Up)" से पंजीकरण करें।'
+        }), true;
+      }
+      if (user.suspended) {
+        return sendJson(res, 403, { error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' }), true;
+      }
+      user.phoneVerified = true;
+      user.phoneVerifiedAt = new Date().toISOString();
+    } else {
+      if (!isValidLoginPassword(password)) {
+        return sendJson(res, 400, { error: 'कृपया सही मोबाइल OTP या पासवर्ड डालें।' }), true;
+      }
+      if (checkPasswordLock(failKey) || checkPasswordLock(ipFailKey)) {
+        return sendJson(res, 429, { error: 'बार-बार गलत पासवर्ड डालने के कारण 5 मिनट के लिए लॉक किया गया है।' }), true;
+      }
+      user = db.users.find(u => u.phone === phone && u.role === role);
+      if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+        recordPasswordFailure(failKey);
+        recordPasswordFailure(ipFailKey);
+        return sendJson(res, 401, {
+          error: 'अमान्य मोबाइल नंबर, खाता प्रकार या पासवर्ड। कृपया सही विवरण जांचें या "नया खाता (Sign Up)" से पंजीकरण करें।'
+        }), true;
+      }
+      if (user.suspended) {
+        return sendJson(res, 403, { error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' }), true;
+      }
     }
     otpFailures.delete(failKey);
     otpFailures.delete(ipFailKey);
@@ -111,7 +126,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (db.users.find(u => u.phone === phone && u.role === 'vayapari')) {
       return sendJson(res, 403, { error: 'यह नंबर व्यापारी के रूप में पंजीकृत है। किसान लॉगिन में केवल किसान ही लॉगिन कर सकते हैं।' }), true;
     }
-    const otpCheck = verifyAuthOtpRequirement(db, body, phone, 'signup');
+    const otpCheck = verifyAuthOtpRequirement(db, body, phone, 'signup', { hasPassword: Boolean(password) });
     if (!otpCheck.ok) {
       return sendJson(res, otpCheck.status || 403, { error: otpCheck.error }), true;
     }
@@ -119,6 +134,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       role: 'kissan',
       phone,
       password,
+      otpVerified: Boolean(otpCheck.otpVerified),
       name,
       createDefaults: { aiSubscribed: false }
     });
@@ -192,7 +208,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       return sendJson(res, 400, { error: 'कृपया नाम, पता व मंडी विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
     const sellerType = parseSellerType(body.sellerType);
-    const otpCheck = verifyAuthOtpRequirement(db, body, phone, 'signup');
+    const otpCheck = verifyAuthOtpRequirement(db, body, phone, 'signup', { hasPassword: Boolean(password) });
     if (!otpCheck.ok) {
       return sendJson(res, otpCheck.status || 403, { error: otpCheck.error }), true;
     }
@@ -200,6 +216,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       role: 'vayapari',
       phone,
       password,
+      otpVerified: Boolean(otpCheck.otpVerified),
       name
     });
     if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
