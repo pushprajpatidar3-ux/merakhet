@@ -1,6 +1,6 @@
 # Security, Password Auth & CSP (`backend/security.js`)
 
-> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Source: [`backend/security.js`](../../backend/security.js) • Related: `[[invariants]]` • `[[server]]` • `[[auth-and-roles]]` • `[[security-audit]]`
+> Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Sources: [`backend/security.js`](../../backend/security.js), [`backend/otp.js`](../../backend/otp.js) • Related: `[[invariants]]` • `[[server]]` • `[[auth-and-roles]]` • `[[security-audit]]`
 
 ## 1. Role in Dependency DAG
 `backend/security.js` is the **L0 leaf module** — imports ONLY Node built-ins (`crypto`, `path`).
@@ -20,10 +20,11 @@
 - **Cloudflare Turnstile & Single-Use Challenge (`createChallenge`, `verifyHuman`, `getTurnstileConfig`):**
   - In production (`TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET` + `TURNSTILE_HOSTNAMES`), renders official Cloudflare Turnstile (`challenges.cloudflare.com`) and fails closed via canonical server-side `/turnstile/v0/siteverify` checking `result.success === true`, `result.action === 'auth'`, `TURNSTILE_HOSTNAMES` allowlist, and SHA-256 anti-replay protection.
   - When Turnstile env vars are unset (local offline tests), uses HMAC-SHA256 signed single-use SVG math challenges with 6-byte `nonce`, `usedChallenges` replay rejection (`HTTP 403`), minimum 600ms delay, 15-minute expiry, and hidden `website_hp` honeypot trap.
-- **Indian Phone & Safe Sanitization:**
-  - `isValidIndianPhone` enforces `^[6-9]\d{9}$`, blocks repeated digits, and blocks `BLOCKED_FAKE_PHONES`.
+- **Indian Phone & Free SMS OTP Verification (`isValidIndianPhone`, `backend/otp.js`):**
+  - `isValidIndianPhone` enforces `^[6-9]\d{9}$`, blocks identical 6+ runs (`(\d)\1{5,}`), alternating pair digits (`9898989898`), 6-digit sequential runs (`0123456789`, `9876543210`), and dummy patterns in `BLOCKED_FAKE_PHONES` (`9000000001`, etc.).
+  - [`backend/otp.js`](../../backend/otp.js) provides **Phone.Email** free SMS verification (strict SSRF allowlist `https://user.phone.email/` returning HMAC-signed single-use `otpProofToken` bound to exact `+91` phone number) and **Fast2SMS** direct OTP (`createOtpChallengeToken` + `verifyOtpChallengeAndIssueProof`). When `otpConfig.liveReady` is enabled, signup/signin fail closed with `403` without a valid single-use `otpProofToken`.
   - `cleanText(val, maxLen)` strips ASCII control characters and `<` / `>`; `hasDisallowedChars`, `isValidFiniteAmount`, `isValidStrictName` & `sanitizeStrictName` enforce strict Unicode allowlists (`\p{L}\p{M}\p{N}`) and bounded numeric ranges across names, villages, crops, trader fields, and admin prices (`HTTP 400`).
-  - `sanitizeUser(user)` omits `passwordHash`, `tehsil`, `pincode`, `aadhaarMasked` and attaches explicit `verificationStatus`.
+  - `sanitizeUser(user)` omits `passwordHash`, `tehsil`, `pincode`, `aadhaarMasked`, and retired payout/commission fields while attaching explicit `verificationStatus`.
 - **HTTP, HSTS, Cache & CSP Headers (`applySecurityHeaders`, `sendJson`):**
   - Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(self), camera=(self), microphone=()`, `Strict-Transport-Security` on HTTPS, and `Cache-Control: no-store` on API JSON responses.
   - `Content-Security-Policy` allows `'self'`, plus official Cloudflare Turnstile (`challenges.cloudflare.com`), Razorpay, and Cashfree domains required for bot verification, checkout frames, and QR images.

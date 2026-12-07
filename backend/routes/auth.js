@@ -16,9 +16,11 @@ const {
   sendJson,
   readBody
 } = require('../security');
+const { verifyAuthOtpRequirement } = require('../otp');
 const {
   getClientIp,
   parseCropsBuying,
+  parseStockedCategories,
   parseSellerType,
   buildTraderDirectoryItem,
   checkPasswordLock,
@@ -60,9 +62,13 @@ async function handleAuthRoutes(req, res, { urlPath }) {
 
     const phone = String(body.phone || '').replace(/[\s-]/g, '').trim();
     const password = String(body.password || '').trim();
-    const role = ['kissan', 'vayapari', 'delivery'].includes(body.role) ? body.role : 'kissan';
+    const role = body.role === 'vayapari' ? 'vayapari' : 'kissan';
     if (!isValidIndianPhone(phone)) {
-      return sendJson(res, 400, { error: 'कृपया 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय मोबाइल नंबर डालें।' }), true;
+      return sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6-9 से शुरू होने वाला असली 10 अंकों का भारतीय नंबर डालें (नकली या एक जैसे अंक मान्य नहीं)।' }), true;
+    }
+    const otpCheck = verifyAuthOtpRequirement(db, body, phone, 'signin');
+    if (!otpCheck.ok) {
+      return sendJson(res, otpCheck.status || 403, { error: otpCheck.error }), true;
     }
     if (!isValidLoginPassword(password)) {
       return sendJson(res, 400, { error: 'कृपया सही पासवर्ड (कम से कम 6–8 अक्षर/अंक) डालें।' }), true;
@@ -104,6 +110,10 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     }
     if (db.users.find(u => u.phone === phone && u.role === 'vayapari')) {
       return sendJson(res, 403, { error: 'यह नंबर व्यापारी के रूप में पंजीकृत है। किसान लॉगिन में केवल किसान ही लॉगिन कर सकते हैं।' }), true;
+    }
+    const otpCheck = verifyAuthOtpRequirement(db, body, phone, 'signup');
+    if (!otpCheck.ok) {
+      return sendJson(res, otpCheck.status || 403, { error: otpCheck.error }), true;
     }
     const resUser = resolveSignUpUser(db, {
       role: 'kissan',
@@ -182,6 +192,10 @@ async function handleAuthRoutes(req, res, { urlPath }) {
       return sendJson(res, 400, { error: 'कृपया नाम, पता व मंडी विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
     const sellerType = parseSellerType(body.sellerType);
+    const otpCheck = verifyAuthOtpRequirement(db, body, phone, 'signup');
+    if (!otpCheck.ok) {
+      return sendJson(res, otpCheck.status || 403, { error: otpCheck.error }), true;
+    }
     const resUser = resolveSignUpUser(db, {
       role: 'vayapari',
       phone,
@@ -203,9 +217,13 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     else if (!Array.isArray(user.cropsBuying) || !user.cropsBuying.length) {
       user.cropsBuying = sellerType === 'dawai_khad' ? ['यूरिया, DAP, NPK खाद', 'कीटनाशक व फफूंदनाशक दवाई', 'उन्नत बीज'] : ['गेहूँ', 'सोयाबीन', 'चना'];
     }
+    user.stockedCategories = parseStockedCategories(body.stockedCategories);
+    if (!user.stockedCategories.length && (sellerType === 'dawai_khad' || sellerType === 'both')) {
+      user.stockedCategories = ['खाद', 'दवाई', 'बीज'];
+    }
     if (rateNote) user.rateNote = cleanText(rateNote, 140);
     else if (!user.rateNote) {
-      user.rateNote = sellerType === 'dawai_khad' ? 'दवाई व खाद विक्रेता - डिलीवरी पार्टनर संपर्क उपलब्ध' : 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद';
+      user.rateNote = sellerType === 'dawai_khad' ? 'अधिकृत दवाई व खाद दुकान — नज़दीकी किसान सीधे आकर सामान ले सकते हैं' : 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद';
     }
     if (timings) user.timings = cleanText(timings, 80);
     if (typeof user.isActive !== 'boolean') user.isActive = true;
@@ -217,42 +235,6 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     const dirItem = buildTraderDirectoryItem(user);
     if (dirIdx >= 0) db.vayapariDirectory[dirIdx] = dirItem;
     else db.vayapariDirectory.unshift(dirItem);
-
-    const token = createSession(db, user);
-    await saveDb(db);
-    setSessionCookie(res, token, req);
-    return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
-  }
-
-  if (urlPath === '/api/auth/delivery-login' && req.method === 'POST') {
-    const creds = await readSignupCredentials(req, res);
-    if (!creds) return true;
-    const { db, body, phone, password } = creds;
-    const { name, vehicleType, vehicleNumber, serviceArea } = body;
-    if (!name || !serviceArea) {
-      return sendJson(res, 400, { error: 'कृपया नाम और डिलीवरी क्षेत्र भरें।' }), true;
-    }
-    if (!isValidStrictName(name, 80) || !isValidStrictName(serviceArea, 100) ||
-        hasDisallowedChars(vehicleType) || hasDisallowedChars(vehicleNumber)) {
-      return sendJson(res, 400, { error: 'कृपया नाम, क्षेत्र व वाहन विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
-    }
-    const resUser = resolveSignUpUser(db, {
-      role: 'delivery',
-      phone,
-      password,
-      name
-    });
-    if (!resUser.ok) return sendJson(res, resUser.status, { error: resUser.error }), true;
-
-    const user = resUser.user;
-    user.name = sanitizeStrictName(name, 80);
-    user.phone = phone;
-    user.vehicleType = cleanText(vehicleType || 'लोडिंग ऑटो / पिकअप', 50);
-    user.vehicleNumber = cleanText(vehicleNumber || 'उपलब्ध', 30);
-    user.serviceArea = sanitizeStrictName(serviceArea, 100);
-    if (typeof user.verifiedByAdmin !== 'boolean') user.verifiedByAdmin = false;
-    user.verificationStatus = user.verifiedByAdmin ? 'VERIFIED' : 'PENDING_VERIFICATION';
-    delete user.aadhaarMasked;
 
     const token = createSession(db, user);
     await saveDb(db);

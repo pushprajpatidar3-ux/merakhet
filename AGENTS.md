@@ -23,7 +23,7 @@ Strict downward DAG enforced by `scripts/harness-check.js`:
 frontend/ (browser ES5/ES6 DOM)  --HTTP JSON-->  backend/server.js
 backend/server.js               -->  backend/routes/*
 backend/routes/*                -->  backend/{security,services,payments,ai-vision}.js, database/*
-backend/{services,payments,ai-vision}.js --> backend/security.js, database/*
+backend/{services,payments,ai-vision,otp}.js --> backend/security.js, database/*
 database/*                      -->  backend/security.js (token signing only), @vercel/blob
 backend/security.js             -->  Node built-ins only (leaf module)
 ```
@@ -31,7 +31,8 @@ Never reverse dependencies (`database/` cannot import `routes/` or `services.js`
 
 ## 4. Non-Negotiable Product & Security Invariants
 - **Zero Demo / Fake Data:** No `allowDemoCheckout`, no `MKDEMO-`, no hardcoded fake traders/listings/weather, no fake `greenRatio` AI guesses.
-- **No Tehsil / Pin Code / Aadhaar / OTP / Subsidy Calculator / n8n URLs:** Password login (`>= 8` chars on signup, `scrypt` hashed, weak-password denylist) only.
+- **No Tehsil / Pin Code / Aadhaar / Fake Numbers / Subsidy Calculator / n8n URLs:** Strict Indian mobile format + repeated/sequential fake-number blocker + Password login (`>= 8` chars on signup, `scrypt` hashed, weak-password denylist) + optional free Phone.Email / Fast2SMS SMS OTP (`backend/otp.js`).
+- **No In-App Delivery / Third-Party Brand System:** Store shows real Admin-verified local shops (`findNearbyStoreLocations` / `/api/store/nearby-shops`), district mandis, and Google Maps / Govt PMKSK links honestly (never fabricating local shops).
 - **Crop-Only AI Crop Doctor:** Requires verified ₹100 Razorpay/Cashfree subscription AND configured Gemini/OpenAI Vision (`isCropPhoto: true` strictly enforced; HTTP `422` on non-crop photos).
 - **Slow Rural Internet & CSP Compliance:** Zero external build tools or frontend bundlers; zero inline `<script>` / `onclick=` attributes (`script-src 'self'` + Cloudflare Turnstile `challenges.cloudflare.com` + Razorpay/Cashfree SDKs only).
 

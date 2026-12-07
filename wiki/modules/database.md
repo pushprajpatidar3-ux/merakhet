@@ -10,8 +10,10 @@
 
 ## 2. Schema & Automatic Migrations (`normalizeDbShape`)
 Core collections in `DEFAULT_DB`:
-- `users`, `sessions`, `cropListings`, `vayapariDirectory`, `vayapariRequests`, `storeOrders`, `subsidyApplications`, `feedbacks`
-- `commissionLedger`, `payoutRequests`, `partnerMessages`, `ownerCommissionEarned` — tracks idempotent flat **₹50** delivery commissions (`DELIVERY_FEE_INR = 50`), **10%** Zomato-style platform commission (`PLATFORM_COMMISSION_PCT = 10`, computed via `computeOrderEconomics`), merchant net shares (`merchantEarningsEarned`), and Option A UPI withdrawal requests (`paid` with UTR / `rejected` / `pending`). Legacy referral fields (`referralCode`, `referralCount`, `referralRewardEarned`) are stripped on load.
+- `users`, `sessions`, `cropListings`, `vayapariDirectory`, `vayapariRequests`, `feedbacks`
+- `otpConfig` (`provider`: `'none' | 'phone_email' | 'fast2sms'`, `phoneEmailClientId`, `fast2smsApiKey`, `requireOtpOnSignup`, `requireOtpOnSignin`) — persisted via Admin `📱 फ्री OTP सेटअप`; `getEffectiveOtpConfig` & `getPublicOtpStatus` redact private Fast2SMS API keys.
+- `stockedCategories` on `dawai_khad` / `both` shops in `vayapariDirectory` for matching farmers to real nearby agricultural shops.
+- Legacy `storeOrders`, `payoutRequests`, `commissionLedger`, `partnerMessages`, `ownerCommissionEarned`, `role === 'delivery'` users/sessions, and referral fields are purged idempotently on load in `normalizeDbShape`.
 - `customPrices` (`mandi`, `products`), `agentAutoApply` (locked `true` for autonomous AI pricing with empty `pendingAgentPrices` queues), `agentAuditLog`, `adminPinHash` (salted `scrypt`, replacing legacy plaintext `adminPin`; `verifyAdminPin` blocks the `'2026'` default in production if `ADMIN_PIN` env var and custom hash are absent)
 - `paymentConfig` (`provider`, Razorpay & Cashfree keys), `paymentOrders`
 - `aiConfig` (`provider`, Gemini & OpenAI keys/models)

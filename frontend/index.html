@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>मेरा खेत (MeraKhet) - किसान का डिजिटल साथी</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23124727' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22V8'/%3E%3Cpath d='M12 8C12 4.5 9 2 5 2c0 4 2.5 6 7 6Z'/%3E%3Cpath d='M12 12c0-3.5 3-6 7-6 0 4-2.5 6-7 6Z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/styles.css?v=20261207f" />
+  <link rel="stylesheet" href="/styles.css?v=20261207g" />
 </head>
 <body>
   <header class="topbar">
@@ -56,7 +56,7 @@
       <img src="/images/hero-farm.jpg" alt="भारतीय किसान और लहलहाती फसल" />
       <div class="hero-overlay">
         <h2 data-i18n="heroTitle">गाँव से मंडी तक, हर किसान का भरोसेमंद साथी</h2>
-        <p data-i18n="heroSub">ताज़ा मंडी भाव • मौसम व सरकारी योजनाएं • घर से फसल बिक्री • खेती सामान होम डिलीवरी</p>
+        <p data-i18n="heroSub">ताज़ा मंडी भाव • मौसम व सरकारी योजनाएं • घर से फसल बिक्री • आस-पास खाद-दवाई दुकान खोज</p>
       </div>
     </section>
 
@@ -76,15 +76,25 @@
           </button>
           <button type="button" id="tab-vayapari" class="role-tab">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-            <span data-i18n="vayapariLoginTab">व्यापारी</span>
-          </button>
-          <button type="button" id="tab-delivery" class="role-tab">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="1" y="3" width="15" height="13" rx="2"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
-            <span data-i18n="deliveryLoginTab">डिलीवरी</span>
+            <span data-i18n="vayapariLoginTab">व्यापारी / दवाई-खाद दुकान</span>
           </button>
         </div>
         <div id="admin-entry-wrap" style="display:flex;justify-content:flex-end;margin:-4px 0 12px;">
           <button type="button" id="btn-open-admin-login" class="btn btn-outline btn-sm">👑 वेबसाइट मालिक / एडमिन (Admin)</button>
+        </div>
+
+        <!-- SHARED MOBILE OTP VERIFICATION BAR (WHEN FREE PHONE.EMAIL OR FAST2SMS IS ACTIVE) -->
+        <div id="shared-otp-box" class="hidden" style="background:#eff6ff;padding:12px;border-radius:12px;border:1.5px solid #0284c7;margin-bottom:14px;">
+          <div style="font-size:13px;font-weight:800;color:#075985;margin-bottom:4px;">📱 सही मोबाइल नंबर OTP सत्यापन (SMS OTP)</div>
+          <div id="auth-otp-info" style="font-size:12px;color:#0369a1;margin-bottom:8px;">नीचे 10 अंकों का असली मोबाइल नंबर लिखकर OTP से नंबर सत्यापित करें (गलत नंबर मान्य नहीं)।</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="btn-auth-send-otp" class="btn btn-primary btn-sm">📲 नंबर पर फ्री SMS OTP भेजें</button>
+            <span id="auth-otp-verified-badge" class="badge hidden" style="background:#dcfce7;color:#14532d;font-weight:800;">✅ OTP सत्यापित</span>
+          </div>
+          <div id="auth-otp-code-row" class="otp-row hidden" style="margin-top:8px;">
+            <input id="auth-otp-code" type="text" inputmode="numeric" maxlength="6" placeholder="SMS में आया 6-अंकीय OTP लिखें" />
+            <button type="button" id="btn-auth-verify-otp" class="btn btn-gold btn-sm">✅ OTP जाँचें</button>
+          </div>
         </div>
 
         <!-- SHARED CLOUDFLARE TURNSTILE WIDGET (PERSISTS ACROSS TAB SWITCHES) -->
@@ -190,16 +200,16 @@
           </div>
         </form>
 
-        <!-- VAYAPARI & DAWAI-KHAD SELLER LOGIN FORM -->
+        <!-- VAYAPARI & DAWAI-KHAD SHOP SIGNUP FORM -->
         <form id="form-vayapari" class="hidden">
-          <div class="notice-badge" style="background:var(--gold-soft);color:#92400e;border-left-color:var(--saffron);" data-i18n="vayapariNote">व्यापारी / दवाई-खाद दुकान नया खाता (सत्यापन के बाद किसान व डिलीवरी पार्टनर से सीधा संपर्क होगा)</div>
+          <div class="notice-badge" style="background:var(--gold-soft);color:#92400e;border-left-color:var(--saffron);" data-i18n="vayapariNote">व्यापारी / दवाई-खाद दुकान नया खाता (सत्यापन के बाद नज़दीकी किसानों को आपकी दुकान दिखेगी)</div>
           <div class="form-grid">
             <div class="form-full">
               <label for="v-seller-type">🏪 दुकान / व्यापार की श्रेणी</label>
               <select id="v-seller-type">
                 <option value="crop_buyer">🌾 फसल खरीदार व्यापारी (अनाज / मंडी)</option>
-                <option value="dawai_khad">🧪 दवाई, खाद व बीज विक्रेता (डिलीवरी पार्टनर से संपर्क)</option>
-                <option value="both">🏪 दोनों (फसल खरीद + दवाई, खाद व बीज बिक्री)</option>
+                <option value="dawai_khad">🧪 दवाई, खाद, बीज व कृषि केंद्र दुकान</option>
+                <option value="both">🏪 दोनों (फसल खरीद + दवाई, खाद व बीज दुकान)</option>
               </select>
             </div>
             <div class="form-full">
@@ -252,69 +262,6 @@
           </div>
         </form>
 
-        <!-- DELIVERY PARTNER LOGIN FORM -->
-        <form id="form-delivery" class="hidden">
-          <div class="notice-badge" style="background:#e0f2fe;color:#075985;border-left-color:#0284c7;" data-i18n="deliveryNote">डिलीवरी पार्टनर नया खाता (सुरक्षा हेतु किसानों के ऑर्डर एडमिन सत्यापन के बाद दिखेंगे)</div>
-          <div class="form-grid">
-            <div class="form-full">
-              <label for="d-name" data-i18n="fullName">पूरा नाम</label>
-              <input id="d-name" type="text" maxlength="80" placeholder="जैसे: अपना पूरा नाम लिखें" required />
-            </div>
-
-            <div class="form-full">
-              <label for="d-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
-              <input id="d-phone" type="tel" maxlength="10" placeholder="जैसे: 9826099887" required />
-            </div>
-
-            <div class="form-full">
-              <label for="d-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 8 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
-              <div class="otp-row">
-                <input id="d-password" type="password" minlength="8" maxlength="100" autocomplete="new-password" data-i18n-placeholder="passwordPh" placeholder="कम से कम 8 अक्षर/अंक (जैसे: ram@2026)" required />
-                <button type="button" class="btn btn-outline btn-sm toggle-pw-btn" data-target="d-password" aria-label="Show password">👁️</button>
-              </div>
-              <div id="d-pw-status" style="font-size:12px;margin-top:4px;min-height:16px;" aria-live="polite"></div>
-            </div>
-
-            <div>
-              <label for="d-vehicle-type">वाहन का प्रकार</label>
-              <select id="d-vehicle-type">
-                <option value="बाइक / स्कूटर">बाइक / स्कूटर</option>
-                <option value="लोडिंग ऑटो / पिकअप">लोडिंग ऑटो / पिकअप</option>
-                <option value="ट्रैक्टर ट्रॉली">ट्रैक्टर ट्रॉली</option>
-              </select>
-            </div>
-
-            <div>
-              <label for="d-vehicle-num">गाड़ी नंबर</label>
-              <input id="d-vehicle-num" type="text" maxlength="30" placeholder="जैसे: MP09AB1234" required />
-            </div>
-
-            <div class="form-full">
-              <label for="d-area">डिलीवरी क्षेत्र (गाँव व जिला)</label>
-              <input id="d-area" type="text" maxlength="100" placeholder="जैसे: सीहोर, आष्टा क्षेत्र" required />
-            </div>
-
-            <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
-              <input id="d-hp" type="text" tabindex="-1" autocomplete="off" />
-            </div>
-
-            <div id="d-human-box" class="form-full" style="background:#e0f2fe;padding:12px;border-radius:12px;border:1.5px solid #0284c7;">
-              <div id="d-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
-              <div id="d-math-wrap" class="hidden">
-                <label for="d-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच (रोबोट से बचाव):</span> <img id="d-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="d-human-q">...</strong></label>
-                <div class="otp-row">
-                  <input id="d-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" />
-                  <button type="button" id="d-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="form-full">
-              <button type="submit" class="btn btn-primary btn-block" data-i18n="deliveryLoginBtn">नया डिलीवरी खाता बनाएं</button>
-            </div>
-          </div>
-        </form>
-
         <!-- OWNER / ADMIN LOGIN FORM (HIDDEN FROM NORMAL USERS — ACCESS VIA /#admin ONLY) -->
         <form id="form-admin" class="hidden">
           <div class="notice-badge" style="background:#fef2f2;color:#991b1b;border-left-color:#dc2626;">👑 केवल वेबसाइट मालिक (Admin) लॉगिन — मंडी भाव व स्टोर कीमतें केवल मालिक ही बदल सकते हैं</div>
@@ -359,7 +306,7 @@
       <div id="drawer-kissan-links">
         <button class="nav-pill active" data-view="home">🏠 <span data-i18n="homeNav">होम</span></button>
         <button class="nav-pill" data-view="mandi">📊 <span data-i18n="mandi">मंडी भाव</span></button>
-        <button class="nav-pill" data-view="store">🛒 <span data-i18n="store">खेती सामान</span> <span id="nav-cart-badge" class="badge" style="margin-left:2px;">0</span></button>
+        <button class="nav-pill" data-view="store">🏪 <span data-i18n="store">खेती सामान व नज़दीकी दुकान</span></button>
         <button class="nav-pill" data-view="home-sell">📞 <span data-i18n="homeSell">व्यापारी को बेचें</span></button>
         <button class="nav-pill" data-view="sell-anytime">🚜 <span data-i18n="sellAnytime">फसल बेचें</span></button>
         <button class="nav-pill" data-view="yojana">🏛️ <span data-i18n="yojana">सरकारी योजना</span></button>
@@ -383,9 +330,6 @@
 
     <!-- VAYAPARI PORTAL -->
     <section id="vayapari-dashboard" class="hidden"></section>
-
-    <!-- DELIVERY PARTNER PORTAL -->
-    <section id="delivery-dashboard" class="hidden"></section>
 
     <!-- WEBSITE OWNER ADMIN PORTAL -->
     <section id="admin-dashboard" class="hidden"></section>
@@ -431,8 +375,8 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/india-locations.js?v=20261207f"></script>
-  <script src="/i18n.js?v=20261207f"></script>
-  <script src="/app.js?v=20261207f"></script>
+  <script src="/india-locations.js?v=20261207g"></script>
+  <script src="/i18n.js?v=20261207g"></script>
+  <script src="/app.js?v=20261207g"></script>
 </body>
 </html>

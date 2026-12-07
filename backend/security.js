@@ -134,8 +134,11 @@ const VERHOEFF_P = [
 ];
 
 const BLOCKED_FAKE_PHONES = new Set([
-  '9876543210', '9876543211', '6789012345', '7890123456',
-  '8901234567', '9012345678', '1234567890', '0123456789'
+  '9876543210', '9876543211', '9876543219', '6789012345', '7890123456',
+  '8901234567', '9012345678', '1234567890', '0123456789', '9999988888',
+  '8888877777', '7777766666', '6666655555', '9988776655', '8877665544',
+  '7766554433', '9000000000', '8000000000', '7000000000', '6000000000',
+  '9000000001', '9800000000', '9111111111', '9222222222', '9333333333'
 ]);
 
 const WEAK_PASSWORDS = new Set([
@@ -153,14 +156,14 @@ function isValidIndianPhone(raw) {
   const phone = String(raw || '').replace(/[\s-]/g, '').trim();
   if (!/^[6-9]\d{9}$/.test(phone)) return false;
   if (/^(\d)\1{9}$/.test(phone)) return false;
+  if (/(\d)\1{5,}/.test(phone)) return false;
+  if (/^(\d{2})\1{4}$/.test(phone) || /^\d(\d{2})\1{4}$/.test(phone)) return false;
+  for (let i = 0; i <= phone.length - 6; i += 1) {
+    const slice = phone.slice(i, i + 6);
+    if ('012345678901234'.includes(slice) || '98765432109876'.includes(slice)) return false;
+  }
   if (BLOCKED_FAKE_PHONES.has(phone)) return false;
   return true;
-}
-
-function isValidUpiId(raw) {
-  const s = String(raw || '').trim();
-  if (!s || s.length < 5 || s.length > 96 || DISALLOWED_NAME_CHARS.test(s) || /\s/.test(s)) return false;
-  return /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$/.test(s);
 }
 
 function isValidAadhaar(raw) {
@@ -514,9 +517,6 @@ function signSessionToken(user, secretOverride = '') {
     timings: user.timings,
     isActive: user.isActive,
     verifiedByAdmin: !!user.verifiedByAdmin,
-    vehicleType: user.vehicleType,
-    vehicleNumber: user.vehicleNumber,
-    serviceArea: user.serviceArea,
     aiSubscribed: false,
     createdAt: user.createdAt,
     iat: nowSec,
@@ -635,12 +635,13 @@ function sanitizeUser(user) {
   const {
     passwordHash, tehsil, pincode, aadhaarMasked,
     referralCode, referralCount, referralRewardEarned, referredUserPhones, referredByUserId, referredByCode,
+    deliveryCommissionEarned, deliveredOrdersCount, merchantEarningsEarned, payoutPaidAmount, upiId,
     ...safeUser
   } = user;
   if (!safeUser.verificationStatus) {
     if (safeUser.role === 'admin' || safeUser.verifiedByAdmin === true) {
       safeUser.verificationStatus = 'VERIFIED';
-    } else if (safeUser.role === 'vayapari' || safeUser.role === 'delivery') {
+    } else if (safeUser.role === 'vayapari') {
       safeUser.verificationStatus = 'PENDING_VERIFICATION';
     } else {
       safeUser.verificationStatus = 'ACTIVE';
@@ -660,7 +661,6 @@ module.exports = {
   isAllowedCsrfRequest,
   checkRateLimit,
   isValidIndianPhone,
-  isValidUpiId,
   isValidAadhaar,
   isValidPassword,
   isValidLoginPassword,

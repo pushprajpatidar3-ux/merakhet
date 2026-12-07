@@ -3,6 +3,7 @@ const {
   saveDb,
   getSigningSecret,
   getPublicPaymentStatus,
+  getPublicOtpStatus,
   getPublicAiStatus,
   applyCustomMandiPrices,
   applyCustomProductPrices,
@@ -16,13 +17,14 @@ const {
   fetchLiveGovtSchemes,
   fetchDistrictVillages,
   fetchLiveAgmarknetRecords,
+  findNearbyStoreLocations,
   marketState,
   agentGuardState,
   auditAndRepairWebsiteDb,
   runOneSecondRateGuard
 } = require('../services');
 const { syncAiPricesIfNeeded } = require('../price-agent');
-const { canViewFarmerListings, filterActiveTraders, getUserPayoutSummary } = require('./helpers');
+const { canViewFarmerListings, filterActiveTraders } = require('./helpers');
 
 let lastManualMarketRefreshMs = 0;
 
@@ -33,7 +35,24 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
 
   if (urlPath === '/api/security/challenge' && req.method === 'GET') {
     const db = await loadDb({ maxAgeMs: 10000 });
-    return sendJson(res, 200, createChallenge(getSigningSecret(db))), true;
+    return sendJson(res, 200, {
+      ...createChallenge(getSigningSecret(db)),
+      otp: getPublicOtpStatus(db)
+    }), true;
+  }
+
+  if (urlPath === '/api/store/nearby-shops' && req.method === 'GET') {
+    const db = await loadDb({ maxAgeMs: 5000 });
+    const fullUrl = new URL(req.url, `http://localhost:${port}`);
+    const out = findNearbyStoreLocations(db, {
+      productId: fullUrl.searchParams.get('productId') || '',
+      q: fullUrl.searchParams.get('q') || '',
+      category: fullUrl.searchParams.get('category') || '',
+      state: fullUrl.searchParams.get('state') || '',
+      district: fullUrl.searchParams.get('district') || '',
+      village: fullUrl.searchParams.get('village') || ''
+    });
+    return sendJson(res, 200, out), true;
   }
 
   if (urlPath === '/api/locations/villages' && req.method === 'GET') {
@@ -125,50 +144,21 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     }));
 
     let scopedReqs = [];
-    let scopedOrders = [];
-    let scopedDeliveryPartners = [];
     let scopedDawaiSellers = [];
-    let scopedPartnerMsgs = [];
-    let scopedLedger = [];
     if (user) {
       const canSeeDawaiSellers = user.role === 'admin' || user.role === 'kissan' ||
-        ((user.role === 'delivery' || user.role === 'vayapari') && user.verifiedByAdmin === true);
+        (user.role === 'vayapari' && user.verifiedByAdmin === true);
       if (canSeeDawaiSellers) {
         scopedDawaiSellers = realBuyers.filter(v =>
           v.verifiedByAdmin === true && (v.sellerType === 'dawai_khad' || v.sellerType === 'both')
         );
       }
-      if (user.role === 'admin' || (user.role === 'vayapari' && user.verifiedByAdmin === true) || (user.role === 'delivery' && user.verifiedByAdmin === true)) {
-        scopedDeliveryPartners = (db.users || [])
-          .filter(u => u && u.role === 'delivery' && u.verifiedByAdmin === true && !u.suspended)
-          .map(d => ({
-            id: d.id, name: d.name, phone: d.phone,
-            vehicleType: d.vehicleType || 'पिकअप', vehicleNumber: d.vehicleNumber || '',
-            serviceArea: d.serviceArea || '', deliveredOrdersCount: d.deliveredOrdersCount || 0,
-            verifiedByAdmin: true
-          }));
-        scopedPartnerMsgs = (db.partnerMessages || [])
-          .filter(m => user.role === 'admin' || m.fromId === user.id || m.toId === user.id)
-          .slice(0, 30);
-      }
-      scopedLedger = (db.commissionLedger || [])
-        .filter(c => user.role === 'admin' || c.userId === user.id)
-        .slice(0, 20);
       if (user.role === 'admin') {
         scopedReqs = db.vayapariRequests || [];
-        scopedOrders = db.storeOrders || [];
       } else if (user.role === 'vayapari') {
         scopedReqs = (db.vayapariRequests || []).filter(r => r && !r.hidden && (r.vayapariId === user.id || r.vayapariPhone === user.phone));
-        if (user.verifiedByAdmin === true && (user.sellerType === 'dawai_khad' || user.sellerType === 'both')) {
-          scopedOrders = (db.storeOrders || []).filter(o =>
-            o && !o.hidden && (!o.acceptedBySellerId || o.acceptedBySellerId === user.id || o.sellerId === user.id)
-          );
-        }
-      } else if (user.role === 'delivery') {
-        scopedOrders = user.verifiedByAdmin === true ? (db.storeOrders || []).filter(o => o && !o.hidden) : [];
       } else {
         scopedReqs = (db.vayapariRequests || []).filter(r => r && !r.hidden && r.farmerPhone === user.phone);
-        scopedOrders = (db.storeOrders || []).filter(o => o && !o.hidden && o.phone === user.phone);
       }
     }
 
@@ -193,6 +183,7 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       agentAutoApply: user && user.role === 'admin' ? !!db.agentAutoApply : undefined,
       agentAuditLog: user && user.role === 'admin' ? (db.agentAuditLog || []).slice(0, 20) : undefined,
       paymentConfig: getPublicPaymentStatus(db),
+      otpConfig: getPublicOtpStatus(db),
       aiConfig: getPublicAiStatus(db),
       paymentOrders: user && user.role === 'admin' ? (db.paymentOrders || []).slice(0, 50) : undefined,
       pendingPaymentOrder: pendingPaymentOrder
@@ -211,17 +202,8 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       },
       vayapariDirectory: realBuyers,
       dawaiSellersDirectory: scopedDawaiSellers,
-      verifiedDeliveryDirectory: scopedDeliveryPartners,
-      partnerMessages: scopedPartnerMsgs,
-      commissionLedger: scopedLedger,
-      payoutSummary: user ? getUserPayoutSummary(db, user) : null,
-      payoutRequests: user
-        ? (user.role === 'admin' ? (db.payoutRequests || []).slice(0, 60) : (db.payoutRequests || []).filter(r => r && r.userId === user.id).slice(0, 30))
-        : [],
-      ownerCommissionEarned: user && user.role === 'admin' ? (db.ownerCommissionEarned || 0) : undefined,
       cropListings: visibleCropListings,
       vayapariRequests: scopedReqs,
-      storeOrders: scopedOrders,
       subsidyApplications: [],
       feedbacks: publicFeedbacks
     }), true;

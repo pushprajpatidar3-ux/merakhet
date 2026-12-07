@@ -138,7 +138,10 @@ async function runTests() {
     assert(appJs.includes('mountAllIndiaMandiExplorer') && appJs.includes('adm-mandi-explorer'), 'Admin Mandi tab must also expose shared All-India Mandi Explorer');
     assert(!html.includes('k-referral') && !html.includes('v-referral') && !html.includes('d-referral'), 'Referral form inputs must be removed');
     assert(!appJs.includes('btn-copy-ref'), 'Referral card & copy button must be removed');
-    assert(appJs.includes('adm-tab-payouts') && appJs.includes('vap-accept-order-btn'), 'Zomato seller accept & Option A Admin payout tabs must exist');
+    assert(!html.toLowerCase().includes('zomato') && !appJs.toLowerCase().includes('zomato'), 'HTML and app.js must have zero Zomato references');
+    assert(!html.includes('delivery-dashboard') && !html.includes('tab-delivery') && !appJs.includes('renderDeliveryPortal'), 'Delivery system UI must be completely removed');
+    assert(html.includes('shared-otp-box') && html.includes('btn-auth-send-otp') && appJs.includes('adm-tab-otp'), 'Free SMS OTP UI and Admin OTP tab must exist');
+    assert(appJs.includes('find-shop-btn') && appJs.includes('/api/store/nearby-shops'), 'Store nearby real shop locator must exist');
     assert(!appJs.includes('तहसील'), 'Frontend must adhere to non-tehsil naming policy');
 
     // Old n8n endpoints removed
@@ -246,25 +249,45 @@ async function runTests() {
     assert.strictEqual(chatTrader.data.refreshOverview, true);
     assert(chatTrader.data.reply.includes('9826500202'), 'Chatbot must mention real logged-in trader');
 
-    // Mutual contact (Dawai/Khad Seller <-> Delivery Partner), Zomato Order Flow, ₹50 Delivery & 10% Platform Commission, Option A UPI Payouts
-    ch = await getSolvedChallenge(baseUrl);
-    const dSignup = await postJson('/api/auth/delivery-login', {
-      name: 'रामू डिलीवरी', phone: '9826500205', password: 'deliv@88',
-      vehicleType: 'बाइक / स्कूटर', vehicleNumber: 'MP09DL5555', serviceArea: 'इंदौर, सांवेर',
-      ...ch
-    });
-    assert.strictEqual(dSignup.status, 200);
-    assert(!('referralCode' in dSignup.data.user), 'Removed referralCode must not appear in user response');
-    const dToken = dSignup.data.token;
+    // Verify removed delivery & order endpoints return 404
+    for (const goneRoute of ['/api/auth/delivery-login', '/api/store/order', '/api/delivery/update-status', '/api/partner/contact', '/api/payout/request']) {
+      const goneRes = await postJson(goneRoute, {}, kToken);
+      assert.strictEqual(goneRes.status, 404, `Removed endpoint ${goneRoute} must return 404`);
+    }
 
+    // Honest Nearby Store Shop Locator (BEFORE verified shop exists -> 0 fake shops + honest notice + district mandis + official Google Maps / PMKSK finders)
+    const emptyNearby = await (await fetch(`${baseUrl}/api/store/nearby-shops?productId=f-1&state=${encodeURIComponent('मध्य प्रदेश')}&district=${encodeURIComponent('इंदौर')}&village=${encodeURIComponent('सांवेर')}`)).json();
+    assert.strictEqual(emptyNearby.ok, true);
+    assert.strictEqual(emptyNearby.verifiedShops.length, 0, 'Must show 0 verified shops instead of fake shops when none exist nearby');
+    assert(emptyNearby.honestNotice && emptyNearby.honestNotice.length > 10, 'Must show honest notice when no local verified shop exists');
+    assert(emptyNearby.localMandis.length >= 1, 'Must list real local district mandis');
+    assert(emptyNearby.officialFinders.some(f => f.url.includes('google.com/maps') || f.url.includes('urvarak.nic.in')), 'Must include Google Maps & Govt PMKSK links');
+
+    // Register Dawai-Khad Seller with location & stockedCategories
     ch = await getSolvedChallenge(baseUrl);
     const dkSignup = await postJson('/api/auth/vayapari-login', {
       name: 'पाटीदार दवाई व खाद केंद्र', phone: '9826500206', password: 'dawai@99',
-      sellerType: 'dawai_khad', village: 'सांवेर', address: 'मेन मार्केट, सांवेर',
-      cropsBuying: 'यूरिया, DAP, इमिडाक्लोप्रिड दवाई', ...ch
+      sellerType: 'dawai_khad', state: 'मध्य प्रदेश', district: 'इंदौर',
+      village: 'सांवेर', address: 'मेन मार्केट, सांवेर',
+      cropsBuying: 'यूरिया, DAP, इमिडाक्लोप्रिड दवाई',
+      stockedCategories: ['खाद', 'दवाई'], ...ch
     });
     assert.strictEqual(dkSignup.status, 200);
+    assert(!('referralCode' in dkSignup.data.user), 'Removed referralCode must not appear in user response');
     const dkToken = dkSignup.data.token;
+
+    const dkProfUp = await postJson('/api/vayapari/profile', {
+      sellerType: 'dawai_khad', name: 'पाटीदार दवाई व खाद केंद्र',
+      state: 'मध्य प्रदेश', district: 'इंदौर', village: 'सांवेर',
+      address: 'मेन मार्केट, सांवेर', cropsBuying: 'यूरिया, DAP, इमिडाक्लोप्रिड दवाई',
+      stockedCategories: ['खाद', 'दवाई'], isActive: true
+    }, dkToken);
+    assert.strictEqual(dkProfUp.status, 200);
+    assert.deepStrictEqual(dkProfUp.data.user.stockedCategories, ['खाद', 'दवाई']);
+
+    // Unverified shopkeeper must NOT appear in farmer nearby shops yet
+    const unverifiedNearby = await (await fetch(`${baseUrl}/api/store/nearby-shops?productId=f-1&state=${encodeURIComponent('मध्य प्रदेश')}&district=${encodeURIComponent('इंदौर')}&village=${encodeURIComponent('सांवेर')}`)).json();
+    assert.strictEqual(unverifiedNearby.verifiedShops.length, 0, 'Unverified dawai shop must not appear before Admin verification');
 
     ch = await getSolvedChallenge(baseUrl);
     const admRes = await postJson('/api/auth/admin-login', { name: 'Owner', pin: '2026', ...ch });
@@ -276,107 +299,44 @@ async function runTests() {
     assert(admAutoOv.pendingAgentPrices && admAutoOv.pendingAgentPrices.generatedAt && admAutoOv.pendingAgentPrices.autoVerifiedMode === true, 'AI must automatically verify prices on overview without any Admin click');
     assert(Array.isArray(admAutoOv.agentAuditLog) && admAutoOv.agentAuditLog.length >= 16, 'Zero-click AI price audit log must be populated automatically');
 
-    await postJson('/api/admin/users/moderate', { userId: dSignup.data.user.id, verifiedByAdmin: true }, admToken);
     await postJson('/api/admin/users/moderate', { userId: dkSignup.data.user.id, verifiedByAdmin: true }, admToken);
 
-    const dOv = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dToken } })).json();
-    assert(dOv.dawaiSellersDirectory.some(s => s.phone === '9826500206'), 'Verified delivery partner must see verified dawai/khad sellers');
-    const dkOv = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dkToken } })).json();
-    assert(dkOv.verifiedDeliveryDirectory.some(d => d.phone === '9826500205'), 'Verified dawai/khad seller must see verified delivery partners');
+    // Verified Sanwer/Indore Dawai-Khad shop now appears for Sanwer farmer, with same_village match & matching category, and NEVER appears for Jaipur Rajasthan
+    const verifiedNearby = await (await fetch(`${baseUrl}/api/store/nearby-shops?productId=f-1&state=${encodeURIComponent('मध्य प्रदेश')}&district=${encodeURIComponent('इंदौर')}&village=${encodeURIComponent('सांवेर')}`)).json();
+    assert(verifiedNearby.verifiedShops.some(s => s.phone === '9826500206' && s.proximityTier === 'same_village' && s.matchesProduct === true), 'Verified Sanwer shop must match Sanwer location and खाद category');
+    assert(!verifiedNearby.verifiedShops.some(s => s.phone === '9826500202'), 'Crop-only trader must not appear as Dawai-Khad store shop');
 
-    // Dawai-Khad seller sends pickup dispatch note to verified Delivery Partner
-    const pMsgRes = await postJson('/api/partner/contact', {
-      recipientId: dSignup.data.user.id,
-      note: 'किसान के लिए यूरिया व दवाई पार्सल तैयार है'
-    }, dkToken);
-    assert.strictEqual(pMsgRes.status, 200);
+    const jaipurNearby = await (await fetch(`${baseUrl}/api/store/nearby-shops?productId=f-1&state=${encodeURIComponent('राजस्थान')}&district=${encodeURIComponent('जयपुर')}&village=${encodeURIComponent('सांगानेर')}`)).json();
+    assert.strictEqual(jaipurNearby.verifiedShops.length, 0, 'Indore MP shop must NOT be falsely returned as nearby to a Jaipur Rajasthan farmer');
 
-    // Farmer places Zomato-style store order (Items + ₹50 Delivery Fee = Total, 10% Owner Platform Commission, 90% Merchant Net)
-    const ordRes = await postJson('/api/store/order', { items: [{ id: 'f-2', qty: 1 }], paymentMode: 'COD' }, kToken);
-    assert.strictEqual(ordRes.status, 200);
-    const placed = ordRes.data.order;
-    assert.strictEqual(placed.deliveryFee, 50, 'Order deliveryFee must be flat ₹50');
-    assert.strictEqual(placed.total, placed.itemsSubtotal + 50, 'Total must equal itemsSubtotal + ₹50');
-    assert.strictEqual(placed.platformCommissionAmount, Math.round(placed.itemsSubtotal * 0.10), 'Owner commission must be 10% of items subtotal');
-    assert.strictEqual(placed.merchantNetAmount, placed.itemsSubtotal - placed.platformCommissionAmount);
-    assert.strictEqual(placed.orderStage, 'PLACED');
+    // Admin Free OTP Config & Fail-Closed enforcement
+    const otpNonAdmin = await postJson('/api/admin/otp-config', { provider: 'phone_email', phoneEmailClientId: '12345' }, kToken);
+    assert.strictEqual(otpNonAdmin.status, 403);
 
-    // Crop-only trader blocked from accepting medicine order; Verified Dawai-Khad Seller accepts & packs it (Zomato step 2)
-    const cropBuyerPackTry = await postJson('/api/vayapari/order-status', { orderId: placed.id }, vToken);
-    assert.strictEqual(cropBuyerPackTry.status, 403, 'Non-dawai trader must not accept store medicine order');
-    const dkOvOrders = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dkToken } })).json();
-    assert(dkOvOrders.storeOrders.some(o => o.id === placed.id), 'Verified dawai/khad seller must see pending store order');
-    const packRes = await postJson('/api/vayapari/order-status', { orderId: placed.id }, dkToken);
-    assert.strictEqual(packRes.status, 200);
-    assert.strictEqual(packRes.data.order.orderStage, 'PACKED');
-
-    // Delivery picks up (OUT_FOR_DELIVERY, ₹0 yet) then delivers -> flat ₹50 Delivery + 10% Owner Commission + Merchant Net credited idempotently
-    const outRes = await postJson('/api/delivery/update-status', { orderId: placed.id, status: 'रास्ते में है (Out for Delivery)' }, dToken);
-    assert.strictEqual(outRes.status, 200);
-    assert.strictEqual(outRes.data.order.orderStage, 'OUT_FOR_DELIVERY');
-    assert.strictEqual(outRes.data.commissionEarned, 0);
-
-    const delDone1 = await postJson('/api/delivery/update-status', {
-      orderId: placed.id,
-      status: 'किसान को डिलीवर हो गया ✅'
-    }, dToken);
-    assert.strictEqual(delDone1.status, 200);
-    assert.strictEqual(delDone1.data.commissionEarned, 50, 'Delivered order must award flat ₹50 delivery commission');
-    assert.strictEqual(delDone1.data.platformCommissionEarned, placed.platformCommissionAmount, 'Delivered order must credit 10% platform commission to owner');
-    const firstTotalComm = delDone1.data.totalDeliveryCommission;
-    const delDone2 = await postJson('/api/delivery/update-status', {
-      orderId: placed.id,
-      status: 'किसान को डिलीवर हो गया ✅'
-    }, dToken);
-    assert.strictEqual(delDone2.status, 200);
-    assert.strictEqual(delDone2.data.commissionEarned, 0, 'Duplicate delivered call must not double-credit commission');
-    assert.strictEqual(delDone2.data.totalDeliveryCommission, firstTotalComm);
-
-    // Owner dashboard shows earned 10% platform commission
-    const admAfterDelOv = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': admToken } })).json();
-    assert.strictEqual(admAfterDelOv.ownerCommissionEarned, placed.platformCommissionAmount, 'Admin overview must track earned 10% Zomato platform commission');
-
-    // Option A UPI Payout Flow: validate UPI ID, block overdraw, submit ₹50 payout, Admin marks Paid with UTR, block duplicate resolve
-    const badUpiRes = await postJson('/api/account/upi', { upiId: 'invalid-upi' }, dToken);
-    assert.strictEqual(badUpiRes.status, 400);
-    const saveUpiRes = await postJson('/api/account/upi', { upiId: 'ramudelivery@ybl' }, dToken);
-    assert.strictEqual(saveUpiRes.status, 200);
-    assert.strictEqual(saveUpiRes.data.user.upiId, 'ramudelivery@ybl');
-
-    const overdrawPay = await postJson('/api/payout/request', { upiId: 'ramudelivery@ybl', amount: 120 }, dToken);
-    assert.strictEqual(overdrawPay.status, 400, 'Must reject payout exceeding available ₹50 balance');
-
-    const reqPay = await postJson('/api/payout/request', { upiId: 'ramudelivery@ybl', amount: 50 }, dToken);
-    assert.strictEqual(reqPay.status, 200);
-    assert.strictEqual(reqPay.data.payoutSummary.availableBalance, 0);
-    assert.strictEqual(reqPay.data.payoutSummary.pendingAmount, 50);
-
-    const nonAdmResolve = await postJson('/api/admin/payouts/resolve', {
-      requestId: reqPay.data.payoutRequest.id, action: 'paid', utrNumber: 'UTR99999'
-    }, dToken);
-    assert.strictEqual(nonAdmResolve.status, 403);
-
-    const noUtrResolve = await postJson('/api/admin/payouts/resolve', {
-      requestId: reqPay.data.payoutRequest.id, action: 'paid', utrNumber: ''
+    const otpSaveRes = await postJson('/api/admin/otp-config', {
+      provider: 'phone_email',
+      phoneEmailClientId: '1888777666555444',
+      requireOtpOnSignup: true,
+      requireOtpOnSignin: false
     }, admToken);
-    assert.strictEqual(noUtrResolve.status, 400, 'Mark paid must require valid UTR number');
+    assert.strictEqual(otpSaveRes.status, 200);
+    assert.strictEqual(otpSaveRes.data.config.liveReady, true);
 
-    const admPaidRes = await postJson('/api/admin/payouts/resolve', {
-      requestId: reqPay.data.payoutRequest.id, action: 'paid', utrNumber: 'UTR4321987654'
-    }, admToken);
-    assert.strictEqual(admPaidRes.status, 200);
-    assert.strictEqual(admPaidRes.data.payoutRequest.status, 'paid');
+    ch = await getSolvedChallenge(baseUrl);
+    const noOtpTry = await postJson('/api/auth/kissan-login', {
+      name: 'बिना ओटीपी टेस्ट', phone: '9826500288', password: 'kisan@88',
+      state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
+    });
+    assert.strictEqual(noOtpTry.status, 403, 'Signup without otpProofToken must fail closed with 403 when Phone.Email OTP is live');
 
-    const dupResolve = await postJson('/api/admin/payouts/resolve', {
-      requestId: reqPay.data.payoutRequest.id, action: 'paid', utrNumber: 'UTR4321987655'
-    }, admToken);
-    assert.strictEqual(dupResolve.status, 409, 'Already settled payout must return 409 Conflict');
+    const ssrfOtpTry = await postJson('/api/auth/otp/verify-phone-email', {
+      userJsonUrl: 'https://evil.example.org/token.json',
+      phone: '9826500288'
+    });
+    assert.strictEqual(ssrfOtpTry.status, 400);
 
-    const dOvSettled = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dToken } })).json();
-    assert.strictEqual(dOvSettled.payoutSummary.paidAmount, 50);
-    assert.strictEqual(dOvSettled.payoutSummary.availableBalance, 0);
-    const dkOvSettled = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { 'x-auth-token': dkToken } })).json();
-    assert.strictEqual(dkOvSettled.payoutSummary.grossEarned, placed.merchantNetAmount, 'Verified seller net earnings must equal 90% of items subtotal');
+    // Disable OTP requirement again cleanly before rest of suite
+    await postJson('/api/admin/otp-config', { provider: 'none', clearPhoneEmailClientId: true }, admToken);
 
     // Autonomous AI Price Agent applies 100% verified prices with zero manual review queue
     const aiAgentRes = await postJson('/api/admin/agent-suggest', {}, admToken);

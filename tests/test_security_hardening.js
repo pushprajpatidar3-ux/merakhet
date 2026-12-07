@@ -204,7 +204,7 @@ async function testHttpSecurityFlows() {
     assert(html.includes('minlength="8"'), 'Signup forms must enforce 8+ char minlength');
     assert(html.includes('k-turnstile-slot'), 'HTML must provide Turnstile widget containers');
     assert(html.includes('shared-human-box') && html.includes('btn-retry-turnstile'), 'HTML must provide persistent shared Turnstile box and retry button');
-    assert(html.includes('k-pw-status') && html.includes('v-pw-status') && html.includes('d-pw-status'), 'HTML must provide live password feedback elements');
+    assert(html.includes('k-pw-status') && html.includes('v-pw-status'), 'HTML must provide live password feedback elements');
     assert(!html.includes('यहाँ केवल किसान ही लॉगिन कर सकते हैं'), 'Stale farmer-only login notice must be updated');
 
     const healthRes = await fetch(`${baseUrl}/api/health`);
@@ -215,7 +215,7 @@ async function testHttpSecurityFlows() {
     assert(appJs.includes('setupLivePasswordStrength'), 'app.js must provide live password strength validation');
     assert(appJs.includes('renderedTurnstilePrefix') && appJs.includes('btn-retry-turnstile'), 'app.js must keep Turnstile widget persistent across tab switches with explicit retry');
     assert(!appJs.includes("localStorage.setItem('mk_token'"), 'Browser JS must not store session token in localStorage');
-    for (const reqEsc of ['escapeHtml(l.village)', 'escapeHtml(f.message)', 'escapeHtml(v.name)', 'escapeHtml(o.deliveryAddress)']) {
+    for (const reqEsc of ['escapeHtml(l.village)', 'escapeHtml(f.message)', 'escapeHtml(v.name)', 'escapeHtml(s.name)']) {
       assert(appJs.includes(reqEsc), `Missing escapeHtml guard: ${reqEsc}`);
     }
 
@@ -273,14 +273,11 @@ async function testHttpSecurityFlows() {
     const forgedMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { 'x-auth-token': forgedTok } });
     assert.strictEqual(forgedMe.status, 401);
 
-    // Farmer places a store order, feedback & crop listing (and XSS crop name + store price tampering are rejected)
-    const fakeProdOrder = await postJson('/api/store/order', { items: [{ id: 'fake-zero', name: 'Free', price: 0, qty: 1 }], paymentMode: 'COD' }, { Cookie: cookiePair });
-    assert.strictEqual(fakeProdOrder.status, 400, 'Unknown item in store order must be rejected');
-    const badQtyOrder = await postJson('/api/store/order', { items: [{ id: 'f-1', qty: 200 }], paymentMode: 'COD' }, { Cookie: cookiePair });
-    assert.strictEqual(badQtyOrder.status, 400, 'Excessive quantity must be rejected');
-    const tamperedPriceOrder = await postJson('/api/store/order', { items: [{ id: 'f-1', price: 0, qty: 1, __proto__: { hacked: true } }], paymentMode: 'COD' }, { Cookie: cookiePair });
-    assert.strictEqual(tamperedPriceOrder.status, 200);
-    assert(tamperedPriceOrder.data.order.total > 0, 'Server must compute real catalog price and ignore client price=0');
+    // Removed delivery & store order endpoints must stay 404 (not reachable or tamperable)
+    for (const goneEp of ['/api/store/order', '/api/delivery/update-status', '/api/payout/request', '/api/auth/delivery-login']) {
+      const goneRes = await postJson(goneEp, { items: [{ id: 'f-1', qty: 1 }] }, { Cookie: cookiePair });
+      assert.strictEqual(goneRes.status, 404, `Removed endpoint ${goneEp} must return 404`);
+    }
 
     // Cross-origin CSRF POST rejected with 403 & static path traversal rejected
     const csrfPost = await postJson('/api/crops/sell', { crop: 'गेहूँ', quantityQuintal: 5, expectedPrice: 2200 }, { Cookie: cookiePair, Origin: 'https://evil-attacker.example' });
@@ -318,39 +315,14 @@ async function testHttpSecurityFlows() {
     const postLoMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookiePair } });
     assert.strictEqual(postLoMe.status, 401);
 
-    // 5. Delivery partner starts unverified -> cannot view storeOrders or mutate status until Admin verifies
-    ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.3' });
-    const dGood = await postJson('/api/auth/delivery-login', {
-      name: 'मोहन डिलीवरी', phone: '9826500403', password: 'deliv@45',
-      vehicleType: 'बाइक', vehicleNumber: 'MP09TT1234', serviceArea: 'इंदौर', ...ch
-    }, { 'x-forwarded-for': '10.10.0.3' });
-    assert.strictEqual(dGood.status, 200);
-    assert.strictEqual(dGood.data.user.verifiedByAdmin, false);
-    assert.strictEqual(dGood.data.user.verificationStatus, 'PENDING_VERIFICATION');
-    const dCookie = String(dGood.headers.get('set-cookie') || '').split(';')[0];
-
-    const dOvBefore = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: dCookie } })).json();
-    assert.strictEqual(dOvBefore.storeOrders.length, 0, 'Unverified delivery partner must not see farmer order PII');
-    assert.strictEqual(dOvBefore.cropListings.length, 0, 'Delivery partner must not receive farmer crop listings');
-
-    const dMutBefore = await postJson('/api/delivery/update-status', { orderId: 'nonexistent', status: 'delivered' }, { Cookie: dCookie });
-    assert.strictEqual(dMutBefore.status, 403, 'Unverified delivery partner must receive 403 on update-status');
-
-    // Admin logs in, inspects users, verifies Delivery Partner -> orders unlock cleanly
+    // 5. Admin logs in, validates PIN rules & price guards
     ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.5' });
     const admOk = await postJson('/api/auth/admin-login', { name: 'Owner', pin: '2026', ...ch }, { 'x-forwarded-for': '10.10.0.5' });
     assert.strictEqual(admOk.status, 200);
     const admCookie = String(admOk.headers.get('set-cookie') || '').split(';')[0];
 
     const usrListRes = await (await fetch(`${baseUrl}/api/admin/users`, { headers: { Cookie: admCookie } })).json();
-    assert(usrListRes.users.some(u => u.id === dGood.data.user.id && u.verifiedByAdmin === false));
-
-    const verifyDel = await postJson('/api/admin/users/moderate', {
-      userId: dGood.data.user.id,
-      verifiedByAdmin: true
-    }, { Cookie: admCookie });
-    assert.strictEqual(verifyDel.status, 200);
-    assert.strictEqual(verifyDel.data.user.verifiedByAdmin, true);
+    assert(usrListRes.users.some(u => u.phone === '9826500402'));
 
     // Short (<6 char) & weak Admin PIN change rejected, negative/Infinity price rejected
     const shortPinRes = await postJson('/api/admin/change-pin', { newPin: '12345' }, { Cookie: admCookie });
@@ -396,12 +368,6 @@ async function testHttpSecurityFlows() {
 
     const vOvAfter = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: vCookie } })).json();
     assert(vOvAfter.cropListings.length >= 1, 'Verified trader must view farmer crop listings');
-
-    const dOvAfter = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: dCookie } })).json();
-    assert.strictEqual(dOvAfter.storeOrders.length, 1, 'Verified delivery partner can view store orders');
-    const ordId = dOvAfter.storeOrders[0].id;
-    const dMutAfter = await postJson('/api/delivery/update-status', { orderId: ordId, status: 'डिलीवर हो गया' }, { Cookie: dCookie });
-    assert.strictEqual(dMutAfter.status, 200);
 
     // Admin brute-force lock after 5 wrong PINs (distinct IP from prior checks)
     for (let i = 0; i < 5; i += 1) {

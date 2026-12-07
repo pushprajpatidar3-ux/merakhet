@@ -36,7 +36,6 @@ async function handleAdminControlRoutes(req, res, { urlPath }) {
       ok: true,
       users: (db.users || []).filter(u => u && u.role !== 'admin').map(u => sanitizeUser(u)),
       cropListings: db.cropListings || [],
-      storeOrders: db.storeOrders || [],
       feedbacks: db.feedbacks || [],
       vayapariRequests: db.vayapariRequests || [],
       products: applyCustomProductPrices(WORLD_PRODUCTS, db).map(p => ({ ...p, hidden: hProd.has(p.id) })),
@@ -66,7 +65,7 @@ async function handleAdminControlRoutes(req, res, { urlPath }) {
         db.vayapariDirectory = (db.vayapariDirectory || []).filter(v => v && v.id !== id && v.phone !== target.phone);
       } else {
         target.suspended = action === 'hide';
-        if (action === 'keep' && (target.role === 'vayapari' || target.role === 'delivery')) {
+        if (action === 'keep' && target.role === 'vayapari') {
           target.verifiedByAdmin = true;
           target.verificationStatus = 'VERIFIED';
         }
@@ -78,8 +77,6 @@ async function handleAdminControlRoutes(req, res, { urlPath }) {
       }
     } else if (type === 'cropListing') {
       if (!mutateArrayItem(db.cropListings, id, action)) return sendJson(res, 404, { error: 'फसल लिस्टिंग नहीं मिली।' }), true;
-    } else if (type === 'storeOrder') {
-      if (!mutateArrayItem(db.storeOrders, id, action)) return sendJson(res, 404, { error: 'स्टोर ऑर्डर नहीं मिला।' }), true;
     } else if (type === 'feedback') {
       if (!mutateArrayItem(db.feedbacks, id, action)) return sendJson(res, 404, { error: 'फीडबैक नहीं मिला।' }), true;
     } else if (type === 'vayapariRequest') {

@@ -1,9 +1,9 @@
-const { saveDb, computeOrderEconomics, getEffectiveAiConfig, isAiVisionReady, applyCustomMandiPrices, applyCustomProductPrices } = require('../../database/db');
+const { saveDb, getEffectiveAiConfig, isAiVisionReady, applyCustomMandiPrices, applyCustomProductPrices } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
 const { sanitizeUser, cleanText, hasDisallowedChars, isValidFiniteAmount, isValidStrictName, sanitizeStrictName, sendJson, readBody } = require('../security');
 const { STATIC_CATALOG, fetchLiveWeather, fetchLiveGovtSchemes, marketState, buildChatbotReply } = require('../services');
 const { analyzeCropPhotoWithAi, answerFarmerChatWithAi } = require('../ai-vision');
-const { formatFarmerAddress, parseCropsBuying, parseSellerType, buildTraderDirectoryItem, canViewFarmerListings, filterActiveTraders, normalizeStoreOrderItems, applyOrderDeliveryCommission, requireRole } = require('./helpers');
+const { formatFarmerAddress, parseCropsBuying, parseStockedCategories, parseSellerType, buildTraderDirectoryItem, canViewFarmerListings, filterActiveTraders, requireRole } = require('./helpers');
 
 async function handleFarmerRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/vayapari/profile' && req.method === 'POST') {
@@ -13,13 +13,13 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     const body = await readBody(req);
     const crops = parseCropsBuying(body.cropsBuying);
     if (!body.name || !body.address || !body.village || !crops.length) {
-      return sendJson(res, 400, { error: 'कृपया नाम, गाँव/मंडी, पूरा पता और कम से कम 1 फसल दर्ज करें जो आप खरीदते हैं।' }), true;
+      return sendJson(res, 400, { error: 'कृपया नाम, गाँव/मंडी, पूरा पता और कम से कम 1 फसल/सामान दर्ज करें।' }), true;
     }
     if (!isValidStrictName(body.name, 80) || !isValidStrictName(body.village, 60) ||
         (body.district && !isValidStrictName(body.district, 60)) || (body.state && !isValidStrictName(body.state, 60)) ||
         hasDisallowedChars(body.address) || hasDisallowedChars(body.rateNote) || hasDisallowedChars(body.timings) ||
         crops.some(c => hasDisallowedChars(c))) {
-      return sendJson(res, 400, { error: 'कृपया नाम, पता व मंडी विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
+      return sendJson(res, 400, { error: 'कृपया नाम, पता व दुकान विवरण में केवल मान्य अक्षर व अंक लिखें।' }), true;
     }
     user.name = sanitizeStrictName(body.name, 80);
     user.village = sanitizeStrictName(body.village, 60);
@@ -28,7 +28,12 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     user.sellerType = parseSellerType(body.sellerType || user.sellerType);
     user.address = cleanText(body.address, 200);
     user.cropsBuying = crops;
-    user.rateNote = cleanText(body.rateNote || 'सत्यापित व्यापारी - घर से फसल खरीद', 140);
+    if (body.stockedCategories !== undefined) {
+      user.stockedCategories = parseStockedCategories(body.stockedCategories);
+    } else if (!Array.isArray(user.stockedCategories)) {
+      user.stockedCategories = (user.sellerType === 'dawai_khad' || user.sellerType === 'both') ? ['खाद', 'दवाई', 'बीज'] : [];
+    }
+    user.rateNote = cleanText(body.rateNote || 'सत्यापित दुकान/व्यापारी', 140);
     user.timings = cleanText(body.timings || 'सुबह 8 से शाम 7 बजे', 80);
     user.isActive = body.isActive !== false;
 
@@ -39,64 +44,6 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
 
     await saveDb(db);
     return sendJson(res, 200, { ok: true, user: sanitizeUser(user), traderProfile: dirItem }), true;
-  }
-
-  if (urlPath === '/api/delivery/update-status' && req.method === 'POST') {
-    const auth = await requireRole(req, res, 'delivery', 'कृपया डिलीवरी पार्टनर खाते से लॉगिन करें।');
-    if (!auth) return true;
-    const { db, user } = auth;
-    if (user.verifiedByAdmin !== true) {
-      return sendJson(res, 403, { error: '⏳ सुरक्षा जांच: ऑर्डर स्टेटस बदलने के लिए पहले वेबसाइट मालिक (Admin) का सत्यापन आवश्यक है।' }), true;
-    }
-    const body = await readBody(req);
-    const order = (db.storeOrders || []).find(o => o.id === body.orderId);
-    if (!order) return sendJson(res, 404, { error: 'ऑर्डर नहीं मिला।' }), true;
-    order.status = cleanText(body.status || 'डिलीवर हो गया', 60);
-    order.deliveryPartner = `${user.name} (${user.phone})`;
-    order.updatedAt = new Date().toISOString();
-    const commRes = applyOrderDeliveryCommission(db, user, order);
-    await saveDb(db);
-    return sendJson(res, 200, {
-      ok: true,
-      order,
-      commissionEarned: commRes.deliveryCommission,
-      platformCommissionEarned: commRes.platformCommission,
-      totalDeliveryCommission: user.deliveryCommissionEarned || 0,
-      deliveredOrdersCount: user.deliveredOrdersCount || 0
-    }), true;
-  }
-
-  if (urlPath === '/api/partner/contact' && req.method === 'POST') {
-    const auth = await requireRole(req, res, '', 'कृपया पहले लॉगिन करें।');
-    if (!auth) return true;
-    const { db, user } = auth;
-    if ((user.role !== 'delivery' && user.role !== 'vayapari') || user.verifiedByAdmin !== true) {
-      return sendJson(res, 403, { error: 'केवल एडमिन-सत्यापित डिलीवरी पार्टनर और दवाई-खाद विक्रेता ही आपस में संपर्क संदेश भेज सकते हैं।' }), true;
-    }
-    const body = await readBody(req);
-    const targetId = cleanText(body.recipientId || '', 60);
-    const note = cleanText(body.note || '', 240);
-    const recipient = (db.users || []).find(u => u && u.id === targetId && !u.suspended && u.verifiedByAdmin === true && (u.role === 'delivery' || u.role === 'vayapari'));
-    if (!recipient || !note) {
-      return sendJson(res, 400, { error: 'कृपया सत्यापित पार्टनर चुनें और संदेश लिखें।' }), true;
-    }
-    const msg = {
-      id: 'PMSG-' + Date.now(),
-      fromId: user.id,
-      fromName: user.name,
-      fromPhone: user.phone,
-      fromRole: user.role,
-      toId: recipient.id,
-      toName: recipient.name,
-      toPhone: recipient.phone,
-      note,
-      createdAt: new Date().toISOString()
-    };
-    if (!Array.isArray(db.partnerMessages)) db.partnerMessages = [];
-    db.partnerMessages.unshift(msg);
-    db.partnerMessages = db.partnerMessages.slice(0, 200);
-    await saveDb(db);
-    return sendJson(res, 200, { ok: true, partnerMessage: msg }), true;
   }
 
   if (urlPath === '/api/crops/sell' && req.method === 'POST') {
@@ -166,37 +113,6 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     return sendJson(res, 200, { ok: true, request: reqItem }), true;
   }
 
-  if (urlPath === '/api/store/order' && req.method === 'POST') {
-    const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
-    if (!auth) return true;
-    const { db, user } = auth;
-    const body = await readBody(req);
-    const normalized = normalizeStoreOrderItems(body.items, applyCustomProductPrices(WORLD_PRODUCTS, db));
-    if (!normalized.ok) return sendJson(res, 400, { error: normalized.error }), true;
-    const { items: verifiedItems, total: itemsSubtotal } = normalized;
-    const econ = computeOrderEconomics(itemsSubtotal);
-    const preferredSeller = body.sellerId
-      ? filterActiveTraders(db).find(v => v.id === cleanText(body.sellerId, 60) && v.verifiedByAdmin === true)
-      : null;
-    const order = {
-      id: 'ORD-' + Math.floor(100000 + Math.random() * 900000),
-      farmerName: user.name,
-      phone: user.phone,
-      deliveryAddress: formatFarmerAddress(user),
-      paymentMode: cleanText(body.paymentMode || 'कैश ऑन डिलीवरी (COD)', 60) || 'कैश ऑन डिलीवरी (COD)',
-      items: verifiedItems,
-      ...econ,
-      sellerId: preferredSeller ? preferredSeller.id : '',
-      sellerName: preferredSeller ? preferredSeller.name : '',
-      orderStage: 'PLACED',
-      status: 'ऑर्डर प्राप्त (दुकान स्वीकृति प्रतीक्षित)',
-      createdAt: new Date().toISOString()
-    };
-    db.storeOrders.unshift(order);
-    await saveDb(db);
-    return sendJson(res, 200, { ok: true, order }), true;
-  }
-
   if (urlPath === '/api/subsidy/apply' && req.method === 'POST') {
     return sendJson(res, 410, { error: 'वेबसाइट के अंदर से सब्सिडी आवेदन बंद कर दिया गया है — कृपया आधिकारिक सरकारी पोर्टल लिंक से ही आवेदन करें।' }), true;
   }
@@ -241,8 +157,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     let reply = '';
     let source = 'merakhet-live-data';
     if (isAiVisionReady(aiCfg)) {
-      const allowTraders = user.role !== 'delivery' || user.verifiedByAdmin === true;
-      const realTraders = allowTraders ? filterActiveTraders(db) : [];
+      const realTraders = filterActiveTraders(db);
       const liveAiOut = await answerFarmerChatWithAi({
         cfg: aiCfg,
         question: rawQuestion,
@@ -253,10 +168,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
           activeTraders: realTraders.slice(0, 8).map(v => ({ name: v.name, phone: v.phone, village: v.village, district: v.district, crops: v.cropsBuying })),
           cropListingsCount: canViewFarmerListings(user) ? (db.cropListings || []).length : 0,
           yojanasCount: STATIC_CATALOG.yojanas.length,
-          latestSchemeNews: (liveSchemes.updates || []).slice(0, 4).map(u => u.title),
-          myOrdersCount: (db.storeOrders || []).filter(o => o.phone === user.phone).length,
-          deliveryCommissionEarned: user.deliveryCommissionEarned || 0,
-          merchantEarningsEarned: user.merchantEarningsEarned || 0
+          latestSchemeNews: (liveSchemes.updates || []).slice(0, 4).map(u => u.title)
         }
       });
       if (liveAiOut.ok && liveAiOut.reply) {

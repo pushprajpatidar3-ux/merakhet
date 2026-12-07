@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { loadDb, getSessionUser, getSigningSecret, DELIVERY_FEE_INR, getUserPayoutSummary, applyOrderDeliveryCommission } = require('../../database/db');
+const { loadDb, getSessionUser, getSigningSecret } = require('../../database/db');
 const {
   otpFailures,
   getClientIp,
@@ -49,24 +49,6 @@ function validateProductPriceInput(body) {
   return { id, price };
 }
 
-function normalizeStoreOrderItems(rawItems, catalogProds) {
-  if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 50) {
-    return { ok: false, error: 'कार्ट खाली या अमान्य है।' };
-  }
-  const items = [];
-  for (const it of rawItems) {
-    const id = cleanText(it && it.id, 40);
-    const p = catalogProds.find(x => x.id === id);
-    if (!p) return { ok: false, error: 'कार्ट में अमान्य उत्पाद मिला — कृपया पेज रिफ्रेश करें।' };
-    const rawQty = Number(it && it.qty);
-    if (!Number.isFinite(rawQty) || rawQty < 1 || rawQty > 99) {
-      return { ok: false, error: 'उत्पाद की मात्रा 1 से 99 के बीच होनी चाहिए।' };
-    }
-    items.push({ id: p.id, name: p.name, category: p.category, price: Number(p.price), qty: Math.round(rawQty) });
-  }
-  return { ok: true, items, total: items.reduce((s, it) => s + it.price * it.qty, 0) };
-}
-
 function formatFarmerAddress(user) {
   return [
     user.village,
@@ -78,6 +60,12 @@ function formatFarmerAddress(user) {
 function parseCropsBuying(raw) {
   const arr = Array.isArray(raw) ? raw : String(raw || '').split(',');
   return [...new Set(arr.map(x => cleanText(x, 40)).filter(Boolean))].slice(0, 20);
+}
+
+function parseStockedCategories(raw) {
+  const allowed = new Set(['खाद', 'दवाई', 'बीज', 'कृषि यंत्र', 'सिंचाई', 'सुरक्षा व भंडारण']);
+  const arr = Array.isArray(raw) ? raw : String(raw || '').split(',');
+  return [...new Set(arr.map(x => cleanText(x, 40)).filter(x => allowed.has(x)))];
 }
 
 function parseSellerType(raw) {
@@ -97,6 +85,7 @@ function buildTraderDirectoryItem(user) {
     state: user.state || '',
     address: user.address || '',
     cropsBuying: Array.isArray(user.cropsBuying) ? user.cropsBuying : [],
+    stockedCategories: Array.isArray(user.stockedCategories) ? user.stockedCategories : [],
     rateNote: user.rateNote || 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद',
     timings: user.timings || 'सुबह 8 से शाम 7 बजे',
     isActive: user.isActive !== false && !user.suspended,
@@ -171,13 +160,8 @@ function resolveSignUpUser(db, { role, phone, password, name = '', createDefault
       role,
       passwordHash: hashPassword(password),
       verifiedByAdmin: false,
-      verificationStatus: (role === 'vayapari' || role === 'delivery') ? 'PENDING_VERIFICATION' : 'ACTIVE',
+      verificationStatus: role === 'vayapari' ? 'PENDING_VERIFICATION' : 'ACTIVE',
       suspended: false,
-      deliveredOrdersCount: 0,
-      deliveryCommissionEarned: 0,
-      merchantEarningsEarned: 0,
-      payoutPaidAmount: 0,
-      upiId: '',
       createdAt: new Date().toISOString(),
       ...(createDefaults || {})
     };
@@ -232,17 +216,14 @@ module.exports = {
   filterActiveTraders,
   validateMandiPriceInput,
   validateProductPriceInput,
-  normalizeStoreOrderItems,
   formatFarmerAddress,
   parseCropsBuying,
+  parseStockedCategories,
   parseSellerType,
   buildTraderDirectoryItem,
   getRequestOrigin,
   checkPasswordLock,
   recordPasswordFailure,
-  DELIVERY_FEE_INR,
-  getUserPayoutSummary,
-  applyOrderDeliveryCommission,
   resolveSignUpUser,
   readSignupCredentials,
   requireRole

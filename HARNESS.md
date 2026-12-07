@@ -12,7 +12,7 @@ MeraKhet uses a mechanical Harness 2.0 loop separating **Feedforward Guides**, *
 | --- | --- | --- | --- | --- |
 | **L0 Leaf Security** | `backend/security.js` | Node `crypto` | Everything in repo | Hashing, HMAC tokens, math challenge, headers, JSON/raw body |
 | **L1 Data & Catalog** | `database/*.js` | Node built-ins, `@vercel/blob`, `database/*`, `backend/security.js` | `backend/server.js`, `backend/routes/*`, `backend/services.js`, `backend/payments.js`, `backend/ai-vision.js`, `frontend/*` | Schema migrations, Blob ETag reads, serialized writes, MSP/MRP catalog |
-| **L2 Domain Engines** | `backend/services.js`, `backend/payments.js`, `backend/ai-vision.js` | Node built-ins, `backend/security.js`, `database/*` | `backend/server.js`, `backend/routes/*`, `frontend/*` | Open-Meteo weather, RSS feeds, Razorpay/Cashfree, Gemini/OpenAI Vision |
+| **L2 Domain Engines** | `backend/services.js`, `backend/payments.js`, `backend/ai-vision.js`, `backend/otp.js`, `backend/price-agent.js` | Node built-ins, `backend/security.js`, `database/*` | `backend/server.js`, `backend/routes/*`, `frontend/*` | Open-Meteo weather, RSS feeds, Razorpay/Cashfree, Gemini/OpenAI Vision, Phone.Email / Fast2SMS OTP |
 | **L3 Route Modules** | `backend/routes/*.js` | `backend/*`, `database/*` | `frontend/*`, circular calls between route files | HTTP request validation, role gates, status mapping (<300 LOC/file target) |
 | **L4 Server Shell** | `backend/server.js`, `server.js` | `backend/routes/*`, `backend/security.js`, `backend/services.js`, `database/india-locations.js` | Business DB queries or external API calls directly | Boot, `.env` load, rate limiter, static assets, route dispatch |
 | **L5 Browser Client** | `frontend/*` | Browser DOM, `/india-locations.js`, `/i18n.js`, Razorpay/Cashfree CDN scripts | `require()`, `process.env`, inline event handlers (`onclick=`) | 23-language UI, photo compression, XSS-safe DOM rendering |
@@ -31,7 +31,7 @@ Every item below is checked **mechanically** on `npm run harness`:
 3. **Strict Crop-Only AI Photo Enforcement:**
    - `POST /api/ai/analyze-crop` validates JPEG/PNG/WEBP magic bytes AND requires Vision AI to return `isCropPhoto === true`, otherwise returning HTTP `422` (`notCropPhoto: true`).
 4. **Auth & Onboarding Boundaries:**
-   - Minimum 8-character `scrypt` password on signup (with weak-password denylist & 6-char legacy signin compatibility) across `kissan`, `vayapari`, `delivery`, plus brute-force-locked `admin` and Cloudflare Turnstile siteverify (or HMAC SVG fallback when offline).
+   - Minimum 8-character `scrypt` password on signup (with weak-password denylist & 6-char legacy signin compatibility) across `kissan` and `vayapari`, strict anti-fake-phone validator, optional free Phone.Email / Fast2SMS SMS OTP enforcement (`backend/otp.js`), plus brute-force-locked `admin` and Cloudflare Turnstile siteverify (or HMAC SVG fallback when offline).
    - Zero `tehsil`, `pincode`, or `aadhaarMasked` fields on users or UI forms.
 5. **CSP & XSS Hygiene:**
    - Response headers always enforce `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, and `script-src 'self'` plus official Cloudflare Turnstile and Razorpay/Cashfree origins only.

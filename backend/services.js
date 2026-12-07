@@ -1,5 +1,5 @@
-const { loadDb, saveDb, computeDeliveryCommission, computeOrderEconomics } = require('../database/db');
-const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../database/catalog');
+const { loadDb, saveDb, applyCustomProductPrices } = require('../database/db');
+const { WORLD_PRODUCTS, SUBSIDIES, ALL_INDIA_MANDIS, buildMandiCatalog } = require('../database/catalog');
 const { cleanText, hasDisallowedChars } = require('./security');
 const INDIA_LOCATIONS = require('../database/india-locations');
 
@@ -834,7 +834,6 @@ const agentGuardState = {
   checkedMandiCount: 0,
   checkedProductCount: 0,
   checkedListingsCount: 0,
-  checkedOrdersCount: 0,
   checkedUsersCount: 0,
   anomaliesFixed: 0,
   lastAutoHealSummary: 'वेबसाइट सुरक्षित और सामान्य स्थिति में है',
@@ -935,82 +934,12 @@ function auditAndRepairWebsiteDb(db) {
     if (cleanedListings.length !== db.cropListings.length) db.cropListings = cleanedListings;
   }
 
-  // Repair Store Orders & auto-credit missing delivery commissions
-  if (Array.isArray(db.storeOrders)) {
-    const prodMap = new Map(WORLD_PRODUCTS.map(p => [p.id, p]));
-    for (const o of db.storeOrders) {
-      if (!o || typeof o !== 'object') continue;
-      if ((!Number.isFinite(Number(o.total)) || Number(o.total) <= 0) && Array.isArray(o.items) && o.items.length) {
-        const calc = o.items.reduce((sum, it) => {
-          const catP = prodMap.get(it && it.id);
-          const unit = catP ? Number(catP.price) : Number(it && it.price || 0);
-          const q = Math.max(1, Math.round(Number(it && it.qty || 1)));
-          return sum + (Number.isFinite(unit) && unit > 0 ? unit * q : 0);
-        }, 0);
-        if (calc > 0) {
-          pushFix(`ऑर्डर ${o.id || ''}`, String(o.total || 0), `₹${calc}`, 'अमान्य ऑर्डर कुल राशि सही की गई');
-          o.total = calc;
-        }
-      }
-      if (/डिलीवर\s*हो\s*गया|delivered/i.test(String(o.status || '')) && o.deliveredByUserId && !o.commissionCredited) {
-        const dp = (db.users || []).find(u => u && u.id === o.deliveredByUserId && u.role === 'delivery' && u.verifiedByAdmin === true && !u.suspended);
-        if (dp) {
-          const comm = computeDeliveryCommission(o.total);
-          const sub = Number(o.itemsSubtotal || 0) > 0 ? Number(o.itemsSubtotal) : Math.max(0, Number(o.total || 0) - Number(o.deliveryFee || 0));
-          const econ = computeOrderEconomics(sub);
-          const platComm = Number.isFinite(Number(o.platformCommissionAmount)) && Number(o.platformCommissionAmount) > 0
-            ? Math.round(Number(o.platformCommissionAmount))
-            : econ.platformCommissionAmount;
-          o.deliveryCommissionAmount = comm;
-          o.commissionCredited = true;
-          o.platformCommissionRate = 10;
-          o.platformCommissionAmount = platComm;
-          dp.deliveredOrdersCount = Math.max(0, Number(dp.deliveredOrdersCount || 0)) + 1;
-          dp.deliveryCommissionEarned = Math.max(0, Number(dp.deliveryCommissionEarned || 0)) + comm;
-          if (!Array.isArray(db.commissionLedger)) db.commissionLedger = [];
-          db.commissionLedger.unshift({
-            id: `COM-${o.id}`,
-            type: 'delivery',
-            userId: dp.id,
-            userName: dp.name,
-            orderId: o.id,
-            amount: comm,
-            createdAt: o.deliveredAt || new Date().toISOString()
-          });
-          if (!o.platformCommissionCredited && platComm > 0) {
-            o.platformCommissionCredited = true;
-            db.ownerCommissionEarned = Math.max(0, Math.round(Number(db.ownerCommissionEarned || 0))) + platComm;
-            db.commissionLedger.unshift({
-              id: `PLAT-${o.id}`,
-              type: 'platform',
-              userId: 'admin-owner',
-              userName: 'वेबसाइट मालिक (10% Zomato कमीशन)',
-              orderId: o.id,
-              amount: platComm,
-              createdAt: o.deliveredAt || new Date().toISOString()
-            });
-          }
-          pushFix(`डिलीवरी कमीशन ${o.id}`, '₹0', `₹${comm}`, 'बकाया ₹50 डिलीवरी कमीशन व 10% वेबसाइट शुल्क ऑटो-क्रेडिट हुआ');
-        }
-      }
-    }
-  }
-
-  // Strip any legacy referral fields & ensure verification statuses on users
+  // Ensure verification statuses & strip legacy delivery/referral fields
   const suspendedUserIds = new Set();
   for (const u of (db.users || [])) {
     if (!u || typeof u !== 'object') continue;
     if (u.suspended) suspendedUserIds.add(u.id);
-    if ('referralCode' in u || 'referralCount' in u || 'referralRewardEarned' in u || 'referredUserPhones' in u) {
-      delete u.referralCode;
-      delete u.referralCount;
-      delete u.referralRewardEarned;
-      delete u.referredUserPhones;
-      delete u.referredByUserId;
-      delete u.referredByCode;
-      dbDirty = true;
-    }
-    if ((u.role === 'vayapari' || u.role === 'delivery') && !u.verificationStatus) {
+    if (u.role === 'vayapari' && !u.verificationStatus) {
       u.verificationStatus = u.verifiedByAdmin ? 'VERIFIED' : 'PENDING_VERIFICATION';
       dbDirty = true;
     }
@@ -1030,14 +959,6 @@ function auditAndRepairWebsiteDb(db) {
     db.agentAuditLog = db.agentAuditLog.slice(0, 80);
     dbDirty = true;
   }
-  if (Array.isArray(db.commissionLedger) && db.commissionLedger.length > 500) {
-    db.commissionLedger = db.commissionLedger.slice(0, 500);
-    dbDirty = true;
-  }
-  if (Array.isArray(db.partnerMessages) && db.partnerMessages.length > 200) {
-    db.partnerMessages = db.partnerMessages.slice(0, 200);
-    dbDirty = true;
-  }
 
   const mandiSnapshot = buildMandiCatalog('', '', '', marketState.tickId);
   agentGuardState.checksRun += 1;
@@ -1045,13 +966,12 @@ function auditAndRepairWebsiteDb(db) {
   agentGuardState.checkedMandiCount = mandiSnapshot.items.length;
   agentGuardState.checkedProductCount = WORLD_PRODUCTS.length;
   agentGuardState.checkedListingsCount = (db.cropListings || []).length;
-  agentGuardState.checkedOrdersCount = (db.storeOrders || []).length;
   agentGuardState.checkedUsersCount = (db.users || []).length;
   agentGuardState.anomaliesFixed += fixedCount;
   agentGuardState.alerts = alerts;
   agentGuardState.lastAutoHealSummary = fixes.length
     ? `🛠️ AI एजेंट ने ${fixes.length} त्रुटियाँ खुद ठीक कीं`
-    : '✅ पूरी वेबसाइट (भाव, ऑर्डर, लिस्टिंग, खाते व सुरक्षा) 100% सही है';
+    : '✅ पूरी वेबसाइट (भाव, दुकानें, लिस्टिंग, खाते व सुरक्षा) 100% सही है';
   agentGuardState.status = alerts.length
     ? `🛠️ ${alerts.length} सुधार/चेतावनी — एजेंट सक्रिय`
     : '✅ पूरी वेबसाइट 100% सत्यापित व सुरक्षित';
@@ -1095,7 +1015,7 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
   );
   const realListings = canViewListings ? (db.cropListings || []) : [];
   const canViewTraders = Boolean(
-    user && (user.role === 'admin' || user.role === 'kissan' || user.role === 'vayapari' || user.verifiedByAdmin === true)
+    user && (user.role === 'admin' || user.role === 'kissan' || user.role === 'vayapari')
   );
   const visibleTraders = canViewTraders ? realTraders : [];
   const nowStr = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
@@ -1104,8 +1024,7 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
   if (/ताज़ा|अपडेट|स्थिति|लाइव|वेबसाइट|status|update|refresh|all|सब कुछ|summary/.test(q)) {
     const topRates = mandiItems.slice(0, 4).map(i => `• **${i.crop}**: ₹${i.modal}/क्विंटल (${i.mandi})`).join('\n');
     const latestScheme = schemeUpdates[0] ? `\n🆕 **ताज़ा योजना खबर:** ${schemeUpdates[0].title}` : '';
-    const myOrders = (db.storeOrders || []).filter(o => o.phone === user.phone).length;
-    const mySubs = (db.subsidyApplications || []).filter(s => s.phone === user.phone).length;
+    const myReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone || r.vayapariPhone === user.phone).length;
     const weatherLine = hasWeather
       ? `☀️ **मौसम (${weather.source || user.district || 'लाइव'}):** ${weather.today.temp}, ${weather.today.condition} (बारिश संभावना: ${weather.today.rainChance})\n\n`
       : `⚠️ **मौसम:** ${weather.source || 'अभी लाइव मौसम लोड नहीं हो सका'}\n\n`;
@@ -1113,9 +1032,9 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
       `🔄 **पूरी वेबसाइट का लाइव अपडेट (${nowStr}):**\n` +
       weatherLine +
       `📊 **ताज़ा मंडी भाव:**\n${topRates}\n\n` +
-      `🏪 **वास्तविक लॉगिन व्यापारी:** ${visibleTraders.length} • 🌾 **सक्रिय फसल लिस्टिंग:** ${realListings.length}\n` +
+      `🏪 **वास्तविक लॉगिन व्यापारी / दुकानें:** ${visibleTraders.length} • 🌾 **सक्रिय फसल लिस्टिंग:** ${realListings.length}\n` +
       `🏛️ **सरकारी योजनाएं:** ${yojanas.length} पूरी जानकारी सहित (अंतिम सिंक: ${ctx.schemeSyncedAt || nowStr})${latestScheme}\n` +
-      `👤 **आपके रिकॉर्ड:** ${myOrders} स्टोर ऑर्डर • ${mySubs} सब्सिडी आवेदन`
+      `👤 **आपके रिकॉर्ड:** ${myReqs} व्यापारी अनुरोध`
     );
   }
 
@@ -1153,18 +1072,13 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
     );
   }
 
-  // 4. User Personal Account Activity (Orders, Commissions, Payouts, Requests)
-  if (/मेरा|ऑर्डर|आवेदन|खाता|कमीशन|निकासी|upi|order|status|commission|payout|मेरे/.test(q)) {
-    const myOrders = (db.storeOrders || []).filter(o => o.phone === user.phone);
+  // 4. User Personal Account Activity (Trader Requests)
+  if (/मेरा|आवेदन|खाता|अनुरोध|status|मेरे/.test(q)) {
     const myReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone || r.vayapariPhone === user.phone);
-    const delEarned = Number(user.deliveryCommissionEarned || 0);
-    const merchEarned = Number(user.merchantEarningsEarned || 0);
     return (
       `📋 **आपका लाइव खाता सारांश (${user.name}):**\n` +
-      `🛒 **स्टोर ऑर्डर (${myOrders.length}):** ${myOrders.length ? myOrders.slice(0, 3).map(o => `${o.id} (₹${o.total} - ${o.status})`).join(', ') : 'अभी कोई ऑर्डर नहीं'}\n` +
-      `🤝 **व्यापारी अनुरोध (${myReqs.length}):** ${myReqs.length ? myReqs.slice(0, 2).map(r => `${r.crop} (${r.status})`).join(', ') : 'कोई लंबित अनुरोध नहीं'}` +
-      (user.role === 'delivery' ? `\n🚚 **डिलीवरी कमीशन (₹50/डिलीवरी):** कुल कमाई **₹${delEarned}** (${user.deliveredOrdersCount || 0} डिलीवरी) • UPI: ${user.upiId || 'सेट नहीं'}` : '') +
-      (user.role === 'vayapari' ? `\n🏪 **दवाई/खाद नेट कमाई (10% वेबसाइट शुल्क बाद):** **₹${merchEarned}**` : '')
+      `📱 **मोबाइल:** ${user.phone} • 📍 **पता:** ${[user.village, user.district, user.state].filter(Boolean).join(', ') || '-'}\n` +
+      `🤝 **व्यापारी अनुरोध (${myReqs.length}):** ${myReqs.length ? myReqs.slice(0, 3).map(r => `${r.crop} (${r.status})`).join(', ') : 'कोई लंबित अनुरोध नहीं'}`
     );
   }
 
@@ -1220,12 +1134,13 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
   const matchedProds = products.filter(p =>
     q.split(/\s+/).some(tok => tok.length >= 2 && (`${p.name} ${p.category} ${p.subType}`).toLowerCase().includes(tok))
   );
-  if (/खाद|दवाई|बीज|स्टोर|सामान|कीमत|fertilizer|seed|dap|npk|urea/.test(q) || matchedProds.length) {
+  if (/खाद|दवाई|बीज|स्टोर|सामान|दुकान|कहाँ|कहां|कीमत|fertilizer|seed|dap|npk|urea/.test(q) || matchedProds.length) {
     const pick = (matchedProds.length ? matchedProds : products).slice(0, 4);
+    const locTxt = [user.village, user.district, user.state].filter(Boolean).join(', ') || 'आपका जिला';
     return (
-      '🛒 **खेती सामान लाइव रेट (होम डिलीवरी उपलब्ध):**\n' +
-      pick.map(p => `• **${p.name}** — **₹${p.price}** (${p.delivery})`).join('\n') +
-      '\n\n**"🛒 खेती सामान"** टैब से सीधे ऑर्डर कर सकते हैं!'
+      `🏪 **खेती सामान रेट व नज़दीकी प्राप्ति स्थान (${locTxt}):**\n` +
+      pick.map(p => `• **${p.name}** — **₹${p.price}** (${p.availabilityHint || 'अधिकृत खाद-दवाई दुकान / सहकारी केंद्र'})`).join('\n') +
+      '\n\n**"🏪 नज़दीकी सामान व दुकान"** टैब में अपने गाँव-जिले की सत्यापित दुकान व सरकारी केंद्र देखें।'
     );
   }
 
@@ -1376,6 +1291,180 @@ async function fetchLiveAgmarknetRecords({ state = '', district = '', market = '
   }
 }
 
+function normalizeLocMatchText(raw) {
+  return String(raw || '').trim().toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ');
+}
+
+function buildLocationMatchTokens(stateRaw, districtRaw) {
+  const stToks = new Set();
+  const distToks = new Set();
+  const stClean = normalizeLocMatchText(stateRaw);
+  const dClean = normalizeLocMatchText(districtRaw);
+  if (stClean) stToks.add(stClean);
+  if (dClean) distToks.add(dClean);
+  for (const s of (INDIA_LOCATIONS.states || [])) {
+    const hi = normalizeLocMatchText(s.hi);
+    const en = normalizeLocMatchText(s.en);
+    if (stClean && (stClean === hi || stClean === en)) {
+      if (hi) stToks.add(hi);
+      if (en) stToks.add(en);
+    }
+    for (const dEntry of (s.districts || [])) {
+      const [dEnRaw, dHiRaw] = String(dEntry || '').split('|');
+      const dEn = normalizeLocMatchText(dEnRaw);
+      const dHi = normalizeLocMatchText(dHiRaw || dEnRaw);
+      if (dClean && (dClean === dEn || dClean === dHi)) {
+        if (dEn) distToks.add(dEn);
+        if (dHi) distToks.add(dHi);
+        if (hi) stToks.add(hi);
+        if (en) stToks.add(en);
+      }
+    }
+  }
+  return { stToks, distToks };
+}
+
+function findNearbyStoreLocations(db, { productId = '', q = '', category = '', state = '', district = '', village = '' } = {}) {
+  const hProd = new Set((db && db.hiddenProductIds) || []);
+  const allProds = applyCustomProductPrices(WORLD_PRODUCTS, db).filter(p => !hProd.has(p.id));
+  const cleanPid = cleanText(productId, 40);
+  const cleanQ = cleanText(q, 80).toLowerCase();
+  const cleanCat = cleanText(category, 40);
+  const cleanState = cleanText(state, 60);
+  const cleanDistrict = cleanText(district, 60);
+  const cleanVillage = cleanText(village, 60);
+
+  const selectedProduct = cleanPid ? (allProds.find(p => p.id === cleanPid) || null) : null;
+  const targetCategory = cleanCat || (selectedProduct ? selectedProduct.category : '');
+  const searchName = selectedProduct ? selectedProduct.name : (cleanQ || targetCategory || 'खाद दवाई बीज कृषि दुकान');
+
+  const { stToks, distToks } = buildLocationMatchTokens(cleanState, cleanDistrict);
+  const vilClean = normalizeLocMatchText(cleanVillage);
+
+  // Only Admin-Verified, active, non-suspended registered Dawai-Khad/Agri stores on MeraKhet — NEVER fabricated shops.
+  const verifiedUsers = new Map(
+    (db && Array.isArray(db.users) ? db.users : [])
+      .filter(u => u && u.role === 'vayapari' && u.verifiedByAdmin === true && !u.suspended && u.isActive !== false)
+      .map(u => [u.id, u])
+  );
+  const verifiedShops = [];
+  for (const v of ((db && db.vayapariDirectory) || [])) {
+    if (!v || v.isActive === false) continue;
+    const owner = verifiedUsers.get(v.id);
+    const isVerified = owner ? true : v.verifiedByAdmin === true;
+    if (!isVerified || (owner && owner.suspended)) continue;
+    if (v.sellerType !== 'dawai_khad' && v.sellerType !== 'both') continue;
+
+    const vVil = normalizeLocMatchText(v.village);
+    const vDist = normalizeLocMatchText(v.district);
+    const vState = normalizeLocMatchText(v.state);
+    const sameVillage = Boolean(vilClean && vVil && (vVil === vilClean || vVil.includes(vilClean) || vilClean.includes(vVil)));
+    const sameDistrict = Boolean(distToks.size && vDist && ([...distToks].some(t => vDist === t || vDist.includes(t) || t.includes(vDist))));
+    const sameState = Boolean(stToks.size && vState && ([...stToks].some(t => vState === t || vState.includes(t) || t.includes(vState))));
+
+    // Reject distant/unrelated state shops if farmer selected a state — never misrepresent faraway shops as nearby.
+    if (stToks.size && !sameVillage && !sameDistrict && !sameState) continue;
+
+    const stockCats = Array.isArray(v.stockedCategories) ? v.stockedCategories : [];
+    const itemsText = `${(v.cropsBuying || []).join(' ')} ${stockCats.join(' ')} ${v.rateNote || ''}`.toLowerCase();
+    const matchesProduct = Boolean(
+      (targetCategory && stockCats.includes(targetCategory)) ||
+      (selectedProduct && selectedProduct.name.split(/[\s(/]+/).some(tok => tok.length >= 2 && itemsText.includes(tok.toLowerCase()))) ||
+      (cleanQ && itemsText.includes(cleanQ))
+    );
+
+    const proximityTier = sameVillage ? 'same_village' : (sameDistrict ? 'same_district' : (sameState ? 'same_state' : 'all_verified'));
+    const proximityLabel = sameVillage
+      ? '🏡 आपके गाँव / कस्बे में'
+      : sameDistrict
+        ? '📍 आपके जिले में'
+        : sameState
+          ? '🗺️ आपके राज्य में (अन्य जिला)'
+          : '✅ सत्यापित पंजीकृत दुकान';
+
+    const score = (sameVillage ? 100 : sameDistrict ? 60 : sameState ? 20 : 5) + (matchesProduct ? 25 : 0);
+    verifiedShops.push({
+      id: v.id,
+      name: v.name,
+      phone: v.phone,
+      village: v.village || '',
+      district: v.district || '',
+      state: v.state || '',
+      address: v.address || '',
+      timings: v.timings || 'सुबह 8 से शाम 7 बजे',
+      cropsBuying: Array.isArray(v.cropsBuying) ? v.cropsBuying : [],
+      stockedCategories: stockCats,
+      rateNote: v.rateNote || '',
+      verifiedByAdmin: true,
+      proximityTier,
+      proximityLabel,
+      matchesProduct,
+      score
+    });
+  }
+  verifiedShops.sort((a, b) => b.score - a.score);
+
+  const localMandis = ALL_INDIA_MANDIS.filter(m => {
+    const mSt = normalizeLocMatchText(m.state);
+    const mStEn = normalizeLocMatchText(m.stateEn);
+    const mDist = normalizeLocMatchText(m.district);
+    const mDistEn = normalizeLocMatchText(m.districtEn);
+    if (distToks.size) {
+      return [...distToks].some(t => mDist === t || mDistEn === t || mDist.includes(t) || mDistEn.includes(t));
+    }
+    if (stToks.size) {
+      return [...stToks].some(t => mSt === t || mStEn === t);
+    }
+    return false;
+  }).slice(0, 8).map(m => ({
+    mandi: m.mandi,
+    district: m.district,
+    state: m.state,
+    tier: m.tier
+  }));
+
+  const locLabel = [cleanVillage, cleanDistrict, cleanState].filter(Boolean).join(', ') || 'मेरा क्षेत्र';
+  const shortProdName = searchName.replace(/\([^)]*\)/g, '').trim();
+  const mapQuery = `${shortProdName} shop center near ${locLabel}, India`;
+  const officialFinders = [
+    {
+      name: `📍 Google Maps: "${locLabel}" के पास असली दुकान देखें`,
+      url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`,
+      note: 'अपने वर्तमान या चुने हुए शहर/गाँव के पास वास्तविक पंजीकृत दुकानें मानचित्र पर देखें'
+    },
+    ...(targetCategory === 'खाद' || !targetCategory ? [
+      { name: '🏛️ सरकारी उर्वरक / PMKSK केंद्र (urvarak.nic.in)', url: 'https://urvarak.nic.in/', note: 'यूरिया, DAP, MOP, NPK खाद की अधिकृत सरकारी केंद्र सूची' },
+      { name: '🌿 इफको (IFFCO Bazar) केंद्र व दाम', url: 'https://www.iffcobazar.in/', note: 'सरकारी सहकारी समिति / इफको अधिकृत खाद-बीज केंद्र' }
+    ] : []),
+    ...(targetCategory === 'कृषि यंत्र' ? [
+      { name: '🚜 सरकारी कृषि यंत्र डीलर व पोर्टल (agrimachinery.nic.in)', url: 'https://agrimachinery.nic.in/', note: 'पंजीकृत ट्रैक्टर व कृषि यंत्र विक्रेता सूची' }
+    ] : []),
+    ...(targetCategory === 'सिंचाई' ? [
+      { name: '💧 सरकारी ड्रिप/स्प्रिंकलर डीलर (pmksy.gov.in)', url: 'https://pmksy.gov.in/', note: 'अधिकृत सिंचाई व सोलर डीलर सूची' }
+    ] : []),
+    ...(targetCategory === 'बीज' ? [
+      { name: '🌾 राष्ट्रीय बीज पोर्टल (seednet.gov.in)', url: 'https://seednet.gov.in/', note: 'प्रमाणित सरकारी बीज केंद्र व विक्रेता जानकारी' }
+    ] : [])
+  ];
+
+  const hasCloseRegisteredShop = verifiedShops.some(s => s.proximityTier === 'same_village' || s.proximityTier === 'same_district');
+  const honestNotice = verifiedShops.length === 0
+    ? `ℹ️ "${locLabel}" में अभी MeraKhet पर कोई सत्यापित खाद-दवाई दुकान पंजीकृत नहीं हुई है — गलत या नकली दुकान नहीं दिखाई जा रही है। नीचे दिए गए Google Maps और सरकारी केंद्र लिंक से अपने पास की असली दुकान जांचें।`
+    : (!hasCloseRegisteredShop && cleanDistrict)
+      ? `ℹ️ "${cleanDistrict}" में अभी कोई सत्यापित निजी दुकान पंजीकृत नहीं है — नीचे आपके राज्य (${cleanState || 'अन्य क्षेत्र'}) की सत्यापित दुकान व आपके जिले के सरकारी/Google Maps केंद्र दिखाए जा रहे हैं।`
+      : '';
+
+  return {
+    ok: true,
+    location: { state: cleanState, district: cleanDistrict, village: cleanVillage, label: locLabel },
+    selectedProduct,
+    verifiedShops,
+    localMandis,
+    officialFinders,
+    honestNotice
+  };
+}
+
 module.exports = {
   STATIC_CATALOG,
   fetchLiveWeather,
@@ -1384,6 +1473,7 @@ module.exports = {
   govtSchemesState,
   fetchDistrictVillages,
   fetchLiveAgmarknetRecords,
+  findNearbyStoreLocations,
   marketState,
   agentGuardState,
   VERIFIED_MSP_FLOOR,

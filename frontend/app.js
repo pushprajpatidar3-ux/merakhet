@@ -4,7 +4,6 @@
     user: null,
     lang: localStorage.getItem('mk_lang') || 'hi',
     overview: null,
-    cart: [],
     currentView: 'home',
     viewHistory: [],
     humanToken: '',
@@ -13,7 +12,12 @@
     turnstileAction: 'auth',
     turnstileToken: '',
     turnstileWidgetId: null,
-    renderedTurnstilePrefix: null
+    renderedTurnstilePrefix: null,
+    otpConfig: { provider: 'none', liveReady: false, phoneEmailClientId: '', requireOtpOnSignup: true, requireOtpOnSignin: false },
+    otpChallengeToken: '',
+    otpProofToken: '',
+    otpVerifiedPhone: '',
+    phoneEmailPopupBound: false
   };
 
   const $ = id => document.getElementById(id);
@@ -23,7 +27,6 @@
     if (isAdmin) return 'a';
     if (authMode === 'signin') return 'si';
     if (authRole === 'vayapari') return 'v';
-    if (authRole === 'delivery') return 'd';
     return 'k';
   }
 
@@ -113,6 +116,14 @@
   async function loadHumanChallenge() {
     try {
       const c = await api('/api/security/challenge');
+      state.otpConfig = (c && c.otp) || {
+        provider: 'none',
+        liveReady: false,
+        phoneEmailClientId: '',
+        requireOtpOnSignup: true,
+        requireOtpOnSignin: false
+      };
+      renderOtpBox();
       const sharedBox = $('shared-human-box');
       const sharedLoad = $('shared-human-loading');
       if (c && c.mode === 'turnstile' && c.siteKey) {
@@ -120,7 +131,7 @@
         state.turnstileSiteKey = c.siteKey;
         state.turnstileAction = c.action || 'auth';
         state.turnstileToken = '';
-        for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+        for (const prefix of ['k', 'v', 'a', 'si']) {
           const box = $(`${prefix}-human-box`);
           const wrap = $(`${prefix}-math-wrap`);
           const ansEl = $(`${prefix}-human-ans`);
@@ -153,7 +164,7 @@
       removeTurnstileWidget();
       if (sharedBox) sharedBox.classList.add('hidden');
       state.humanToken = (c && c.token) || '';
-      for (const prefix of ['k', 'v', 'd', 'a', 'si']) {
+      for (const prefix of ['k', 'v', 'a', 'si']) {
         const box = $(`${prefix}-human-box`);
         const loadEl = $(`${prefix}-human-loading`);
         const wrap = $(`${prefix}-math-wrap`);
@@ -202,6 +213,107 @@
     const ansEl = $(`${prefix}-human-ans`);
     payload.humanAnswer = ansEl ? ansEl.value : '';
     payload.humanToken = state.humanToken;
+    return true;
+  }
+
+  function getActivePhoneInputEl() {
+    if (authMode === 'signin') return $('si-phone');
+    if (authRole === 'vayapari') return $('v-phone');
+    return $('k-phone');
+  }
+
+  function isOtpRequiredNow() {
+    if (authRole === 'admin' && isAdminRoute()) return false;
+    const cfg = state.otpConfig;
+    if (!cfg || !cfg.liveReady) return false;
+    return authMode === 'signup' ? cfg.requireOtpOnSignup !== false : cfg.requireOtpOnSignin === true;
+  }
+
+  function resetOtpState() {
+    state.otpChallengeToken = '';
+    state.otpProofToken = '';
+    state.otpVerifiedPhone = '';
+    if ($('auth-otp-code')) $('auth-otp-code').value = '';
+    if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.add('hidden');
+    if ($('auth-otp-verified-badge')) $('auth-otp-verified-badge').classList.add('hidden');
+  }
+
+  function renderOtpBox() {
+    const box = $('shared-otp-box');
+    if (!box) return;
+    const show = isOtpRequiredNow();
+    box.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    const cfg = state.otpConfig || {};
+    const phoneEl = getActivePhoneInputEl();
+    const curPhone = phoneEl ? String(phoneEl.value || '').replace(/[\s-]/g, '').trim() : '';
+    const isVerified = Boolean(state.otpProofToken && state.otpVerifiedPhone && state.otpVerifiedPhone === curPhone);
+
+    const badge = $('auth-otp-verified-badge');
+    const sendBtn = $('btn-auth-send-otp');
+    const infoEl = $('auth-otp-info');
+    if (badge) {
+      badge.classList.toggle('hidden', !isVerified);
+      badge.textContent = isVerified ? `✅ ${state.otpVerifiedPhone} OTP सत्यापित` : '✅ OTP सत्यापित';
+    }
+    if (sendBtn) {
+      sendBtn.textContent = cfg.provider === 'phone_email'
+        ? (isVerified ? '🔁 दूसरा नंबर सत्यापित करें (Phone.Email)' : '📲 नंबर पर फ्री SMS OTP भेजें (Phone.Email)')
+        : (isVerified ? '🔁 दोबारा SMS OTP भेजें' : '📲 नंबर पर SMS OTP भेजें (Fast2SMS)');
+    }
+    if (infoEl) {
+      infoEl.textContent = cfg.provider === 'phone_email'
+        ? 'गलत या नकली नंबर ब्लॉक हैं — नीचे 10 अंकों का असली नंबर लिखें और बटन दबाकर SMS OTP सत्यापित करें।'
+        : 'नीचे 10 अंकों का असली मोबाइल नंबर लिखकर 6-अंकीय SMS OTP मंगाएं और दर्ज करें।';
+    }
+  }
+
+  function bindPhoneEmailMessageListener() {
+    if (state.phoneEmailPopupBound) return;
+    state.phoneEmailPopupBound = true;
+    window.addEventListener('message', async event => {
+      if (event.origin !== 'https://auth.phone.email') return;
+      let payloadData = event.data;
+      if (typeof payloadData === 'string') {
+        try { payloadData = JSON.parse(payloadData); } catch { payloadData = null; }
+      }
+      if (!payloadData || !payloadData.user_json_url) return;
+      const phoneEl = getActivePhoneInputEl();
+      const typedPhone = phoneEl ? String(phoneEl.value || '').replace(/[\s-]/g, '').trim() : '';
+      try {
+        const res = await api('/api/auth/otp/verify-phone-email', {
+          method: 'POST',
+          body: JSON.stringify({
+            userJsonUrl: payloadData.user_json_url,
+            phone: typedPhone
+          })
+        });
+        state.otpProofToken = res.otpProofToken;
+        state.otpVerifiedPhone = res.verifiedPhone;
+        if (phoneEl && res.verifiedPhone) phoneEl.value = res.verifiedPhone;
+        renderOtpBox();
+        showToast(`✅ मोबाइल नंबर ${res.verifiedPhone} असली SMS OTP से सत्यापित हो गया!`, 4500);
+      } catch (err) {
+        resetOtpState();
+        renderOtpBox();
+        showToast('❌ ' + err.message, 5500);
+      }
+    });
+  }
+
+  function appendOtpProofIfNeeded(bodyObj, phone) {
+    if (!isOtpRequiredNow()) return true;
+    const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
+    if (!state.otpProofToken || state.otpVerifiedPhone !== cleanPhone) {
+      const box = $('shared-otp-box');
+      if (box && typeof box.scrollIntoView === 'function') {
+        box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      showToast('📱 कृपया पहले "नंबर पर फ्री SMS OTP भेजें" दबाकर अपने असली मोबाइल नंबर का OTP सत्यापन पूरा करें!', 5000);
+      return false;
+    }
+    bodyObj.otpProofToken = state.otpProofToken;
     return true;
   }
 
@@ -269,8 +381,11 @@
   }
 
   const BLOCKED_FAKE_PHONES = new Set([
-    '9876543210', '9876543211', '6789012345', '7890123456',
-    '8901234567', '9012345678', '1234567890', '0123456789'
+    '9876543210', '9876543211', '9876543219', '6789012345', '7890123456',
+    '8901234567', '9012345678', '1234567890', '0123456789', '9999988888',
+    '8888877777', '7777766666', '6666655555', '9988776655', '8877665544',
+    '7766554433', '9000000000', '8000000000', '7000000000', '6000000000',
+    '9000000001', '9800000000', '9111111111', '9222222222', '9333333333'
   ]);
 
   const WEAK_PASSWORDS_CLIENT = new Set([
@@ -288,6 +403,12 @@
     const phone = String(raw || '').replace(/[\s-]/g, '').trim();
     if (!/^[6-9]\d{9}$/.test(phone)) return false;
     if (/^(\d)\1{9}$/.test(phone)) return false;
+    if (/(\d)\1{5,}/.test(phone)) return false;
+    if (/^(\d{2})\1{4}$/.test(phone) || /^\d(\d{2})\1{4}$/.test(phone)) return false;
+    for (let i = 0; i <= phone.length - 6; i += 1) {
+      const slice = phone.slice(i, i + 6);
+      if ('012345678901234'.includes(slice) || '98765432109876'.includes(slice)) return false;
+    }
     return !BLOCKED_FAKE_PHONES.has(phone);
   }
 
@@ -331,7 +452,7 @@
 
   function validateAuthCredentialsClient(phone, password, isSignup = false, name = '') {
     if (!isValidIndianPhoneClient(phone)) {
-      showToast('❌ गलत मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।');
+      showToast('❌ गलत या नकली मोबाइल नंबर! कृपया 6, 7, 8 या 9 से शुरू होने वाला अपना असली 10 अंकों का भारतीय नंबर डालें।');
       return false;
     }
     if (!isValidPasswordClient(password, isSignup)) {
@@ -611,8 +732,6 @@
       renderLiveTicker();
       if (state.user.role === 'kissan') {
         openView(state.currentView || 'home');
-      } else if (state.user.role === 'delivery') {
-        renderDeliveryPortal();
       } else if (state.user.role === 'admin') {
         renderAdminPortal();
       } else {
@@ -652,17 +771,16 @@
     if ($('mode-signin')) $('mode-signin').classList.toggle('active', authMode === 'signin');
     $('tab-kissan').classList.toggle('active', authRole === 'kissan');
     $('tab-vayapari').classList.toggle('active', authRole === 'vayapari');
-    $('tab-delivery').classList.toggle('active', authRole === 'delivery');
 
     $('form-kissan').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'kissan');
     $('form-vayapari').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'vayapari');
-    $('form-delivery').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'delivery');
     if ($('form-signin')) $('form-signin').classList.toggle('hidden', isAdmin || authMode !== 'signin');
     if ($('form-admin')) $('form-admin').classList.toggle('hidden', !isAdmin);
     if ($('si-role-indicator')) {
-      const roleKey = authRole === 'vayapari' ? 'vayapariLoginTab' : (authRole === 'delivery' ? 'deliveryLoginTab' : 'kissanLoginTab');
+      const roleKey = authRole === 'vayapari' ? 'vayapariLoginTab' : 'kissanLoginTab';
       $('si-role-indicator').textContent = `(${window.t(roleKey, state.lang)})`;
     }
+    renderOtpBox();
     renderActiveTurnstile();
   }
 
@@ -680,7 +798,6 @@
   if ($('mode-signin')) $('mode-signin').addEventListener('click', () => { authMode = 'signin'; if (authRole === 'admin') authRole = 'kissan'; renderAuthForms(); });
   $('tab-kissan').addEventListener('click', () => switchAuthTab('kissan'));
   $('tab-vayapari').addEventListener('click', () => switchAuthTab('vayapari'));
-  if ($('tab-delivery')) $('tab-delivery').addEventListener('click', () => switchAuthTab('delivery'));
   if ($('btn-open-admin-login')) {
     $('btn-open-admin-login').addEventListener('click', () => {
       window.location.hash = '#admin';
@@ -717,9 +834,101 @@
   }
   if ($('k-refresh-challenge')) $('k-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('v-refresh-challenge')) $('v-refresh-challenge').addEventListener('click', loadHumanChallenge);
-  if ($('d-refresh-challenge')) $('d-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('a-refresh-challenge')) $('a-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('si-refresh-challenge')) $('si-refresh-challenge').addEventListener('click', loadHumanChallenge);
+
+  ['k-phone', 'v-phone', 'si-phone'].forEach(id => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      const clean = String(el.value || '').replace(/[\s-]/g, '').trim();
+      if (state.otpVerifiedPhone && clean !== state.otpVerifiedPhone) {
+        resetOtpState();
+      }
+      renderOtpBox();
+    });
+  });
+
+  if ($('btn-auth-send-otp')) {
+    $('btn-auth-send-otp').addEventListener('click', async () => {
+      const phoneEl = getActivePhoneInputEl();
+      const phone = phoneEl ? String(phoneEl.value || '').replace(/[\s-]/g, '').trim() : '';
+      if (!isValidIndianPhoneClient(phone)) {
+        showToast('❌ पहले ऊपर अपना असली 10 अंकों का भारतीय मोबाइल नंबर डालें (नकली नंबर मान्य नहीं)।');
+        if (phoneEl) phoneEl.focus();
+        return;
+      }
+      const cfg = state.otpConfig || {};
+      if (!cfg.liveReady) {
+        showToast('⚠️ SMS OTP सेवा अभी Admin द्वारा सेटअप की जा रही है।');
+        return;
+      }
+      if (cfg.provider === 'phone_email' && cfg.phoneEmailClientId) {
+        bindPhoneEmailMessageListener();
+        const w = 500;
+        const h = 560;
+        const left = Math.max(0, Math.round((window.screen.width - w) / 2));
+        const top = Math.max(0, Math.round((window.screen.height - h) / 2));
+        const authUrl = `https://auth.phone.email/log-in?client_id=${encodeURIComponent(cfg.phoneEmailClientId)}&auth_type=8&origin=${encodeURIComponent(window.location.origin)}&user_phone_no=${encodeURIComponent(phone)}`;
+        const popup = window.open(authUrl, 'peLoginWindow', `toolbar=0,scrollbars=0,location=0,statusbar=0,menubar=0,resizable=0,width=${w},height=${h},top=${top},left=${left}`);
+        if (!popup) {
+          showToast('❌ पॉप-अप ब्लॉक हो गया! कृपया ब्राउज़र में पॉप-अप अनुमति दें और दोबारा क्लिक करें।');
+        }
+        return;
+      }
+      if (cfg.provider === 'fast2sms') {
+        const prefix = getActiveAuthPrefix();
+        const payload = { phone };
+        if (!appendHumanPayload(payload, prefix)) return;
+        $('btn-auth-send-otp').disabled = true;
+        try {
+          const res = await api('/api/auth/otp/send', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          state.otpChallengeToken = res.challengeToken;
+          if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.remove('hidden');
+          if ($('auth-otp-code')) $('auth-otp-code').focus();
+          showToast(`📲 ${phone} पर 6-अंकीय SMS OTP भेजा गया! नीचे OTP दर्ज करें (और आगे बढ़ने के लिए नया सुरक्षा कैप्चा पूरा करें)।`, 5500);
+          resetHumanChallenge();
+        } catch (err) {
+          showToast('❌ ' + err.message);
+          resetHumanChallenge();
+        } finally {
+          $('btn-auth-send-otp').disabled = false;
+        }
+      }
+    });
+  }
+
+  if ($('btn-auth-verify-otp')) {
+    $('btn-auth-verify-otp').addEventListener('click', async () => {
+      const phoneEl = getActivePhoneInputEl();
+      const phone = phoneEl ? String(phoneEl.value || '').replace(/[\s-]/g, '').trim() : '';
+      const otp = $('auth-otp-code') ? String($('auth-otp-code').value || '').trim() : '';
+      if (!/^\d{6}$/.test(otp)) {
+        showToast('❌ कृपया SMS में आया 6 अंकों का OTP लिखें।');
+        return;
+      }
+      try {
+        const res = await api('/api/auth/otp/verify', {
+          method: 'POST',
+          body: JSON.stringify({
+            phone,
+            otp,
+            challengeToken: state.otpChallengeToken
+          })
+        });
+        state.otpProofToken = res.otpProofToken;
+        state.otpVerifiedPhone = res.verifiedPhone;
+        if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.add('hidden');
+        renderOtpBox();
+        showToast(`✅ नंबर ${res.verifiedPhone} OTP से सत्यापित हो गया! अब खाता बटन दबाएं।`, 4500);
+      } catch (err) {
+        showToast('❌ ' + err.message);
+      }
+    });
+  }
 
   document.querySelectorAll('.toggle-pw-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -733,7 +942,6 @@
 
   setupLivePasswordStrength('k-password', 'k-phone', 'k-name', 'k-pw-status');
   setupLivePasswordStrength('v-password', 'v-phone', 'v-name', 'v-pw-status');
-  setupLivePasswordStrength('d-password', 'd-phone', 'd-name', 'd-pw-status');
 
   if ($('form-signin')) {
     $('form-signin').addEventListener('submit', async e => {
@@ -742,12 +950,14 @@
       const password = $('si-password').value.trim();
       if (!validateAuthCredentialsClient(phone, password, false)) return;
       const bodyObj = { role: authRole === 'admin' ? 'kissan' : authRole, phone, password, website_hp: $('si-hp').value };
+      if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
       if (!appendHumanPayload(bodyObj, 'si')) return;
       try {
         const res = await api('/api/auth/signin', {
           method: 'POST',
           body: JSON.stringify(bodyObj)
         });
+        resetOtpState();
         state.authenticated = true;
         state.user = res.user;
         localStorage.removeItem('mk_token');
@@ -783,12 +993,14 @@
       state: loc.state,
       website_hp: $('k-hp').value
     };
+    if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
     if (!appendHumanPayload(bodyObj, 'k')) return;
     try {
       const res = await api('/api/auth/kissan-login', {
         method: 'POST',
         body: JSON.stringify(bodyObj)
       });
+      resetOtpState();
       state.authenticated = true;
       state.user = res.user;
       localStorage.removeItem('mk_token');
@@ -816,12 +1028,14 @@
       address: $('v-address').value.trim(),
       website_hp: $('v-hp').value
     };
+    if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
     if (!appendHumanPayload(bodyObj, 'v')) return;
     try {
       const res = await api('/api/auth/vayapari-login', {
         method: 'POST',
         body: JSON.stringify(bodyObj)
       });
+      resetOtpState();
       state.authenticated = true;
       state.user = res.user;
       localStorage.removeItem('mk_token');
@@ -832,40 +1046,6 @@
       resetHumanChallenge();
     }
   });
-
-  if ($('form-delivery')) {
-    $('form-delivery').addEventListener('submit', async e => {
-      e.preventDefault();
-      const phone = $('d-phone').value.trim();
-      const password = $('d-password').value.trim();
-      const name = $('d-name').value.trim();
-      if (!validateAuthCredentialsClient(phone, password, true, name)) return;
-      const bodyObj = {
-        name,
-        phone,
-        password,
-        vehicleType: $('d-vehicle-type').value,
-        vehicleNumber: $('d-vehicle-num').value.trim(),
-        serviceArea: $('d-area').value.trim(),
-        website_hp: $('d-hp').value
-      };
-      if (!appendHumanPayload(bodyObj, 'd')) return;
-      try {
-        const res = await api('/api/auth/delivery-login', {
-          method: 'POST',
-          body: JSON.stringify(bodyObj)
-        });
-        state.authenticated = true;
-        state.user = res.user;
-        localStorage.removeItem('mk_token');
-        showToast('✅ डिलीवरी खाता तैयार! एडमिन सत्यापन के बाद ऑर्डर दिखेंगे।');
-        await enterApp();
-      } catch (err) {
-        showToast('❌ ' + err.message);
-        resetHumanChallenge();
-      }
-    });
-  }
 
   if ($('form-admin')) {
     $('form-admin').addEventListener('submit', async e => {
@@ -906,11 +1086,6 @@
         $('admin-dashboard').classList.remove('hidden');
         renderAdminPortal();
       }
-    } else if (state.user.role === 'delivery') {
-      if ($('delivery-dashboard')) {
-        $('delivery-dashboard').classList.remove('hidden');
-        renderDeliveryPortal();
-      }
     } else {
       $('vayapari-dashboard').classList.remove('hidden');
       renderVayapariPortal();
@@ -920,9 +1095,9 @@
   $('btn-logout').addEventListener('click', async () => {
     await api('/api/auth/logout', { method: 'POST', body: '{}' }).catch(() => {});
     localStorage.removeItem('mk_token');
+    resetOtpState();
     state.authenticated = false;
     state.user = null;
-    state.cart = [];
     removeTurnstileWidget();
     if ($('hdr-helpline')) $('hdr-helpline').classList.add('hidden');
     if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.add('hidden');
@@ -937,7 +1112,6 @@
     if ($('chat-window')) $('chat-window').classList.add('hidden');
     $('kissan-dashboard').classList.add('hidden');
     $('vayapari-dashboard').classList.add('hidden');
-    if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
     if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
     $('auth-section').classList.remove('hidden');
     if (window.history && window.history.replaceState && window.location.hash === '#admin') {
@@ -964,10 +1138,8 @@
 
     if (state.user.role === 'kissan') {
       $('vayapari-dashboard').classList.add('hidden');
-      if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
       if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
       $('kissan-dashboard').classList.remove('hidden');
-      updateCartBadge();
       renderLiveTicker();
       startMarketPolling();
       const params = new URLSearchParams(window.location.search);
@@ -1071,11 +1243,6 @@
     }, 1000);
   }
 
-  function updateCartBadge() {
-    const badge = $('nav-cart-badge');
-    if (badge) badge.textContent = state.cart.reduce((s, c) => s + c.qty, 0);
-  }
-
   function toggleDrawer(open) {
     const nav = $('kissan-nav');
     const bg = $('nav-backdrop');
@@ -1117,7 +1284,6 @@
         return;
       }
       $('vayapari-dashboard').classList.add('hidden');
-      if ($('delivery-dashboard')) $('delivery-dashboard').classList.add('hidden');
       if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
       $('kissan-dashboard').classList.remove('hidden');
     }
@@ -1929,146 +2095,10 @@
     bindSubRefresh();
   }
 
-  function resolveOrderStageIndex(order) {
-    const stg = String((order && order.orderStage) || '').toUpperCase();
-    const txt = String((order && order.status) || '');
-    if (stg === 'DELIVERED' || /डिलीवर\s*हो\s*गया|delivered/i.test(txt)) return 3;
-    if (stg === 'OUT_FOR_DELIVERY' || /रास्ते\s*में|out\s*for\s*delivery|pickup/i.test(txt)) return 2;
-    if (stg === 'PACKED' || order.acceptedBySellerId || /स्वीकार|पैक|packed/i.test(txt)) return 1;
-    return 0;
-  }
-
-  function renderZomatoOrderStepper(order) {
-    const step = resolveOrderStageIndex(order);
-    const steps = ['📝 ऑर्डर प्राप्त', '🏪 दुकान पैकिंग', '🚚 रास्ते में', '✅ डिलीवर'];
-    const sub = Number(order.itemsSubtotal || 0);
-    const dFee = Number.isFinite(Number(order.deliveryFee)) && Number(order.deliveryFee) > 0 ? Number(order.deliveryFee) : 0;
-    const plat = Number(order.platformCommissionAmount || 0);
-    return `
-      <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0;">
-        ${steps.map((lbl, i) => `
-          <span class="badge" style="font-size:11px;padding:3px 7px;background:${i <= step ? '#dcfce7' : '#f1f5f9'};color:${i <= step ? '#14532d' : '#64748b'};font-weight:${i <= step ? '800' : '500'};">
-            ${escapeHtml(lbl)}
-          </span>
-        `).join('')}
-      </div>
-      ${sub > 0 ? `
-        <div style="font-size:11px;color:var(--muted);">
-          सामान ₹${escapeHtml(sub)}${dFee ? ` + डिलीवरी ₹${escapeHtml(dFee)}` : ''} = कुल ₹${escapeHtml(order.total)}${plat ? ` • वेबसाइट शुल्क (10%): ₹${escapeHtml(plat)}` : ''}
-        </div>
-      ` : ''}
-      ${order.acceptedBySellerName ? `<div style="font-size:11px;color:var(--forest);">🏪 दुकान: <strong>${escapeHtml(order.acceptedBySellerName)}</strong></div>` : ''}
-      ${order.deliveryPartner ? `<div style="font-size:11px;color:#0369a1;">🚚 डिलीवरी: <strong>${escapeHtml(order.deliveryPartner)}</strong></div>` : ''}
-    `;
-  }
-
-  function renderUpiWalletCard(prefix, summary, requests, titleLabel) {
-    const sum = summary || { grossEarned: 0, paidAmount: 0, pendingAmount: 0, availableBalance: 0, upiId: '' };
-    const reqList = Array.isArray(requests) ? requests : [];
-    const curUpi = sum.upiId || (state.user && state.user.upiId) || '';
-    return `
-      <div class="card" style="background:linear-gradient(135deg,#f0fdf4,#eff6ff);border:1.5px solid #0284c7;">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-          <h3 style="color:#075985;margin:0;">💳 ${escapeHtml(titleLabel || 'UPI कमाई व निकासी (Option A)')}</h3>
-          <span class="badge" style="background:#dcfce7;color:#14532d;">निकासी हेतु उपलब्ध: ₹${escapeHtml(sum.availableBalance)}</span>
-        </div>
-        <div class="cards-grid" style="margin-bottom:12px;">
-          <div class="item-card" style="margin:0;">
-            <span style="font-size:12px;color:var(--muted);">कुल अर्जित कमाई</span>
-            <div class="price-big">₹${escapeHtml(sum.grossEarned)}</div>
-          </div>
-          <div class="item-card" style="margin:0;">
-            <span style="font-size:12px;color:var(--muted);">उपलब्ध निकासी शेष</span>
-            <div class="price-big" style="color:#15803d;">₹${escapeHtml(sum.availableBalance)}</div>
-          </div>
-          <div class="item-card" style="margin:0;">
-            <span style="font-size:12px;color:var(--muted);">पूर्ण भुगतान / लंबित</span>
-            <div style="font-weight:800;font-size:16px;">✅ ₹${escapeHtml(sum.paidAmount)} / ⏳ ₹${escapeHtml(sum.pendingAmount)}</div>
-          </div>
-        </div>
-        <form id="${prefix}-upi-form" class="form-grid" style="margin-bottom:10px;">
-          <div>
-            <label for="${prefix}-upi-id">अपनी PhonePe / GPay / Paytm UPI ID सेव करें</label>
-            <input id="${prefix}-upi-id" type="text" maxlength="96" value="${escapeHtml(curUpi)}" placeholder="जैसे: 9826011223@ybl या name@okaxis" required />
-          </div>
-          <div style="display:flex;align-items:flex-end;gap:8px;">
-            <button type="submit" class="btn btn-outline" style="width:100%;">💾 UPI ID सेव करें</button>
-          </div>
-        </form>
-        <form id="${prefix}-payout-form" class="form-grid" style="margin-bottom:10px;">
-          <div>
-            <label for="${prefix}-pay-amt">निकासी राशि (₹ — अधिकतम ₹${escapeHtml(sum.availableBalance)})</label>
-            <input id="${prefix}-pay-amt" type="number" min="1" max="${escapeHtml(Math.max(1, sum.availableBalance))}" value="${escapeHtml(sum.availableBalance > 0 ? sum.availableBalance : '')}" placeholder="राशि ₹ लिखें" ${sum.availableBalance > 0 ? '' : 'disabled'} required />
-          </div>
-          <div style="display:flex;align-items:flex-end;">
-            <button type="submit" class="btn btn-gold btn-block" ${sum.availableBalance > 0 ? '' : 'disabled'}>💸 निकासी अनुरोध भेजें (UPI)</button>
-          </div>
-        </form>
-        ${reqList.length ? `
-          <div style="font-size:12px;margin-top:8px;">
-            <strong>📜 मेरे निकासी अनुरोध (${reqList.length}):</strong>
-            <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
-              ${reqList.slice(0, 6).map(r => `
-                <div style="background:#fff;padding:8px;border-radius:8px;border:1px solid #cbd5e1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-                  <span><strong>₹${escapeHtml(r.amount)}</strong> → <code>${escapeHtml(r.upiId)}</code>${r.utrNumber ? ` • UTR: <strong>${escapeHtml(r.utrNumber)}</strong>` : ''}</span>
-                  <span class="badge">${r.status === 'paid' ? '✅ भुगतान पूर्ण' : (r.status === 'rejected' ? '❌ अस्वीकृत' : '⏳ एडमिन जांच लंबित')}</span>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        ` : ''}
-      </div>
-    `;
-  }
-
-  function bindUpiWalletHandlers(prefix, onUpdated) {
-    const upiForm = $(`${prefix}-upi-form`);
-    if (upiForm) {
-      upiForm.addEventListener('submit', async e => {
-        e.preventDefault();
-        try {
-          const res = await api('/api/account/upi', {
-            method: 'POST',
-            body: JSON.stringify({ upiId: $(`${prefix}-upi-id`).value.trim() })
-          });
-          if (res.user) state.user = res.user;
-          if (res.payoutSummary) state.overview.payoutSummary = res.payoutSummary;
-          showToast('✅ आपकी UPI ID सुरक्षित रूप से सेव हो गई!');
-          onUpdated();
-        } catch (err) {
-          showToast('❌ ' + err.message);
-        }
-      });
-    }
-    const payForm = $(`${prefix}-payout-form`);
-    if (payForm) {
-      payForm.addEventListener('submit', async e => {
-        e.preventDefault();
-        try {
-          const res = await api('/api/payout/request', {
-            method: 'POST',
-            body: JSON.stringify({
-              upiId: $(`${prefix}-upi-id`).value.trim(),
-              amount: Number($(`${prefix}-pay-amt`).value)
-            })
-          });
-          if (!Array.isArray(state.overview.payoutRequests)) state.overview.payoutRequests = [];
-          state.overview.payoutRequests.unshift(res.payoutRequest);
-          if (res.payoutSummary) state.overview.payoutSummary = res.payoutSummary;
-          if (state.user) state.user.upiId = res.payoutRequest.upiId;
-          showToast(`✅ ₹${res.payoutRequest.amount} का UPI निकासी अनुरोध एडमिन को भेजा गया!`, 5500);
-          onUpdated();
-        } catch (err) {
-          showToast('❌ ' + err.message);
-        }
-      });
-    }
-  }
-
   function renderAccountView(root) {
     const u = state.user;
     const T = k => window.t(k, state.lang);
-    const orders = (state.overview.storeOrders || []).filter(o => o.phone === u.phone);
+    const mySellReqs = (state.overview.vayapariRequests || []).filter(r => r && r.farmerPhone === u.phone);
     root.innerHTML = `
       <div class="card">
         ${backHeader('👤 ' + T('accountTitle'))}
@@ -2101,23 +2131,23 @@
 
         <div class="cards-grid">
           <div class="item-card">
-            <strong>🛒 स्टोर ऑर्डर (${orders.length})</strong>
+            <strong>📋 मेरे फसल बिक्री अनुरोध (${mySellReqs.length})</strong>
             <div style="font-size:13px;color:var(--muted);">
-              ${orders.length ? orders.slice(0, 4).map(o => `
+              ${mySellReqs.length ? mySellReqs.slice(0, 4).map(r => `
                 <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #cbd5e1;">
-                  <strong>${escapeHtml(o.id)} — ₹${escapeHtml(o.total)}</strong> (${escapeHtml(o.status)})
-                  ${renderZomatoOrderStepper(o)}
+                  <strong>${escapeHtml(r.crop)}</strong>${r.vayapariName ? ` → ${escapeHtml(r.vayapariName)}` : ''}
                 </div>
-              `).join('') : 'अभी कोई ऑर्डर नहीं।'}
+              `).join('') : 'अभी कोई फसल बिक्री अनुरोध नहीं।'}
             </div>
           </div>
-          ${u.role === 'delivery' ? `
-            <div class="item-card">
-              <strong>🚚 डिलीवरी कमीशन (₹50 / डिलीवरी)</strong>
-              <div class="price-big">₹${escapeHtml(u.deliveryCommissionEarned || 0)}</div>
-              <div style="font-size:13px;color:var(--muted);">पूर्ण डिलीवरी: ${escapeHtml(u.deliveredOrdersCount || 0)} ऑर्डर</div>
+          <div class="item-card">
+            <strong>🏪 खाता व सुविधा स्थिति</strong>
+            <div style="font-size:13px;color:var(--muted);margin-top:6px;">
+              ${u.role === 'kissan'
+                ? (u.aiSubscribed ? '✅ AI फसल व मिट्टी डॉक्टर (₹100) सक्रिय है' : '📸 AI डॉक्टर अनलॉक करने के लिए ₹100 सदस्यता लें')
+                : (u.verifiedByAdmin ? '✅ Admin द्वारा सत्यापित खाता' : '⏳ Admin सत्यापन लंबित')}
             </div>
-          ` : ''}
+          </div>
         </div>
       </div>
     `;
@@ -2257,7 +2287,7 @@
             <select id="fb-cat">
               <option value="वेबसाइट सुझाव">वेबसाइट सुझाव</option>
               <option value="मंडी भाव">मंडी भाव</option>
-              <option value="खरीद / होम डिलीवरी">खरीद / होम डिलीवरी</option>
+              <option value="स्टोर व आस-पास दुकान">स्टोर व आस-पास दुकान</option>
               <option value="समस्या रिपोर्ट">समस्या रिपोर्ट</option>
             </select>
           </div>
@@ -2433,86 +2463,162 @@
   }
 
   function renderStoreView(root) {
-    const products = state.overview.products;
-    const u = state.user;
+    const products = state.overview.products || [];
+    const u = state.user || {};
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
     const categories = [...new Set(products.map(p => p.category))];
 
-    const dawaiSellers = state.overview.dawaiSellersDirectory || [];
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`🛒 ${T('storeTitle')} (${products.length}+)`)}
-        <div class="notice-badge">🚚 ${T('deliveryAddr')}: ${formatUserAddress(u)}</div>
+        ${backHeader(`🏪 ${T('storeTitle')} (${products.length}+)`)}
+        <div class="notice-badge">
+          📍 अपना स्थान चुनकर देखें कि खाद, दवाई, बीज व यंत्र <strong>आपके पास किस असली दुकान या सरकारी केंद्र</strong> पर मिलेंगे। (हम केवल MeraKhet सत्यापित दुकानें, स्थानीय मंडी और Google Maps / सरकारी केंद्र दिखाते हैं — गलत या नकली दुकान नहीं।)
+        </div>
+
+        <div class="card" style="background:#f0fdf4;border:1.5px solid var(--leaf);margin-bottom:16px;">
+          <h3 style="margin-bottom:10px;color:var(--forest);">📍 अपने आस-पास की दुकान / मंडी केंद्र चुनें</h3>
+          <div class="form-grid" style="margin-bottom:10px;">
+            <div>
+              <label for="store-state">${escapeHtml(T('state'))}</label>
+              <select id="store-state"></select>
+            </div>
+            <div>
+              <label for="store-district">${escapeHtml(T('districtLbl'))}</label>
+              <select id="store-district"></select>
+            </div>
+            <div>
+              <label for="store-village-select">${escapeHtml(T('villageLbl'))}</label>
+              <select id="store-village-select"></select>
+              <input id="store-village" class="hidden" type="text" maxlength="60" placeholder="अपने गाँव/कस्बे का नाम लिखें" style="margin-top:8px;" />
+            </div>
+            <div style="display:flex;align-items:flex-end;">
+              <button type="button" id="btn-store-find-loc" class="btn btn-primary btn-block">🔍 मेरे आस-पास की दुकानें खोजें</button>
+            </div>
+          </div>
+          <div id="store-nearby-results" style="margin-top:12px;">
+            <p style="font-size:13px;color:var(--muted);">⏳ आपके क्षेत्र की वास्तविक दुकानें व सरकारी केंद्र लोड हो रहे हैं...</p>
+          </div>
+        </div>
+
+        <h3 style="margin:12px 0 8px;">🛒 खेती का पूरा सामान व सरकारी/बाज़ार सही दाम (किसी भी सामान पर "मेरे आस-पास कहाँ मिलेगा?" दबाएं)</h3>
         <div class="form-grid" style="margin-bottom:14px;">
-          <input id="store-search" type="text" placeholder="🔍 ${T('storeSearchPh')}" />
+          <input id="store-search" type="text" placeholder="🔍 ${escapeHtml(T('storeSearchPh'))}" />
           <select id="store-cat">
             <option value="">${escapeHtml(T('allCategories'))}</option>
             ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
           </select>
         </div>
-        <div id="store-cards" class="cards-grid" style="margin-bottom:18px;"></div>
-        <div class="card" style="background:#f0fdf4;border-color:var(--green);">
-          <h3>🛍️ ${T('yourCart')} (<span id="cart-count">0</span> ${T('itemsLbl')})</h3>
-          ${dawaiSellers.length ? `
-            <div style="margin-top:8px;">
-              <label for="cart-seller-id" style="font-size:13px;">🏪 दवाई/खाद दुकान चुनें (वैकल्पिक — Zomato दुकान पैकिंग के लिए)</label>
-              <select id="cart-seller-id">
-                <option value="">कोई भी नज़दीकी सत्यापित दवाई-खाद दुकान</option>
-                ${dawaiSellers.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} — ${escapeHtml(s.village || '')}</option>`).join('')}
-              </select>
-            </div>
-          ` : ''}
-          <div id="cart-items" style="margin:10px 0;"></div>
-          <button id="btn-place-order" class="btn btn-gold btn-block hidden">✅ ${T('placeOrderCod')}</button>
-        </div>
-        <div id="store-my-orders" style="margin-top:16px;"></div>
+        <div id="store-cards" class="cards-grid"></div>
       </div>
     `;
     bindBack();
 
-    const drawMyOrders = () => {
-      const myOrders = (state.overview.storeOrders || []).filter(o => o.phone === u.phone);
-      const wrap = $('store-my-orders');
-      if (!wrap) return;
-      wrap.innerHTML = myOrders.length ? `
-        <div class="card" style="background:#fffbeb;border-color:var(--gold);">
-          <h3 style="margin-bottom:10px;">📦 मेरे ऑर्डर — लाइव Zomato ट्रैकर (${myOrders.length})</h3>
-          <div class="cards-grid">
-            ${myOrders.slice(0, 8).map(o => `
-              <div class="item-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <strong>${escapeHtml(o.id)}</strong>
-                  <span class="badge">₹${escapeHtml(o.total)}</span>
+    const storeLocPicker = ($('store-state') && $('store-district') && $('store-village-select'))
+      ? setupLocationPicker({
+          stateSel: $('store-state'),
+          districtSel: $('store-district'),
+          villageSel: $('store-village-select'),
+          villageCustomInput: $('store-village'),
+          initialState: u.state || '',
+          initialDistrict: u.district || '',
+          initialVillage: u.village || ''
+        })
+      : null;
+
+    let selectedProductId = '';
+
+    const loadNearbyShops = async (productIdOverride = '') => {
+      if (productIdOverride !== undefined && productIdOverride !== null && productIdOverride !== '') {
+        selectedProductId = productIdOverride;
+      }
+      const box = $('store-nearby-results');
+      if (!box) return;
+      const loc = storeLocPicker
+        ? storeLocPicker.getValues()
+        : { state: u.state || '', district: u.district || '', village: u.village || '' };
+      const qVal = $('store-search') ? $('store-search').value.trim() : '';
+      const catVal = $('store-cat') ? $('store-cat').value : '';
+      const params = new URLSearchParams({
+        productId: selectedProductId || '',
+        q: qVal,
+        category: catVal,
+        state: loc.state || '',
+        district: loc.district || '',
+        village: loc.village || ''
+      });
+      box.innerHTML = '<p style="font-size:13px;color:var(--muted);">⏳ आस-पास की सत्यापित दुकानें व केंद्र खोजे जा रहे हैं...</p>';
+      try {
+        const res = await api(`/api/store/nearby-shops?${params.toString()}`);
+        const shops = res.verifiedShops || [];
+        const mandis = res.localMandis || [];
+        const finders = res.officialFinders || [];
+        box.innerHTML = `
+          ${res.selectedProduct ? `
+            <div class="notice-badge" style="margin-bottom:10px;background:#fef3c7;color:#78350f;border-left-color:#d97706;">
+              🔍 चुना गया सामान: <strong>${escapeHtml(res.selectedProduct.name)}</strong> (दाम: ₹${escapeHtml(res.selectedProduct.price)})
+              <button type="button" id="btn-clear-store-prod" class="btn btn-outline btn-sm" style="margin-left:8px;">✕ सभी सामान देखें</button>
+            </div>
+          ` : ''}
+          ${res.honestNotice ? `
+            <div class="notice-badge" style="margin-bottom:12px;background:#eff6ff;color:#1e3a8a;border-left-color:#2563eb;">
+              ${escapeHtml(res.honestNotice)}
+            </div>
+          ` : ''}
+          ${shops.length ? `
+            <h4 style="margin:8px 0;color:var(--forest);">🏪 आपके क्षेत्र की सत्यापित दवाई / खाद / बीज दुकानें (${shops.length})</h4>
+            <div class="cards-grid" style="margin-bottom:14px;">
+              ${shops.map(s => `
+                <div class="item-card" style="border-color:var(--green);background:#fff;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span class="badge" style="background:#dcfce7;color:#14532d;">${escapeHtml(s.proximityLabel)}</span>
+                    <span class="badge">✅ Admin सत्यापित</span>
+                  </div>
+                  <strong style="font-size:16px;">🏪 ${escapeHtml(s.name)}</strong>
+                  ${s.matchesProduct ? `<div style="font-size:12px;color:#15803d;font-weight:700;">✅ यह श्रेणी/सामान इस दुकान के स्टॉक में दर्ज है</div>` : ''}
+                  <div style="font-size:13px;">📍 ${escapeHtml(s.address || '')}${s.village ? ' • ' + escapeHtml(s.village) : ''}${s.district ? ', ' + escapeHtml(s.district) : ''}${s.state ? ', ' + escapeHtml(s.state) : ''}</div>
+                  <div style="font-size:12px;color:var(--muted);">🕒 समय: ${escapeHtml(s.timings || 'सुबह 8 से शाम 7 बजे')}</div>
+                  ${(s.stockedCategories && s.stockedCategories.length) || (s.cropsBuying && s.cropsBuying.length) ? `
+                    <div style="font-size:12px;color:var(--forest);">📦 उपलब्ध: ${escapeHtml([...(s.stockedCategories || []), ...(s.cropsBuying || [])].slice(0, 6).join(', '))}</div>
+                  ` : ''}
+                  ${s.rateNote ? `<div style="font-size:12px;color:var(--muted);">💬 ${escapeHtml(s.rateNote)}</div>` : ''}
+                  <a href="tel:${escapeHtml(safeTel(s.phone))}" class="btn btn-gold btn-sm">📞 दुकान पर कॉल करें (${escapeHtml(s.phone)})</a>
                 </div>
-                <div style="font-size:12px;color:var(--forest);font-weight:700;">${escapeHtml(o.status)}</div>
-                ${renderZomatoOrderStepper(o)}
+              `).join('')}
+            </div>
+          ` : ''}
+          ${mandis.length ? `
+            <h4 style="margin:10px 0 8px;">🏛️ ${escapeHtml(res.location && res.location.label ? res.location.label : 'आपके जिले')} की प्रमुख कृषि उपज मंडियाँ (मंडी परिसर में खाद-बीज दुकानें होती हैं)</h4>
+            <div class="cards-grid" style="margin-bottom:14px;">
+              ${mandis.map(m => `
+                <div class="item-card">
+                  <strong>🏛️ ${escapeHtml(m.mandi)}</strong>
+                  <div style="font-size:12px;color:var(--muted);">${escapeHtml(m.district)}, ${escapeHtml(m.state)} (${escapeHtml(m.tier || 'मंडी')})</div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+          <h4 style="margin:10px 0 8px;">🗺️ असली मानचित्र (Google Maps) व सरकारी अधिकृत केंद्र खोजें</h4>
+          <div class="cards-grid">
+            ${finders.map(f => `
+              <div class="item-card" style="background:#f8fafc;">
+                <strong>${escapeHtml(f.name)}</strong>
+                <div style="font-size:12px;color:var(--muted);">${escapeHtml(f.note)}</div>
+                <a href="${escapeHtml(safeHttpUrl(f.url))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 अभी खोलें</a>
               </div>
             `).join('')}
           </div>
-        </div>
-      ` : '';
-    };
-
-    const drawCart = () => {
-      $('cart-count').textContent = state.cart.reduce((s, c) => s + c.qty, 0);
-      updateCartBadge();
-      if (state.cart.length === 0) {
-        $('cart-items').innerHTML = `<p style="color:var(--muted);">${T('emptyCart')}</p>`;
-        $('btn-place-order').classList.add('hidden');
-        return;
+        `;
+        const clrBtn = $('btn-clear-store-prod');
+        if (clrBtn) {
+          clrBtn.addEventListener('click', () => {
+            selectedProductId = '';
+            loadNearbyShops('');
+          });
+        }
+      } catch (err) {
+        box.innerHTML = `<p style="color:#b91c1c;">❌ ${escapeHtml(err.message)}</p>`;
       }
-      const itemsSubtotal = state.cart.reduce((s, c) => s + c.price * c.qty, 0);
-      const deliveryFee = 50;
-      const grandTotal = itemsSubtotal + deliveryFee;
-      $('cart-items').innerHTML =
-        state.cart.map(c => `<div>• ${escapeHtml(D(c.name))} × ${escapeHtml(c.qty)} = <strong>₹${escapeHtml(c.price * c.qty)}</strong></div>`).join('') +
-        `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #86efac;font-size:14px;">
-          <div>सामान की कीमत: <strong>₹${escapeHtml(itemsSubtotal)}</strong></div>
-          <div>🚚 डिलीवरी पार्टनर शुल्क (फिक्स्ड): <strong>₹${escapeHtml(deliveryFee)}</strong></div>
-          <div style="margin-top:4px;font-size:18px;font-weight:900;color:var(--green-dark);">${escapeHtml(T('totalAmt'))}: ₹${escapeHtml(grandTotal)}</div>
-        </div>`;
-      $('btn-place-order').classList.remove('hidden');
     };
 
     const drawProducts = () => {
@@ -2534,49 +2640,35 @@
           <strong style="font-size:16px;">${escapeHtml(D(p.name))}</strong>
           ${p.use ? `<div style="font-size:13px;color:var(--forest);">🌱 ${escapeHtml(D(p.use))}</div>` : ''}
           <div class="price-big">₹${escapeHtml(p.price)}</div>
-          <div style="font-size:13px;color:var(--muted);">🚚 ${escapeHtml(D(p.delivery))}</div>
-          <button class="btn btn-primary btn-sm add-cart-btn" data-id="${escapeHtml(p.id)}">➕ ${escapeHtml(T('addToCart'))}</button>
+          <div style="font-size:13px;color:var(--muted);">🏪 ${escapeHtml(p.availabilityHint || 'नज़दीकी खाद-दवाई केंद्र / मंडी दुकान')}</div>
+          <button type="button" class="btn btn-primary btn-sm find-shop-btn" data-id="${escapeHtml(p.id)}">📍 मेरे आस-पास कहाँ मिलेगा?</button>
         </div>
       `).join('') || '<p>कोई सामान नहीं मिला।</p>';
 
-      $('store-cards').querySelectorAll('.add-cart-btn').forEach(b => {
+      $('store-cards').querySelectorAll('.find-shop-btn').forEach(b => {
         b.addEventListener('click', () => {
-          const prod = products.find(p => p.id === b.dataset.id);
-          const ex = state.cart.find(c => c.id === prod.id);
-          if (ex) ex.qty += 1;
-          else state.cart.push({ ...prod, qty: 1 });
-          drawCart();
-          showToast('🛒 कार्ट में जोड़ा गया: ' + prod.name);
+          loadNearbyShops(b.dataset.id);
+          const targetBox = $('store-nearby-results');
+          if (targetBox && typeof targetBox.scrollIntoView === 'function') {
+            targetBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
         });
       });
     };
 
-    $('store-search').addEventListener('input', drawProducts);
-    $('store-cat').addEventListener('change', drawProducts);
-    drawProducts();
-
-    $('btn-place-order').addEventListener('click', async () => {
-      try {
-        const res = await api('/api/store/order', {
-          method: 'POST',
-          body: JSON.stringify({
-            items: state.cart,
-            sellerId: $('cart-seller-id') ? $('cart-seller-id').value : '',
-            paymentMode: 'कैश ऑन डिलीवरी (COD)'
-          })
-        });
-        state.cart = [];
-        if (!Array.isArray(state.overview.storeOrders)) state.overview.storeOrders = [];
-        state.overview.storeOrders.unshift(res.order);
-        drawCart();
-        drawMyOrders();
-        showToast(`✅ ऑर्डर ${res.order.id} (₹${res.order.total}) कन्फर्म! दुकान पैकिंग व ₹50 डिलीवरी ट्रैकर चालू।`, 6000);
-      } catch (err) {
-        showToast('❌ ' + err.message);
-      }
+    if ($('btn-store-find-loc')) {
+      $('btn-store-find-loc').addEventListener('click', () => loadNearbyShops());
+    }
+    ['store-state', 'store-district', 'store-village-select'].forEach(id => {
+      if ($(id)) $(id).addEventListener('change', () => setTimeout(() => loadNearbyShops(), 50));
     });
-    drawCart();
-    drawMyOrders();
+    $('store-search').addEventListener('input', drawProducts);
+    $('store-cat').addEventListener('change', () => {
+      drawProducts();
+      loadNearbyShops();
+    });
+    drawProducts();
+    loadNearbyShops();
   }
 
   function renderHomeSellView(root) {
@@ -3014,17 +3106,17 @@
 
     const draw = () => {
       const uCount = (state.overview.adminUsers || []).length;
-      const pendPayCount = (state.overview.payoutRequests || []).filter(r => r && r.status === 'pending').length;
+      const otpLive = Boolean(state.overview.otpConfig && state.overview.otpConfig.liveReady);
       $('admin-dashboard').innerHTML = `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
               <h2 style="color:var(--danger);">👑 वेबसाइट मालिक (Admin) प्राइस व सुरक्षा कंट्रोल — ${escapeHtml(u.name)}</h2>
-              <p style="color:var(--muted);font-size:14px;">AI प्राइस एजेंट, 10% Zomato कमाई, UPI निकासी भुगतान, पेमेंट गेटवे तथा सत्यापन प्रबंधित करें।</p>
+              <p style="color:var(--muted);font-size:14px;">AI प्राइस एजेंट, फ्री मोबाइल SMS OTP सेटअप, पेमेंट गेटवे तथा दवाई-खाद दुकान सत्यापन प्रबंधित करें।</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 AI प्राइस एजेंट</button>
-              <button type="button" id="adm-tab-payouts" class="btn ${activeTab === 'payouts' ? 'btn-primary' : 'btn-outline'} btn-sm">💸 निकासी व कमाई${pendPayCount ? ` (${pendPayCount})` : ''}</button>
+              <button type="button" id="adm-tab-otp" class="btn ${activeTab === 'otp' ? 'btn-primary' : 'btn-outline'} btn-sm">📱 फ्री OTP सेटअप ${otpLive ? '(✅ चालू)' : '(सेटअप)'}</button>
               <button type="button" id="adm-tab-control" class="btn ${activeTab === 'control' ? 'btn-primary' : 'btn-outline'} btn-sm">🎛️ रखें / हटाएं कंट्रोल</button>
               <button type="button" id="adm-tab-users" class="btn ${activeTab === 'users' ? 'btn-primary' : 'btn-outline'} btn-sm">👥 उपयोगकर्ता / सत्यापन${uCount ? ` (${uCount})` : ''}</button>
               <button type="button" id="adm-tab-payments" class="btn ${activeTab === 'payments' ? 'btn-primary' : 'btn-outline'} btn-sm">💳 पेमेंट गेटवे</button>
@@ -3039,9 +3131,12 @@
       `;
 
       $('adm-tab-agent').addEventListener('click', () => { activeTab = 'agent'; draw(); });
-      $('adm-tab-payouts').addEventListener('click', async () => {
-        activeTab = 'payouts';
-        await refreshOverviewSilently();
+      $('adm-tab-otp').addEventListener('click', async () => {
+        activeTab = 'otp';
+        try {
+          const latest = await api('/api/admin/otp-config');
+          if (latest && latest.config) state.overview.otpConfig = latest.config;
+        } catch {}
         draw();
       });
       $('adm-tab-control').addEventListener('click', async () => {
@@ -3190,7 +3285,6 @@
         const ctrl = state.overview.adminControl || {
           users: state.overview.adminUsers || [],
           cropListings: state.overview.cropListings || [],
-          storeOrders: state.overview.storeOrders || [],
           feedbacks: state.overview.feedbacks || [],
           products: prods,
           yojanas: state.overview.yojanas || [],
@@ -3201,7 +3295,6 @@
           ['user', `👥 उपयोगकर्ता (${(ctrl.users || []).length})`],
           ['cropListing', `🌾 फसल लिस्टिंग (${(ctrl.cropListings || []).length})`],
           ['product', `🛒 स्टोर सामान (${(ctrl.products || []).length})`],
-          ['storeOrder', `📦 ऑर्डर्स (${(ctrl.storeOrders || []).length})`],
           ['feedback', `💬 फीडबैक (${(ctrl.feedbacks || []).length})`],
           ['yojana', `🏛️ योजनाएं (${(ctrl.yojanas || []).length})`],
           ['subsidy', `💰 सब्सिडी (${(ctrl.subsidies || []).length})`]
@@ -3210,7 +3303,7 @@
         body.innerHTML = `
           <div class="card">
             <h3 style="margin-bottom:6px;color:var(--forest);">🎛️ पूरा वेबसाइट कंट्रोल — किसको रखना है और किसको हटाना है</h3>
-            <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">यहाँ से आप किसी भी किसान/व्यापारी/डिलीवरी खाते, फसल लिस्टिंग, स्टोर उत्पाद, ऑर्डर, फीडबैक, सरकारी योजना या सब्सिडी को वेबसाइट पर रख (✅), छुपा (🚫) या स्थायी रूप से हटा (🗑️) सकते हैं।</p>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">यहाँ से आप किसी भी किसान/व्यापारी/दवाई दुकान खाते, फसल लिस्टिंग, स्टोर उत्पाद, फीडबैक, सरकारी योजना या सब्सिडी को वेबसाइट पर रख (✅), छुपा (🚫) या स्थायी रूप से हटा (🗑️) सकते हैं।</p>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;" id="adm-ctrl-kinds">
               ${filterKinds.map(([k, lbl]) => `<button type="button" class="btn ${renderAdminPortal._ctrlKind === k ? 'btn-primary' : 'btn-outline'} btn-sm adm-ctrl-kbtn" data-kind="${k}">${escapeHtml(lbl)}</button>`).join('')}
             </div>
@@ -3228,16 +3321,13 @@
             allCards.push({ kind, id, title, meta, isHidden, canDelete });
           };
           for (const usr of (ctrl.users || [])) {
-            pushItem('user', usr.id, `${usr.name || 'उपयोगकर्ता'} (${usr.phone || '-'})`, `${usr.role} • ${usr.village || usr.serviceArea || ''}`, !!usr.suspended, true);
+            pushItem('user', usr.id, `${usr.name || 'उपयोगकर्ता'} (${usr.phone || '-'})`, `${usr.role} • ${usr.village || usr.district || ''}`, !!usr.suspended, true);
           }
           for (const l of (ctrl.cropListings || [])) {
             pushItem('cropListing', l.id, `🌾 ${l.crop} — ${l.quantityQuintal} क्विं (₹${l.expectedPrice})`, `👨‍🌾 ${l.farmerName} • ${l.village || ''}`, !!l.hidden, true);
           }
           for (const p of (ctrl.products || [])) {
             pushItem('product', p.id, `🛒 ${p.name} (₹${p.price})`, p.category || '', !!p.hidden, false);
-          }
-          for (const o of (ctrl.storeOrders || [])) {
-            pushItem('storeOrder', o.id, `📦 ऑर्डर ${o.id} — ₹${o.total}`, `${o.farmerName || ''} (${o.phone || ''}) • ${o.status || ''}`, !!o.hidden, true);
           }
           for (const f of (ctrl.feedbacks || [])) {
             pushItem('feedback', f.id, `💬 ${f.userName || ''} (${f.rating || 5}⭐)`, f.message || '', !!f.hidden, true);
@@ -3294,23 +3384,23 @@
         const usersList = state.overview.adminUsers || [];
         body.innerHTML = `
           <div class="card">
-            <h3 style="margin-bottom:8px;">👥 पंजीकृत किसान, व्यापारी व डिलीवरी सत्यापन (${usersList.length})</h3>
+            <h3 style="margin-bottom:8px;">👥 पंजीकृत किसान व व्यापारी / दवाई दुकान सत्यापन (${usersList.length})</h3>
             <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
-              डिलीवरी पार्टनर्स को किसानों के ऑर्डर व पते दिखने से पहले यहाँ <strong>सत्यापित (Verify)</strong> करना अनिवार्य है। किसी भी संदिग्ध या नकली खाते को यहीं से निलंबित (Block) करें।
+              किसानों को स्टोर व मंडी क्षेत्र में केवल असली दवाई-खाद दुकानें दिखाने और फसल लिस्टिंग दिखाने से पहले व्यापारी/दुकान खातों को यहाँ <strong>सत्यापित (Verify)</strong> करें। नकली खाते यहीं से ब्लॉक करें।
             </p>
             <div class="cards-grid">
               ${usersList.length ? usersList.map(usr => `
                 <div class="item-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <span class="badge">${escapeHtml(usr.role === 'vayapari' ? (usr.sellerType === 'dawai_khad' ? '🧪 दवाई-खाद विक्रेता' : (usr.sellerType === 'both' ? '🏪 व्यापारी + दवाई-खाद' : '🏪 व्यापारी')) : (usr.role === 'delivery' ? '🚚 डिलीवरी' : '👨‍🌾 किसान'))}</span>
+                    <span class="badge">${escapeHtml(usr.role === 'vayapari' ? (usr.sellerType === 'dawai_khad' ? '🧪 दवाई-खाद विक्रेता' : (usr.sellerType === 'both' ? '🏪 व्यापारी + दवाई-खाद' : '🏪 व्यापारी')) : '👨‍🌾 किसान')}</span>
                     <span class="badge">${usr.suspended ? '⛔ निलंबित' : (usr.verifiedByAdmin ? '✅ सत्यापित' : '⏳ असत्यापित')}</span>
                   </div>
                   <strong>${escapeHtml(usr.name || 'नाम नहीं')} (${escapeHtml(usr.phone || '-')})</strong>
                   <div style="font-size:13px;color:var(--muted);">
-                    📍 ${escapeHtml([usr.village, usr.district, usr.state, usr.serviceArea].filter(Boolean).join(', ') || usr.address || '-')}
+                    📍 ${escapeHtml([usr.village, usr.district, usr.state].filter(Boolean).join(', ') || usr.address || '-')}
                   </div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-                    ${(usr.role === 'delivery' || usr.role === 'vayapari') ? `
+                    ${usr.role === 'vayapari' ? `
                       <button type="button" class="btn ${usr.verifiedByAdmin ? 'btn-outline' : 'btn-primary'} btn-sm adm-usr-verify" data-id="${escapeHtml(usr.id)}" data-next="${usr.verifiedByAdmin ? '0' : '1'}" style="flex:1;">
                         ${usr.verifiedByAdmin ? '❌ सत्यापन हटाएं' : '✅ सत्यापित करें'}
                       </button>
@@ -3702,117 +3792,115 @@
           btn.disabled = true;
           try { await submitAiConfig(true); } catch (err) { showToast('❌ ' + err.message); } finally { if ($('btn-adm-ai-test')) $('btn-adm-ai-test').disabled = false; }
         });
-      } else if (activeTab === 'payouts') {
-        const ownerEarned = Number(state.overview.ownerCommissionEarned || 0);
-        const allPayouts = state.overview.payoutRequests || [];
-        const pendingPayouts = allPayouts.filter(r => r && r.status === 'pending');
-        const resolvedPayouts = allPayouts.filter(r => r && r.status !== 'pending');
-        const allOrders = state.overview.storeOrders || [];
-        const paidTotal = resolvedPayouts.filter(r => r.status === 'paid').reduce((s, r) => s + Number(r.amount || 0), 0);
-        const pendingTotal = pendingPayouts.reduce((s, r) => s + Number(r.amount || 0), 0);
-
+      } else if (activeTab === 'otp') {
+        const cfg = state.overview.otpConfig || {
+          provider: 'none',
+          liveReady: false,
+          phoneEmailClientId: '',
+          hasPhoneEmailClientId: false,
+          hasFast2smsKey: false,
+          requireOtpOnSignup: true,
+          requireOtpOnSignin: false
+        };
         body.innerHTML = `
           <div class="card">
-            <h3 style="margin-bottom:10px;color:var(--forest);">💸 Option A: वेबसाइट मालिक 10% Zomato कमाई व UPI निकासी निपटान</h3>
-            <div class="cards-grid" style="margin-bottom:16px;">
-              <div class="item-card" style="background:#f0fdf4;border-color:var(--green);">
-                <span style="font-size:12px;color:var(--muted);">👑 आपकी वेबसाइट कमाई (10% प्लेटफॉर्म शुल्क)</span>
-                <div class="price-big">₹${escapeHtml(ownerEarned)}</div>
-                <div style="font-size:12px;color:var(--forest);">डिलीवर दवाई-खाद ऑर्डर्स से स्वतः अर्जित</div>
-              </div>
-              <div class="item-card" style="background:#fffbeb;border-color:var(--gold);">
-                <span style="font-size:12px;color:var(--muted);">⏳ लंबित UPI निकासी (${pendingPayouts.length})</span>
-                <div class="price-big" style="color:#92400e;">₹${escapeHtml(pendingTotal)}</div>
-                <div style="font-size:12px;color:var(--muted);">PhonePe / GPay से भुगतान कर UTR दर्ज करें</div>
-              </div>
-              <div class="item-card" style="background:#eff6ff;border-color:#0284c7;">
-                <span style="font-size:12px;color:var(--muted);">✅ कुल UPI भुगतान पूर्ण (${resolvedPayouts.filter(r => r.status === 'paid').length})</span>
-                <div class="price-big" style="color:#075985;">₹${escapeHtml(paidTotal)}</div>
-                <div style="font-size:12px;color:var(--muted);">कुल स्टोर ऑर्डर्स: ${escapeHtml(allOrders.length)}</div>
-              </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <h3 style="color:#075985;margin:0;">📱 मुफ्त मोबाइल SMS OTP सेटअप (गलत नंबर लॉगिन रोकथाम)</h3>
+              <span class="badge" style="background:${cfg.liveReady ? '#dcfce7;color:#14532d' : '#fef3c7;color:#92400e'};">
+                ${cfg.liveReady ? '✅ असली SMS OTP चालू है' : '⏳ प्रदाता सेटअप बाकी'}
+              </span>
             </div>
-
-            <h4 style="margin-bottom:8px;">⏳ लंबित निकासी अनुरोध (${pendingPayouts.length})</h4>
-            <div class="cards-grid" style="margin-bottom:18px;">
-              ${pendingPayouts.length ? pendingPayouts.map(r => `
-                <div class="item-card" style="border-color:var(--gold);background:#fffdf5;">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <strong>${escapeHtml(r.userName)} (${r.role === 'delivery' ? '🚚 डिलीवरी' : '🏪 दुकान'})</strong>
-                    <span class="badge">₹${escapeHtml(r.amount)}</span>
-                  </div>
-                  <div style="font-size:13px;">📱 ${escapeHtml(r.phone)}</div>
-                  <div style="font-size:13px;">UPI: <strong><code>${escapeHtml(r.upiId)}</code></strong></div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button type="button" class="btn btn-outline btn-sm adm-copy-upi" data-upi="${escapeHtml(r.upiId)}" style="flex:1;">📋 UPI कॉपी</button>
-                    <a href="upi://pay?pa=${encodeURIComponent(r.upiId)}&pn=${encodeURIComponent(r.userName || 'MeraKhet')}&am=${encodeURIComponent(r.amount)}&cu=INR&tn=${encodeURIComponent('MeraKhet Payout ' + r.id)}" class="btn btn-gold btn-sm" style="flex:1;">📲 UPI ऐप खोलें</a>
-                  </div>
-                  <input type="text" class="adm-utr-input" placeholder="भुगतान बाद UTR / Ref नंबर लिखें (जैसे: 4321987654)" />
-                  <div style="display:flex;gap:6px;">
-                    <button type="button" class="btn btn-primary btn-sm adm-pay-resolve" data-id="${escapeHtml(r.id)}" data-action="paid" style="flex:1;">✅ भुगतान पूर्ण</button>
-                    <button type="button" class="btn btn-danger btn-sm adm-pay-resolve" data-id="${escapeHtml(r.id)}" data-action="reject">❌ अस्वीकार</button>
-                  </div>
+            <div class="notice-badge" style="background:#eff6ff;color:#1e3a8a;border-left-color:#0284c7;margin-bottom:14px;">
+              <strong>🔒 नंबर सुरक्षा स्थिति:</strong> सभी नकली पैटर्न नंबर (<code>9876543210</code>, <code>9898989898</code>, <code>9000000001</code> आदि) लॉगिन व साइन-अप पर पहले से सख्ती से ब्लॉक हैं। असली SMS OTP के लिए <strong>Phone.Email (भारत के लिए 1,000 फ्री SMS/माह — बिना DLT व बिना रिचार्ज)</strong> चुनें:
+            </div>
+            <div class="card" style="background:#fffbeb;border-color:var(--gold);margin-bottom:14px;">
+              <div style="font-size:13px;margin-bottom:8px;">
+                <strong>🔑 1-मिनट फ्री Phone.Email सेटअप:</strong>
+                1) नीचे बटन दबाकर अपने Google से Phone.Email डैशबोर्ड खोलें → 2) Domain में <code>https://www.mera-khet.store</code> जोड़ें → 3) वहाँ से मिला <strong>CLIENT_ID</strong> नीचे पेस्ट कर सेव करें।
+              </div>
+              <a href="https://admin.phone.email/" target="_blank" rel="noopener" class="btn btn-gold btn-sm">🔑 Phone.Email फ्री डैशबोर्ड खोलें (1,000 SMS/माह फ्री)</a>
+            </div>
+            <form id="adm-otp-form" class="form-grid">
+              <div class="form-full">
+                <label for="adm-otp-provider">SMS OTP प्रदाता चुनें</label>
+                <select id="adm-otp-provider">
+                  <option value="phone_email" ${cfg.provider === 'phone_email' ? 'selected' : ''}>📱 Phone.Email (1,000 फ्री SMS/माह — अनुशंसित, बिना पैसे)</option>
+                  <option value="fast2sms" ${cfg.provider === 'fast2sms' ? 'selected' : ''}>💬 Fast2SMS API Key (सीधा वेबसाइट OTP)</option>
+                  <option value="none" ${cfg.provider === 'none' ? 'selected' : ''}>🛡️ केवल सख्त नंबर पैटर्न जांच + कैप्चा (SMS OTP बंद)</option>
+                </select>
+              </div>
+              <div class="form-full">
+                <label for="adm-otp-pe-id">Phone.Email Client ID (${cfg.hasPhoneEmailClientId ? '✅ सेव है' : 'खाली — admin.phone.email से लें'})</label>
+                <div class="otp-row">
+                  <input id="adm-otp-pe-id" type="text" maxlength="120" value="${escapeHtml(cfg.phoneEmailClientId || '')}" placeholder="जैसे: 16239481023948102934" />
+                  ${cfg.hasPhoneEmailClientId ? '<button type="button" id="btn-adm-clear-pe" class="btn btn-outline btn-sm">🗑️ हटाएं</button>' : ''}
                 </div>
-              `).join('') : '<p style="color:var(--muted);">अभी कोई लंबित निकासी अनुरोध नहीं है।</p>'}
-            </div>
-
-            <h4 style="margin-bottom:8px;">📦 Zomato-स्टाइल ऑर्डर व कमीशन हिसाब (${Math.min(12, allOrders.length)})</h4>
-            <div class="cards-grid" style="margin-bottom:18px;">
-              ${allOrders.length ? allOrders.slice(0, 12).map(o => `
-                <div class="item-card">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <strong>${escapeHtml(o.id)}</strong>
-                    <span class="badge">${escapeHtml(o.status)}</span>
-                  </div>
-                  <div style="font-size:13px;">👨‍🌾 ${escapeHtml(o.farmerName)} • कुल बिल: <strong>₹${escapeHtml(o.total)}</strong></div>
-                  <div style="font-size:12px;color:var(--forest);">
-                    सामान: ₹${escapeHtml(o.itemsSubtotal || o.total)} • 🚚 डिलीवरी: ₹${escapeHtml(o.deliveryCommissionAmount || 50)} • 👑 वेबसाइट (10%): ₹${escapeHtml(o.platformCommissionAmount || 0)} • 🏪 दुकान नेट: ₹${escapeHtml(o.merchantNetAmount || 0)}
-                  </div>
-                  ${renderZomatoOrderStepper(o)}
-                </div>
-              `).join('') : '<p style="color:var(--muted);">अभी कोई स्टोर ऑर्डर नहीं है।</p>'}
-            </div>
-
-            ${resolvedPayouts.length ? `
-              <h4 style="margin-bottom:8px;">📜 पूर्ण व निपटाए गए निकासी इतिहास (${resolvedPayouts.length})</h4>
-              <div class="cards-grid">
-                ${resolvedPayouts.slice(0, 20).map(r => `
-                  <div class="item-card">
-                    <div style="display:flex;justify-content:space-between;">
-                      <strong>${escapeHtml(r.userName)} — ₹${escapeHtml(r.amount)}</strong>
-                      <span class="badge">${r.status === 'paid' ? '✅ PAID' : '❌ REJECTED'}</span>
-                    </div>
-                    <div style="font-size:12px;">UPI: <code>${escapeHtml(r.upiId)}</code>${r.utrNumber ? ` • UTR: <strong>${escapeHtml(r.utrNumber)}</strong>` : ''}</div>
-                    <div style="font-size:11px;color:var(--muted);">${escapeHtml(r.resolvedAt || r.createdAt)}</div>
-                  </div>
-                `).join('')}
               </div>
-            ` : ''}
+              <div class="form-full">
+                <label for="adm-otp-f2s-key">Fast2SMS API Key (वैकल्पिक — ${cfg.hasFast2smsKey ? '✅ सेव है' : 'सेव नहीं'})</label>
+                <div class="otp-row">
+                  <input id="adm-otp-f2s-key" type="password" maxlength="180" placeholder="${cfg.hasFast2smsKey ? 'सेव किया हुआ बदला जाए तो नया डालें' : 'Fast2SMS Authorization API Key'}" />
+                  ${cfg.hasFast2smsKey ? '<button type="button" id="btn-adm-clear-f2s" class="btn btn-outline btn-sm">🗑️ हटाएं</button>' : ''}
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <input id="adm-otp-req-signup" type="checkbox" style="width:20px;height:20px;" ${cfg.requireOtpOnSignup !== false ? 'checked' : ''} />
+                <label for="adm-otp-req-signup" style="margin:0;">नए खाते (Sign Up) पर OTP अनिवार्य</label>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <input id="adm-otp-req-signin" type="checkbox" style="width:20px;height:20px;" ${cfg.requireOtpOnSignin === true ? 'checked' : ''} />
+                <label for="adm-otp-req-signin" style="margin:0;">साइन इन (Sign In) पर भी OTP मांगें</label>
+              </div>
+              <div class="form-full">
+                <button type="submit" id="btn-adm-otp-save" class="btn btn-primary btn-block">💾 OTP सेटिंग सेव करें</button>
+              </div>
+            </form>
           </div>
         `;
-        body.querySelectorAll('.adm-copy-upi').forEach(btn => {
-          btn.addEventListener('click', () => {
-            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(btn.dataset.upi).catch(() => {});
-            showToast(`📋 UPI ID कॉपी हुई: ${btn.dataset.upi}`);
-          });
+        $('adm-otp-form').addEventListener('submit', async e => {
+          e.preventDefault();
+          const btn = $('btn-adm-otp-save');
+          btn.disabled = true;
+          try {
+            const res = await api('/api/admin/otp-config', {
+              method: 'POST',
+              body: JSON.stringify({
+                provider: $('adm-otp-provider').value,
+                phoneEmailClientId: $('adm-otp-pe-id').value.trim(),
+                fast2smsApiKey: $('adm-otp-f2s-key').value.trim(),
+                requireOtpOnSignup: $('adm-otp-req-signup').checked,
+                requireOtpOnSignin: $('adm-otp-req-signin').checked
+              })
+            });
+            state.overview.otpConfig = res.config;
+            state.otpConfig = res.config;
+            showToast(res.config.liveReady ? '✅ असली SMS OTP प्रणाली सक्रिय हो गई!' : '✅ OTP सेटिंग सुरक्षित रूप से सेव हो गई!', 4500);
+            draw();
+          } catch (err) {
+            showToast('❌ ' + err.message);
+            btn.disabled = false;
+          }
         });
-        body.querySelectorAll('.adm-pay-resolve').forEach(btn => {
-          btn.addEventListener('click', async () => {
-            const card = btn.closest('.item-card');
-            const utrNumber = card && card.querySelector('.adm-utr-input') ? card.querySelector('.adm-utr-input').value.trim() : '';
-            try {
-              const res = await api('/api/admin/payouts/resolve', {
-                method: 'POST',
-                body: JSON.stringify({ requestId: btn.dataset.id, action: btn.dataset.action, utrNumber })
-              });
-              const idx = (state.overview.payoutRequests || []).findIndex(x => x.id === res.payoutRequest.id);
-              if (idx >= 0) state.overview.payoutRequests[idx] = res.payoutRequest;
-              showToast(res.payoutRequest.status === 'paid' ? `✅ UTR ${res.payoutRequest.utrNumber} के साथ भुगतान पूर्ण!` : 'ℹ️ निकासी अनुरोध अस्वीकृत किया गया।');
+        if ($('btn-adm-clear-pe')) {
+          $('btn-adm-clear-pe').addEventListener('click', async () => {
+            const res = await api('/api/admin/otp-config', { method: 'POST', body: JSON.stringify({ clearPhoneEmailClientId: true }) }).catch(err => showToast('❌ ' + err.message));
+            if (res && res.config) {
+              state.overview.otpConfig = res.config;
+              state.otpConfig = res.config;
               draw();
-            } catch (err) {
-              showToast('❌ ' + err.message);
             }
           });
-        });
+        }
+        if ($('btn-adm-clear-f2s')) {
+          $('btn-adm-clear-f2s').addEventListener('click', async () => {
+            const res = await api('/api/admin/otp-config', { method: 'POST', body: JSON.stringify({ clearFast2smsApiKey: true }) }).catch(err => showToast('❌ ' + err.message));
+            if (res && res.config) {
+              state.overview.otpConfig = res.config;
+              state.otpConfig = res.config;
+              draw();
+            }
+          });
+        }
       } else {
         body.innerHTML = `
           <div class="card" style="max-width:480px;">
@@ -3846,159 +3934,15 @@
     draw();
   }
 
-  function renderDeliveryPortal() {
-    const u = state.user;
-    const isVerified = u && u.verifiedByAdmin === true;
-    const orders = state.overview.storeOrders || [];
-    const dawaiSellers = state.overview.dawaiSellersDirectory || [];
-    const partnerMsgs = state.overview.partnerMessages || [];
-    const commEarned = Number(u.deliveryCommissionEarned || 0);
-    const deliveredCnt = Number(u.deliveredOrdersCount || 0);
-    $('delivery-dashboard').innerHTML = `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <div>
-            <h2 style="color:var(--forest);">🚚 डिलीवरी पार्टनर पोर्टल — ${escapeHtml(u.name)}</h2>
-            <p style="color:var(--muted);">
-              📱 ${escapeHtml(u.phone)} • 🚛 ${escapeHtml(u.vehicleType)} (${escapeHtml(u.vehicleNumber)}) • 📍 क्षेत्र: ${escapeHtml(u.serviceArea)}
-            </p>
-          </div>
-          <span class="badge">${isVerified ? '✅ एडमिन सत्यापित डिलीवरी पार्टनर' : '⏳ एडमिन सत्यापन लंबित'}</span>
-        </div>
-        <div class="cards-grid" style="margin-top:12px;">
-          <div class="item-card" style="background:#f0fdf4;border-color:var(--green);">
-            <strong>💰 डिलीवरी कमीशन (Zomato जैसा फिक्स्ड रेट)</strong>
-            <div class="price-big">₹${escapeHtml(commEarned)}</div>
-            <div style="font-size:12px;color:var(--muted);">पूर्ण डिलीवरी: <strong>${escapeHtml(deliveredCnt)}</strong> • हर सफल डिलीवरी पर <strong>पक्का ₹50 कमीशन</strong></div>
-          </div>
-        </div>
-        ${!isVerified ? `
-          <div class="notice-badge" style="margin-top:12px;margin-bottom:0;background:#fff8e1;color:#92400e;border-left-color:#f59e0b;">
-            🔒 सुरक्षा नियम: किसानों के ऑर्डर और दवाई-खाद विक्रेताओं के संपर्क नंबर वेबसाइट मालिक (Admin) द्वारा सत्यापन के बाद ही खुलेंगे।
-          </div>
-        ` : ''}
-      </div>
-
-      ${isVerified ? renderUpiWalletCard('dp', state.overview.payoutSummary, state.overview.payoutRequests, 'डिलीवरी कमीशन निकासी (Option A UPI)') : ''}
-
-      <div class="card">
-        <h3 style="margin-bottom:12px;">🧪 दवाई व खाद बेचने वाले विक्रेता — सीधा संपर्क (${dawaiSellers.length})</h3>
-        <div class="cards-grid">
-          ${dawaiSellers.length ? dawaiSellers.map(s => `
-            <div class="item-card" style="border-color:var(--leaf);">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                <strong>🏪 ${escapeHtml(s.name)}</strong>
-                <span class="badge">✅ सत्यापित दवाई-खाद दुकान</span>
-              </div>
-              <div>📱 मोबाइल: <strong>${escapeHtml(s.phone)}</strong></div>
-              <div style="font-size:13px;">📍 ${escapeHtml(s.address || s.village)} (${escapeHtml(s.village)})</div>
-              <div style="font-size:12px;color:var(--forest);">सामान: ${escapeHtml((s.cropsBuying || []).join(', '))}</div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-                <a href="tel:${escapeHtml(safeTel(s.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 विक्रेता को कॉल करें</a>
-                <button type="button" class="btn btn-primary btn-sm del-msg-seller-btn" data-id="${escapeHtml(s.id)}" data-name="${escapeHtml(s.name)}" style="flex:1;">💬 पिकअप संदेश भेजें</button>
-              </div>
-            </div>
-          `).join('') : `<p style="color:var(--muted);">${isVerified ? 'अभी कोई सत्यापित दवाई-खाद विक्रेता उपलब्ध नहीं है।' : 'सत्यापन पूर्ण होते ही दवाई-खाद विक्रेताओं के नंबर दिखेंगे।'}</p>`}
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 style="margin-bottom:12px;">📦 किसानों के खाद, दवाई व खेती सामान होम डिलीवरी ऑर्डर्स (${orders.length})</h3>
-        <div class="cards-grid">
-          ${orders.length ? orders.map(o => `
-            <div class="item-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <strong>${escapeHtml(o.id)}</strong>
-                <span class="badge">${escapeHtml(o.status)}</span>
-              </div>
-              <div class="price-big">₹${escapeHtml(o.total)} <span style="font-size:12px;color:var(--muted);">(${escapeHtml(o.paymentMode)})</span></div>
-              <div style="font-size:12px;color:var(--forest);font-weight:700;">💰 आपका डिलीवरी कमीशन: पक्का ₹50</div>
-              ${renderZomatoOrderStepper(o)}
-              <div>👨‍🌾 <strong>${escapeHtml(o.farmerName)}</strong> (${escapeHtml(o.phone)})</div>
-              <div style="font-size:13px;">📍 डिलीवरी पता: ${escapeHtml(o.deliveryAddress)}</div>
-              <div style="font-size:13px;background:var(--cream);padding:8px;border-radius:8px;">
-                ${(o.items || []).map(it => `<div>• ${escapeHtml(it.name)} × ${escapeHtml(it.qty)}</div>`).join('')}
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-                <a href="tel:${escapeHtml(safeTel(o.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 कॉल करें</a>
-                <button class="btn btn-outline btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="रास्ते में है (Out for Delivery)" style="flex:1;">🚚 पिकअप / रास्ते में</button>
-                <button class="btn btn-primary btn-sm del-status-btn" data-id="${escapeHtml(o.id)}" data-status="किसान को डिलीवर हो गया ✅" style="flex:1;">✅ डिलीवर (+₹50)</button>
-              </div>
-            </div>
-          `).join('') : '<p style="color:var(--muted);">अभी कोई होम डिलीवरी ऑर्डर उपलब्ध नहीं है।</p>'}
-        </div>
-      </div>
-
-      ${partnerMsgs.length ? `
-        <div class="card">
-          <h3 style="margin-bottom:10px;">💬 दवाई-खाद दुकान व डिलीवरी संदेश (${partnerMsgs.length})</h3>
-          <div class="cards-grid">
-            ${partnerMsgs.map(m => `
-              <div class="item-card">
-                <strong>${escapeHtml(m.fromName)} → ${escapeHtml(m.toName)}</strong>
-                <div style="font-size:13px;">${escapeHtml(m.note)}</div>
-                <a href="tel:${escapeHtml(safeTel(m.fromId === u.id ? m.toPhone : m.fromPhone))}" class="btn btn-outline btn-sm">📞 कॉल करें (${escapeHtml(m.fromId === u.id ? m.toPhone : m.fromPhone)})</a>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      ` : ''}
-    `;
-    bindUpiWalletHandlers('dp', renderDeliveryPortal);
-
-    $('delivery-dashboard').querySelectorAll('.del-msg-seller-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const note = prompt(`${btn.dataset.name} के लिए संदेश लिखें:`, 'मैं नजदीक हूँ — दवाई/खाद ऑर्डर पिकअप करने आ रहा हूँ');
-        if (!note) return;
-        try {
-          const res = await api('/api/partner/contact', {
-            method: 'POST',
-            body: JSON.stringify({ recipientId: btn.dataset.id, note })
-          });
-          if (!state.overview.partnerMessages) state.overview.partnerMessages = [];
-          state.overview.partnerMessages.unshift(res.partnerMessage);
-          renderDeliveryPortal();
-          showToast('✅ विक्रेता को संपर्क संदेश भेज दिया गया!');
-        } catch (err) {
-          showToast('❌ ' + err.message);
-        }
-      });
-    });
-
-    $('delivery-dashboard').querySelectorAll('.del-status-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        try {
-          const res = await api('/api/delivery/update-status', {
-            method: 'POST',
-            body: JSON.stringify({ orderId: btn.dataset.id, status: btn.dataset.status })
-          });
-          const idx = state.overview.storeOrders.findIndex(x => x.id === res.order.id);
-          if (idx >= 0) state.overview.storeOrders[idx] = res.order;
-          if (typeof res.totalDeliveryCommission === 'number') state.user.deliveryCommissionEarned = res.totalDeliveryCommission;
-          if (typeof res.deliveredOrdersCount === 'number') state.user.deliveredOrdersCount = res.deliveredOrdersCount;
-          renderDeliveryPortal();
-          showToast(res.commissionEarned > 0
-            ? `🎉 ऑर्डर ${res.order.id} डिलीवर! ₹${res.commissionEarned} डिलीवरी कमीशन जुड़ा।`
-            : `✅ ऑर्डर ${res.order.id} अपडेट: ${res.order.status}`, 5500);
-          refreshOverviewSilently().then(() => { if (state.activeView === 'delivery' || !$('delivery-dashboard').classList.contains('hidden')) renderDeliveryPortal(); });
-        } catch (err) {
-          showToast('❌ ' + err.message);
-        }
-      });
-    });
-  }
-
   function renderVayapariPortal() {
     const u = state.user;
     const reqs = (state.overview.vayapariRequests || []).filter(r => r.vayapariId === u.id || r.vayapariPhone === u.phone);
     const listings = state.overview.cropListings || [];
-    const storeOrders = state.overview.storeOrders || [];
-    const deliveryPartners = state.overview.verifiedDeliveryDirectory || [];
-    const partnerMsgs = state.overview.partnerMessages || [];
     const locData = window.MK_INDIA_LOCATIONS || { states: [] };
     const cropsStr = Array.isArray(u.cropsBuying) ? u.cropsBuying.join(', ') : (u.cropsBuying || 'गेहूँ, सोयाबीन, चना');
     const sellerType = u.sellerType || 'crop_buyer';
-    const isDawaiSeller = sellerType === 'dawai_khad' || sellerType === 'both';
+    const stockedCats = new Set(Array.isArray(u.stockedCategories) ? u.stockedCategories : []);
+    const stockCategoryList = ['खाद', 'दवाई', 'बीज', 'कृषि यंत्र', 'सिंचाई', 'सुरक्षा व भंडारण'];
 
     $('vayapari-dashboard').innerHTML = `
       <div class="card">
@@ -4011,48 +3955,19 @@
         </div>
         ${!u.verifiedByAdmin ? `
           <div class="notice-badge" style="margin-top:12px;margin-bottom:0;background:#fff8e1;color:#92400e;border-left-color:#f59e0b;">
-            🔒 एडमिन सत्यापन लंबित (PENDING_VERIFICATION): डिलीवरी पार्टनर संपर्क व किसानों की फसल लिस्टिंग एडमिन सत्यापन के बाद दिखेंगी। तब तक अपनी दुकान व सामान प्रोफ़ाइल सेव करें।
+            🔒 एडमिन सत्यापन लंबित (PENDING_VERIFICATION): एडमिन सत्यापन के बाद आपकी दुकान किसानों को "नज़दीकी दुकान खोज" में दिखेगी और आप किसानों की फसल लिस्टिंग देख सकेंगे। तब तक अपना स्थान, पता व उपलब्ध सामान चुनकर सेव करें।
           </div>
         ` : ''}
       </div>
 
-      ${isDawaiSeller && u.verifiedByAdmin ? `
-        <div class="card" style="border:1.5px solid var(--gold);background:#fffdf5;">
-          <h3 style="margin-bottom:10px;color:#92400e;">🏪 दवाई व खाद दुकान ऑर्डर्स (Zomato पैटर्न • ${storeOrders.length})</h3>
-          <p style="font-size:12px;color:var(--muted);margin-bottom:10px;">किसान के ऑर्डर को स्वीकार कर पैक करें। हर ऑर्डर पर 10% वेबसाइट प्लेटफॉर्म शुल्क के बाद आपका शुद्ध नेट हिस्सा आपकी कमाई में जुड़ता है।</p>
-          <div class="cards-grid">
-            ${storeOrders.length ? storeOrders.map(o => `
-              <div class="item-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <strong>${escapeHtml(o.id)}</strong>
-                  <span class="badge">${escapeHtml(o.status)}</span>
-                </div>
-                <div style="font-size:13px;">👨‍🌾 ${escapeHtml(o.farmerName)} • 📍 ${escapeHtml(o.deliveryAddress)}</div>
-                <div style="font-size:13px;background:var(--cream);padding:6px 8px;border-radius:8px;">
-                  ${(o.items || []).map(it => `<div>• ${escapeHtml(it.name)} × ${escapeHtml(it.qty)}</div>`).join('')}
-                </div>
-                <div style="font-size:12px;color:var(--forest);font-weight:700;">
-                  सामान ₹${escapeHtml(o.itemsSubtotal || o.total)} − 10% वेबसाइट शुल्क ₹${escapeHtml(o.platformCommissionAmount || 0)} = <strong>दुकान नेट: ₹${escapeHtml(o.merchantNetAmount || 0)}</strong>
-                </div>
-                ${renderZomatoOrderStepper(o)}
-                ${!o.acceptedBySellerId && o.orderStage !== 'DELIVERED' ? `
-                  <button type="button" class="btn btn-primary btn-sm vap-accept-order-btn" data-id="${escapeHtml(o.id)}">✅ ऑर्डर स्वीकार व पैक करें</button>
-                ` : `<div style="font-size:12px;color:var(--forest);font-weight:700;">${o.acceptedBySellerId === u.id ? '📦 आपकी दुकान द्वारा पैक किया गया ✅' : ''}</div>`}
-              </div>
-            `).join('') : '<p style="color:var(--muted);">अभी कोई नया दवाई-खाद ऑर्डर लंबित नहीं है।</p>'}
-          </div>
-        </div>
-        ${renderUpiWalletCard('vp', state.overview.payoutSummary, state.overview.payoutRequests, 'दवाई दुकान कमाई व UPI निकासी (Option A)')}
-      ` : ''}
-
       <div class="card" style="background:linear-gradient(135deg,#f0fdf4,#fefce8);border:1.5px solid var(--leaf);">
-        <h3 style="margin-bottom:10px;color:var(--forest);">✏️ मेरी दुकान / व्यापारी प्रोफ़ाइल (किसान व डिलीवरी पार्टनर को दिखेगा)</h3>
+        <h3 style="margin-bottom:10px;color:var(--forest);">✏️ मेरी दुकान / व्यापारी प्रोफ़ाइल (नज़दीकी किसानों को लाइव दिखेगा)</h3>
         <form id="vap-profile-form" class="form-grid">
           <div class="form-full">
             <label for="vp-seller-type">दुकान की श्रेणी</label>
             <select id="vp-seller-type">
               <option value="crop_buyer" ${sellerType === 'crop_buyer' ? 'selected' : ''}>🌾 फसल खरीदार व्यापारी</option>
-              <option value="dawai_khad" ${sellerType === 'dawai_khad' ? 'selected' : ''}>🧪 दवाई, खाद व बीज विक्रेता (डिलीवरी पार्टनर से संपर्क)</option>
+              <option value="dawai_khad" ${sellerType === 'dawai_khad' ? 'selected' : ''}>🧪 दवाई, खाद व बीज विक्रेता (आस-पास के किसानों को दिखेगी)</option>
               <option value="both" ${sellerType === 'both' ? 'selected' : ''}>🏪 दोनों (फसल खरीद + दवाई, खाद व बीज दुकान)</option>
             </select>
           </div>
@@ -4073,7 +3988,7 @@
             <datalist id="vp-district-list"></datalist>
           </div>
           <div>
-            <label for="vp-village">गाँव / मंडी का नाम</label>
+            <label for="vp-village">गाँव / मंडी / कस्बे का नाम</label>
             <input id="vp-village" type="text" maxlength="60" value="${escapeHtml(u.village || '')}" required />
           </div>
           <div>
@@ -4081,62 +3996,37 @@
             <input id="vp-timings" type="text" maxlength="80" value="${escapeHtml(u.timings || 'सुबह 8 से शाम 7 बजे')}" placeholder="जैसे: सुबह 8 से शाम 7 बजे" />
           </div>
           <div class="form-full">
-            <label for="vp-address">पूरा पता</label>
+            <label for="vp-address">पूरा पता (लैंडमार्क सहित)</label>
             <input id="vp-address" type="text" maxlength="200" value="${escapeHtml(u.address || '')}" required />
           </div>
           <div class="form-full">
-            <label for="vp-crops">कौन सी दवाई/खाद बेचते हैं या फसल खरीदते हैं? (कॉमा से लिखें)</label>
+            <label>🏪 दुकान में उपलब्ध सामान की श्रेणियाँ (चुनें ताकि सही किसान आपकी दुकान तक आएँ)</label>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;">
+              ${stockCategoryList.map(cat => `
+                <label style="display:inline-flex;align-items:center;gap:6px;background:#fff;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;cursor:pointer;margin:0;">
+                  <input type="checkbox" class="vp-stock-cat" value="${escapeHtml(cat)}" ${stockedCats.has(cat) ? 'checked' : ''} style="width:16px;height:16px;" />
+                  <span>${escapeHtml(cat)}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+          <div class="form-full">
+            <label for="vp-crops">कौन सी खास दवाई/खाद/बीज बेचते हैं या फसल खरीदते हैं? (कॉमा से लिखें)</label>
             <input id="vp-crops" type="text" maxlength="240" value="${escapeHtml(cropsStr)}" placeholder="जैसे: यूरिया, DAP, इफको खाद, कीटनाशक या गेहूँ, सोयाबीन" required />
           </div>
           <div class="form-full">
             <label for="vp-rate-note">भाव व सुविधा नोट</label>
-            <input id="vp-rate-note" type="text" maxlength="140" value="${escapeHtml(u.rateNote || 'स्वयं पंजीकृत व्यापारी - घर से फसल खरीद')}" placeholder="जैसे: सही रेट, तुरंत UPI भुगतान" />
+            <input id="vp-rate-note" type="text" maxlength="140" value="${escapeHtml(u.rateNote || 'स्वयं पंजीकृत दुकान / व्यापारी')}" placeholder="जैसे: सरकारी MRP पर असली खाद-दवाई, सुबह 8 से शाम 7" />
           </div>
           <div class="form-full" style="display:flex;align-items:center;gap:8px;">
             <input id="vp-active" type="checkbox" style="width:22px;height:22px;" ${u.isActive !== false ? 'checked' : ''} />
-            <label for="vp-active" style="margin:0;cursor:pointer;">🟢 किसानों व डिलीवरी पार्टनर को मेरी दुकान की जानकारी दिखाएं</label>
+            <label for="vp-active" style="margin:0;cursor:pointer;">🟢 नज़दीकी किसानों को मेरी दुकान व संपर्क की जानकारी दिखाएं</label>
           </div>
           <div class="form-full">
             <button type="submit" id="btn-save-vap" class="btn btn-primary btn-block">💾 मेरा विवरण सेव / अपडेट करें</button>
           </div>
         </form>
       </div>
-
-      <div class="card">
-        <h3 style="margin-bottom:10px;">🚚 सत्यापित डिलीवरी पार्टनर्स — दवाई/खाद भेजने के लिए संपर्क (${deliveryPartners.length})</h3>
-        <div class="cards-grid">
-          ${deliveryPartners.length ? deliveryPartners.map(dp => `
-            <div class="item-card" style="border-color:#0284c7;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <strong>🚚 ${escapeHtml(dp.name)}</strong>
-                <span class="badge">✅ सत्यापित डिलीवरी</span>
-              </div>
-              <div>📱 मोबाइल: <strong>${escapeHtml(dp.phone)}</strong></div>
-              <div style="font-size:13px;">🚛 ${escapeHtml(dp.vehicleType)} (${escapeHtml(dp.vehicleNumber)})</div>
-              <div style="font-size:13px;">📍 क्षेत्र: ${escapeHtml(dp.serviceArea)} • कुल डिलीवरी: ${escapeHtml(dp.deliveredOrdersCount || 0)}</div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-                <a href="tel:${escapeHtml(safeTel(dp.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 कॉल करें</a>
-                <button type="button" class="btn btn-primary btn-sm vap-msg-del-btn" data-id="${escapeHtml(dp.id)}" data-name="${escapeHtml(dp.name)}" style="flex:1;">📦 पिकअप भेजें</button>
-              </div>
-            </div>
-          `).join('') : `<p style="color:var(--muted);">${u.verifiedByAdmin ? 'अभी कोई सत्यापित डिलीवरी पार्टनर ऑनलाइन नहीं है।' : 'सत्यापन के बाद डिलीवरी पार्टनर्स से सीधा संपर्क खुलेगा।'}</p>`}
-        </div>
-      </div>
-
-      ${partnerMsgs.length ? `
-        <div class="card">
-          <h3 style="margin-bottom:10px;">💬 डिलीवरी पार्टनर संदेश (${partnerMsgs.length})</h3>
-          <div class="cards-grid">
-            ${partnerMsgs.map(m => `
-              <div class="item-card">
-                <strong>${escapeHtml(m.fromName)} → ${escapeHtml(m.toName)}</strong>
-                <div style="font-size:13px;">${escapeHtml(m.note)}</div>
-                <a href="tel:${escapeHtml(safeTel(m.fromId === u.id ? m.toPhone : m.fromPhone))}" class="btn btn-outline btn-sm">📞 कॉल करें (${escapeHtml(m.fromId === u.id ? m.toPhone : m.fromPhone)})</a>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      ` : ''}
 
       <div class="card">
         <h3 style="margin-bottom:10px;">🚜 आपके पास आए किसानों के "घर से बेचें" अनुरोध (${reqs.length})</h3>
@@ -4182,47 +4072,11 @@
       $('vp-state').addEventListener('change', populateVpDistrictList);
     }
 
-    $('vayapari-dashboard').querySelectorAll('.vap-accept-order-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        try {
-          const res = await api('/api/vayapari/order-status', {
-            method: 'POST',
-            body: JSON.stringify({ orderId: btn.dataset.id })
-          });
-          const idx = (state.overview.storeOrders || []).findIndex(x => x.id === res.order.id);
-          if (idx >= 0) state.overview.storeOrders[idx] = res.order;
-          showToast(`✅ ऑर्डर ${res.order.id} पैक हो गया! अब डिलीवरी पार्टनर पिकअप करेगा।`);
-          renderVayapariPortal();
-        } catch (err) {
-          showToast('❌ ' + err.message);
-        }
-      });
-    });
-    bindUpiWalletHandlers('vp', renderVayapariPortal);
-
-    $('vayapari-dashboard').querySelectorAll('.vap-msg-del-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const note = prompt(`${btn.dataset.name} को डिलीवरी पिकअप जानकारी लिखें:`, 'मेरी दुकान पर खाद/दवाई पार्सल तैयार है — कृपया पिकअप करें');
-        if (!note) return;
-        try {
-          const res = await api('/api/partner/contact', {
-            method: 'POST',
-            body: JSON.stringify({ recipientId: btn.dataset.id, note })
-          });
-          if (!state.overview.partnerMessages) state.overview.partnerMessages = [];
-          state.overview.partnerMessages.unshift(res.partnerMessage);
-          renderVayapariPortal();
-          showToast('✅ डिलीवरी पार्टनर को पिकअप सूचना भेज दी गई!');
-        } catch (err) {
-          showToast('❌ ' + err.message);
-        }
-      });
-    });
-
     $('vap-profile-form').addEventListener('submit', async e => {
       e.preventDefault();
       const btn = $('btn-save-vap');
       btn.disabled = true;
+      const stockedCategories = [...document.querySelectorAll('.vp-stock-cat:checked')].map(el => el.value);
       try {
         const res = await api('/api/vayapari/profile', {
           method: 'POST',
@@ -4235,6 +4089,7 @@
             timings: $('vp-timings').value.trim(),
             address: $('vp-address').value.trim(),
             cropsBuying: $('vp-crops').value.trim(),
+            stockedCategories,
             rateNote: $('vp-rate-note').value.trim(),
             isActive: $('vp-active').checked
           })
@@ -4242,7 +4097,7 @@
         state.user = res.user;
         await refreshOverviewSilently();
         renderVayapariPortal();
-        showToast('✅ आपका व्यापारी विवरण सेव हो गया — अब किसानों को लाइव दिखेगा!');
+        showToast('✅ आपका विवरण व उपलब्ध सामान सेव हो गया — अब नज़दीकी किसानों को लाइव दिखेगा!');
       } catch (err) {
         showToast('❌ ' + err.message);
       } finally {
@@ -4262,8 +4117,6 @@
         if (v !== 'settings' && v !== 'ai-doctor') {
           openView(v, true);
         }
-      } else if (state.user.role === 'delivery') {
-        renderDeliveryPortal();
       } else if (state.user.role === 'admin') {
         renderAdminPortal();
       }
