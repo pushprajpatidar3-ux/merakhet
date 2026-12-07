@@ -10,7 +10,7 @@
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Real UPI/QR/Card ₹100 payments & webhooks | Payment Gateway |
 | `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_MODE` | Cashfree v3 payment gateway (`production` / `sandbox`) | Alternate Gateway |
 | `GEMINI_API_KEY` (or `OPENAI_API_KEY`) | Real crop-only AI Vision & AI Chatbot replies | AI Crop Doctor |
-| `PHONE_EMAIL_CLIENT_ID`, `FAST2SMS_API_KEY` | Free SMS OTP login/signup protection (`backend/otp.js`) | Mobile OTP Verification |
+| `OTP_PROVIDER`, `PHONE_EMAIL_CLIENT_ID`, `FAST2SMS_API_KEY` | Free SMS OTP login/signup protection (`backend/otp.js`) | Mobile OTP Verification |
 
 Note: Payment, AI Vision, and OTP credentials can also be saved securely at runtime via **Admin Portal (`#admin`) -> `💳 पेमेंट गेटवे` / `📸 AI विज़न` / `📱 फ्री OTP सेटअप`** and are persisted into Vercel Blob automatically.
 
