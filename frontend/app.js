@@ -1786,10 +1786,38 @@
 
   function renderMandiView(root) {
     const meta = state.overview.mandiMeta || { totalCrops: 78, totalMandis: 935, totalStates: 36, totalDistricts: 782 };
+    const mspList = state.overview.mspSchedule || [];
     const T = k => window.t(k, state.lang);
     root.innerHTML = `
       <div class="card">
         ${backHeader(`📊 ${T('mandiTitle')} (${meta.totalMandis || 935}+ छोटी-बड़ी मंडियाँ • ${meta.totalStates || 36} राज्य • ${meta.totalDistricts || 782}+ जिले)`)}
+        ${mspList.length ? `
+          <details style="background:#f0fdf4;border:1.5px solid var(--leaf);border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+            <summary style="cursor:pointer;font-weight:800;color:var(--forest);font-size:15px;">
+              📋 पूरी सरकारी MSP तालिका 2026–27 व रबी 2027–28 (${mspList.length} प्रमुख फसलें + गन्ना FRP — CCEA/CACP अधिकृत)
+            </summary>
+            <p style="font-size:12px;color:var(--muted);margin:8px 0;">भारत सरकार (CCEA) द्वारा घोषित न्यूनतम समर्थन मूल्य (₹ प्रति क्विंटल) — नीचे सभी मंडियों के लाइव भाव भी उपलब्ध हैं:</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>फसल</th><th>श्रेणी</th><th>मौसम</th><th>सरकारी MSP (₹/क्विंटल)</th><th>पिछला MSP</th><th>विशेष विवरण</th></tr>
+                </thead>
+                <tbody>
+                  ${mspList.map(r => `
+                    <tr>
+                      <td><strong>${escapeHtml(r.crop)}</strong></td>
+                      <td><span class="badge">${escapeHtml(r.category)}</span></td>
+                      <td>${escapeHtml(r.season)}</td>
+                      <td style="font-weight:800;color:var(--green-dark);">₹${escapeHtml(r.msp)}</td>
+                      <td style="color:var(--muted);">₹${escapeHtml(r.mspPrev)}</td>
+                      <td style="font-size:12px;">${escapeHtml(r.note || '')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        ` : ''}
         <div id="kissan-mandi-explorer"></div>
       </div>
     `;
@@ -2345,20 +2373,62 @@
 
   function renderGuideView(root) {
     const guides = state.overview.guides || [];
+    const handbook = state.overview.farmHandbook || { soilSampleSteps: [], cropSeasons: [], helplines: [] };
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
     const crops = [...new Set(guides.map(g => g.crop).filter(Boolean))];
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`🌿 ${T('guideTitle')} (${guides.length} फसलों के रोग व समाधान)`)}
+        ${backHeader(`🌿 ${T('guideTitle')} (${guides.length} फसल व पशु रोग समाधान + संपूर्ण खेती गाइड)`)}
         <div class="form-grid" style="margin-bottom:14px;">
-          <input id="guide-search" type="text" placeholder="🔍 फसल, रोग या कब होती है खोजें (जैसे: गेहूँ, धान, पीला, माहू, झुलसा)" />
+          <input id="guide-search" type="text" placeholder="🔍 फसल, पशु या रोग खोजें (जैसे: गेहूँ, धान, गाय, थनैला, झुलसा, माहू)" />
           <select id="guide-crop">
-            <option value="">सभी फसलें (${escapeHtml(crops.length)})</option>
+            <option value="">सभी फसलें व पशुधन (${escapeHtml(crops.length)})</option>
             ${crops.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
           </select>
         </div>
         <div id="guide-cards" class="cards-grid"></div>
+
+        ${(handbook.cropSeasons && handbook.cropSeasons.length) || (handbook.soilSampleSteps && handbook.soilSampleSteps.length) ? `
+          <hr style="border:none;border-top:1px solid var(--line);margin:20px 0 14px;" />
+          <h3 style="color:var(--forest);margin-bottom:10px;">📚 संपूर्ण भारतीय खेती मार्गदर्शिका (किसान को कहीं और जाने की ज़रूरत नहीं)</h3>
+          <div class="cards-grid">
+            ${handbook.soilSampleSteps && handbook.soilSampleSteps.length ? `
+              <div class="item-card" style="background:#f0fdf4;border-color:var(--leaf);">
+                <strong style="font-size:16px;color:var(--forest);">🌱 मिट्टी जांच (Soil Health Card) के लिए खेत से सैंपल लेने की 100% सही विधि</strong>
+                <div style="font-size:13px;display:flex;flex-direction:column;gap:6px;margin-top:6px;">
+                  ${handbook.soilSampleSteps.map(s => `<div>${escapeHtml(s)}</div>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+            ${handbook.cropSeasons && handbook.cropSeasons.length ? `
+              <div class="item-card" style="background:#fefce8;border-color:var(--gold);">
+                <strong style="font-size:16px;color:#854d0e;">📅 भारत की 3 मुख्य फसल ऋतुएं व बुवाई-कटाई चक्र</strong>
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
+                  ${handbook.cropSeasons.map(cs => `
+                    <div style="background:#fff;padding:8px 10px;border-radius:8px;border:1px solid #fde68a;font-size:13px;">
+                      <strong style="color:var(--forest);">${escapeHtml(cs.season)}</strong> • बुवाई: ${escapeHtml(cs.sowing)} • कटाई: ${escapeHtml(cs.harvest)}<br />
+                      <span style="color:var(--muted);">मुख्य फसलें: ${escapeHtml(cs.mainCrops)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+            ${handbook.helplines && handbook.helplines.length ? `
+              <div class="item-card" style="background:#eff6ff;border-color:#93c5fd;">
+                <strong style="font-size:16px;color:#1e3a8a;">📞 सरकारी टोल-फ्री किसान व शिकायत हेल्पलाइन (100% मुफ्त)</strong>
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
+                  ${handbook.helplines.map(h => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:7px 10px;border-radius:8px;border:1px solid #dbeafe;flex-wrap:wrap;">
+                      <span style="font-size:13px;font-weight:600;">${escapeHtml(h.label)}</span>
+                      <a href="tel:${escapeHtml(safeTel(h.phone))}" class="btn btn-primary btn-sm">📞 ${escapeHtml(h.phone)}</a>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
       </div>
     `;
     bindBack();
@@ -2501,9 +2571,44 @@
           </div>
         </div>
 
-        <h3 style="margin:12px 0 8px;">🛒 खेती का पूरा सामान व सरकारी/बाज़ार सही दाम (किसी भी सामान पर "मेरे आस-पास कहाँ मिलेगा?" दबाएं)</h3>
+        <h3 style="margin:12px 0 8px;">🛒 खेती व पशुपालन का पूरा सामान + ICAR मात्रा + सरकारी/बाज़ार सही दाम</h3>
+        <div id="store-dose-panel" class="card" style="background:#fefce8;border:1.5px solid var(--gold);margin-bottom:14px;">
+          <strong style="color:#854d0e;font-size:15px;">⚖️ मेरे खेत के लिए खाद-दवाई मात्रा व टंकी गणित (ICAR मानक)</strong>
+          <div class="form-grid" style="margin-top:8px;">
+            <div>
+              <label for="store-dose-item">सामान चुनें</label>
+              <select id="store-dose-item">
+                <option value="urea">यूरिया 45 kg (₹266.50 MRP — 2.5 बोरी/एकड़ कुल)</option>
+                <option value="dap">DAP 18-46-0 (50 kg ₹1,350 MRP — 1.1 बोरी/एकड़)</option>
+                <option value="npk">NPK 12-32-16 / 10-26-26 (₹1,720 — 1 बोरी/एकड़)</option>
+                <option value="nano_urea">नैनो यूरिया 500 ml (₹225 MRP — 1 बोतल/एकड़)</option>
+                <option value="nano_dap">नैनो DAP 500 ml (₹600 MRP — 1 बोतल/एकड़)</option>
+                <option value="zinc">जिंक सल्फेट 33% (8 kg/एकड़)</option>
+                <option value="sulphur">सल्फर 90% WDG (3 kg/एकड़)</option>
+                <option value="gypsum">जिप्सम मिट्टी सुधार (200 kg/एकड़)</option>
+                <option value="herbicide">पेंडिमेथालिन 30% EC खरपतवारनाशी (1.2 L/एकड़)</option>
+                <option value="insecticide">इमिडाक्लोप्रिड 17.8% SL (100 ml/एकड़)</option>
+                <option value="chlorpy">क्लोरपायरीफॉस+साइपरमेथ्रिन (400 ml/एकड़)</option>
+              </select>
+            </div>
+            <div>
+              <label for="store-dose-area">जमीन का क्षेत्रफल</label>
+              <input id="store-dose-area" type="number" min="0.25" max="500" step="0.25" value="1" />
+            </div>
+            <div>
+              <label for="store-dose-unit">इकाई चुनें</label>
+              <select id="store-dose-unit">
+                <option value="acre">एकड़ (Acre)</option>
+                <option value="pukka_bigha">पक्का बीघा (~0.625 एकड़)</option>
+                <option value="kachcha_bigha">कच्चा बीघा (~0.33 एकड़)</option>
+              </select>
+            </div>
+          </div>
+          <div id="store-dose-result" style="margin-top:8px;background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #fde68a;font-size:13px;color:var(--ink);"></div>
+        </div>
+
         <div class="form-grid" style="margin-bottom:14px;">
-          <input id="store-search" type="text" placeholder="🔍 ${escapeHtml(T('storeSearchPh'))}" />
+          <input id="store-search" type="text" placeholder="🔍 सामान, फसल, रोग या गाय-भैंस खोजें (जैसे: यूरिया, DAP, कपास, चारा, थनैला)" />
           <select id="store-cat">
             <option value="">${escapeHtml(T('allCategories'))}</option>
             ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
@@ -2553,16 +2658,24 @@
         const shops = res.verifiedShops || [];
         const mandis = res.localMandis || [];
         const finders = res.officialFinders || [];
+        const checklist = res.shopChecklist || [];
         box.innerHTML = `
           ${res.selectedProduct ? `
             <div class="notice-badge" style="margin-bottom:10px;background:#fef3c7;color:#78350f;border-left-color:#d97706;">
-              🔍 चुना गया सामान: <strong>${escapeHtml(res.selectedProduct.name)}</strong> (दाम: ₹${escapeHtml(res.selectedProduct.price)})
-              <button type="button" id="btn-clear-store-prod" class="btn btn-outline btn-sm" style="margin-left:8px;">✕ सभी सामान देखें</button>
+              🔍 चुना गया सामान: <strong>${escapeHtml(res.selectedProduct.name)}</strong> (दाम: ₹${escapeHtml(res.selectedProduct.price)}${res.selectedProduct.priceType ? ' • ' + escapeHtml(res.selectedProduct.priceType) : ''})
+              ${res.selectedProduct.dosage ? `<div style="margin-top:4px;font-size:12px;">⚖️ सही मात्रा: ${escapeHtml(res.selectedProduct.dosage)}</div>` : ''}
+              <button type="button" id="btn-clear-store-prod" class="btn btn-outline btn-sm" style="margin-top:6px;">✕ सभी सामान देखें</button>
             </div>
           ` : ''}
           ${res.honestNotice ? `
             <div class="notice-badge" style="margin-bottom:12px;background:#eff6ff;color:#1e3a8a;border-left-color:#2563eb;">
               ${escapeHtml(res.honestNotice)}
+            </div>
+          ` : ''}
+          ${checklist.length ? `
+            <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;">
+              <strong style="color:var(--forest);">✅ दुकान पर खरीदते समय 3 ज़रूरी जांच:</strong>
+              ${checklist.map(c => `<div style="margin-top:4px;">${escapeHtml(c)}</div>`).join('')}
             </div>
           ` : ''}
           ${shops.length ? `
@@ -2621,6 +2734,48 @@
       }
     };
 
+    const DOSE_SPECS = {
+      urea: { label: 'यूरिया 45 kg बोरी', perAcre: 2.5, unit: 'बोरी (लगभग 112 kg)', estCostPerUnit: 266.5, waterL: 0, note: 'आधी मात्रा बुवाई व आधी 25–30 दिन सिंचाई बाद दें (नैनो यूरिया साथ में कम यूरिया डालें)।' },
+      dap: { label: 'DAP 18-46-0 (50 kg बोरी)', perAcre: 1.1, unit: 'बोरी (लगभग 55 kg)', estCostPerUnit: 1350, waterL: 0, note: 'बुवाई के समय सीड ड्रिल से जड़ के नीचे डालें।' },
+      npk: { label: 'NPK 12-32-16 / 10-26-26 (50 kg)', perAcre: 1, unit: 'बोरी (50 kg)', estCostPerUnit: 1720, waterL: 0, note: 'पोटाश की कमी वाले खेत में DAP की जगह बेहतर संतुलित बेसल खाद।' },
+      nano_urea: { label: 'IFFCO नैनो यूरिया 500 ml', perAcre: 1, unit: 'बोतल (500 ml)', estCostPerUnit: 225, waterL: 150, note: '3–4 ml प्रति लीटर पानी (45–60 ml प्रति 15L स्प्रे पंप) — 30–35 व 50 दिन पर छिड़काव।' },
+      nano_dap: { label: 'IFFCO नैनो DAP 500 ml', perAcre: 1, unit: 'बोतल (500 ml)', estCostPerUnit: 600, waterL: 125, note: '5 ml/kg बीज उपचार + 4 ml/लीटर पानी खड़ी फसल पर छिड़काव (DAP खाद 50% तक बचाएं)।' },
+      zinc: { label: 'जिंक सल्फेट 33% मोनोहाइड्रेट', perAcre: 8, unit: 'किलो (kg)', estCostPerUnit: 95, waterL: 0, note: 'धान में खैरा व गेहूँ में पीलापन रोकने हेतु — कभी DAP के साथ मिलाकर न डालें।' },
+      sulphur: { label: 'सल्फर 90% WDG', perAcre: 3, unit: 'किलो (kg)', estCostPerUnit: 120, waterL: 0, note: 'सरसों, सोयाबीन, मूंगफली, चना व प्याज में तेल/दाने व पाला सुरक्षा हेतु अनिवार्य।' },
+      gypsum: { label: 'जिप्सम मिट्टी सुधारक', perAcre: 200, unit: 'किलो (4 बैग)', estCostPerUnit: 4.5, waterL: 0, note: 'सल्फर-कैल्शियम व क्षारीय/लवणीय मिट्टी सुधार हेतु (सरकारी सब्सिडी पर भी उपलब्ध)।' },
+      herbicide: { label: 'पेंडिमेथालिन 30% EC खरपतवारनाशी', perAcre: 1.2, unit: 'लीटर', estCostPerUnit: 560, waterL: 200, note: 'बुवाई के 48 घंटे के भीतर नम मिट्टी में फ्लैट-फैन नोजल से 200L पानी/एकड़ में छिड़काव।' },
+      insecticide: { label: 'इमिडाक्लोप्रिड 17.8% SL रसचूसक दवाई', perAcre: 100, unit: 'ml (0.5 ml/लीटर)', estCostPerUnit: 2.2, waterL: 200, note: 'माहू, तेला, सफेद मक्खी व थ्रिप्स नियंत्रण (7.5 ml प्रति 15L स्प्रे टैंक)।' },
+      chlorpy: { label: 'क्लोरपायरीफॉस 50% + साइपर 5%', perAcre: 400, unit: 'ml (2 ml/लीटर)', estCostPerUnit: 1.5, waterL: 200, note: 'इल्ली, सुंडी व दीमक हेतु शाम के समय छिड़काव करें।' }
+    };
+
+    const drawDoseCalc = () => {
+      const box = $('store-dose-result');
+      if (!box) return;
+      const spec = DOSE_SPECS[$('store-dose-item')?.value || 'urea'] || DOSE_SPECS.urea;
+      const rawArea = Math.max(0.1, Number($('store-dose-area')?.value) || 1);
+      const unitCode = $('store-dose-unit')?.value || 'acre';
+      const acreMult = unitCode === 'pukka_bigha' ? 0.625 : unitCode === 'kachcha_bigha' ? 0.333 : 1;
+      const acres = +(rawArea * acreMult).toFixed(2);
+      const qty = +(spec.perAcre * acres).toFixed(2);
+      const waterNeeded = Math.round((spec.waterL || 0) * acres);
+      const pumps15L = waterNeeded ? Math.ceil(waterNeeded / 15) : 0;
+      const estCost = Math.round(qty * spec.estCostPerUnit);
+      box.innerHTML = `
+        <div><strong>📌 ${escapeHtml(spec.label)}</strong> • जमीन: <strong>${escapeHtml(acres)} एकड़</strong></div>
+        <div style="margin-top:4px;color:var(--green-dark);font-weight:700;">⚖️ कुल आवश्यक मात्रा: <strong>${escapeHtml(qty)} ${escapeHtml(spec.unit)}</strong> • अनुमानित सरकारी/बाज़ार खर्च: <strong>₹${escapeHtml(estCost)}</strong></div>
+        ${waterNeeded ? `<div style="margin-top:3px;color:#0369a1;">💧 स्प्रे पानी: <strong>${escapeHtml(waterNeeded)} लीटर</strong> (लगभग <strong>${escapeHtml(pumps15L)} टंकी/पंप</strong> @ 15L प्रति टैंक)</div>` : ''}
+        <div style="margin-top:3px;color:var(--muted);">💡 ${escapeHtml(spec.note)}</div>
+      `;
+    };
+
+    ['store-dose-item', 'store-dose-area', 'store-dose-unit'].forEach(id => {
+      if ($(id)) {
+        $(id).addEventListener('input', drawDoseCalc);
+        $(id).addEventListener('change', drawDoseCalc);
+      }
+    });
+    drawDoseCalc();
+
     const drawProducts = () => {
       const q = $('store-search').value.trim().toLowerCase();
       const cat = $('store-cat').value;
@@ -2629,18 +2784,27 @@
         (!q ||
           p.name.toLowerCase().includes(q) ||
           (p.subType || '').toLowerCase().includes(q) ||
-          (p.use || '').toLowerCase().includes(q))
+          (p.use || '').toLowerCase().includes(q) ||
+          (p.crops || '').toLowerCase().includes(q) ||
+          (p.dosage || '').toLowerCase().includes(q))
       );
       $('store-cards').innerHTML = filtered.map(p => `
         <div class="item-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
             <span class="badge">${escapeHtml(D(p.category))}${p.subType ? ' • ' + escapeHtml(D(p.subType)) : ''}</span>
             <span style="font-size:28px;">${escapeHtml(p.emoji)}</span>
           </div>
           <strong style="font-size:16px;">${escapeHtml(D(p.name))}</strong>
           ${p.use ? `<div style="font-size:13px;color:var(--forest);">🌱 ${escapeHtml(D(p.use))}</div>` : ''}
-          <div class="price-big">₹${escapeHtml(p.price)}</div>
-          <div style="font-size:13px;color:var(--muted);">🏪 ${escapeHtml(p.availabilityHint || 'नज़दीकी खाद-दवाई केंद्र / मंडी दुकान')}</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="price-big">₹${escapeHtml(p.price)}</span>
+            ${p.priceType ? `<span class="badge" style="background:#dcfce7;color:#14532d;font-size:11px;">${escapeHtml(p.priceType)}</span>` : ''}
+          </div>
+          ${p.crops ? `<div style="font-size:12px;color:#1e3a8a;">🌾 <strong>उपयोगी फसल/पशु:</strong> ${escapeHtml(p.crops)}</div>` : ''}
+          ${p.dosage ? `<div style="font-size:12px;background:#f0fdf4;padding:6px 8px;border-radius:8px;color:var(--green-dark);">⚖️ <strong>सही मात्रा:</strong> ${escapeHtml(p.dosage)}</div>` : ''}
+          ${p.whenToUse ? `<div style="font-size:12px;color:#78350f;background:#fff8e1;padding:5px 8px;border-radius:8px;">⏰ <strong>कब डालें:</strong> ${escapeHtml(p.whenToUse)}</div>` : ''}
+          ${p.safetyTip ? `<div style="font-size:12px;color:#991b1b;">⚠️ ${escapeHtml(p.safetyTip)}</div>` : ''}
+          <div style="font-size:12px;color:var(--muted);">🏪 ${escapeHtml(p.availabilityHint || 'नज़दीकी खाद-दवाई केंद्र / मंडी दुकान')}</div>
           <button type="button" class="btn btn-primary btn-sm find-shop-btn" data-id="${escapeHtml(p.id)}">📍 मेरे आस-पास कहाँ मिलेगा?</button>
         </div>
       `).join('') || '<p>कोई सामान नहीं मिला।</p>';
@@ -3942,7 +4106,7 @@
     const cropsStr = Array.isArray(u.cropsBuying) ? u.cropsBuying.join(', ') : (u.cropsBuying || 'गेहूँ, सोयाबीन, चना');
     const sellerType = u.sellerType || 'crop_buyer';
     const stockedCats = new Set(Array.isArray(u.stockedCategories) ? u.stockedCategories : []);
-    const stockCategoryList = ['खाद', 'दवाई', 'बीज', 'कृषि यंत्र', 'सिंचाई', 'सुरक्षा व भंडारण'];
+    const stockCategoryList = ['खाद', 'दवाई', 'बीज', 'कृषि यंत्र', 'सिंचाई', 'पशुपालन व डेयरी', 'सुरक्षा व भंडारण'];
 
     $('vayapari-dashboard').innerHTML = `
       <div class="card">

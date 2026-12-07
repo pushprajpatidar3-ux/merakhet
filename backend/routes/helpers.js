@@ -63,7 +63,7 @@ function parseCropsBuying(raw) {
 }
 
 function parseStockedCategories(raw) {
-  const allowed = new Set(['खाद', 'दवाई', 'बीज', 'कृषि यंत्र', 'सिंचाई', 'सुरक्षा व भंडारण']);
+  const allowed = new Set(['खाद', 'दवाई', 'बीज', 'कृषि यंत्र', 'सिंचाई', 'पशुपालन व डेयरी', 'सुरक्षा व भंडारण']);
   const arr = Array.isArray(raw) ? raw : String(raw || '').split(',');
   return [...new Set(arr.map(x => cleanText(x, 40)).filter(x => allowed.has(x)))];
 }

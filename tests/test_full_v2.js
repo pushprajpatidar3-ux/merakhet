@@ -8,7 +8,8 @@ const DB_FILE = path.join(WORKSPACE, 'database', 'db.json');
 
 const { DEFAULT_DB } = require(path.join(WORKSPACE, 'database', 'db'));
 const { STATIC_CATALOG, fetchLiveWeather, buildChatbotReply } = require(path.join(WORKSPACE, 'backend', 'services'));
-const { SUBSIDIES, WORLD_CROPS, ALL_INDIA_MANDIS, buildMandiCatalog } = require(path.join(WORKSPACE, 'database', 'catalog'));
+const { SUBSIDIES, WORLD_CROPS, ALL_INDIA_MANDIS, buildMandiCatalog, MSP_SCHEDULE } = require(path.join(WORKSPACE, 'database', 'catalog'));
+const { FARM_PRODUCT_CATEGORIES, WORLD_PRODUCTS } = require(path.join(WORKSPACE, 'database', 'farm-products'));
 
 async function getSolvedChallenge(baseUrl) {
   const r = await fetch(`${baseUrl}/api/security/challenge`);
@@ -24,7 +25,23 @@ async function runTests() {
   assert.strictEqual(DEFAULT_DB.vayapariDirectory.length, 0);
   assert(STATIC_CATALOG.yojanas.length >= 14, 'Expected 14+ comprehensive govt schemes');
   assert(SUBSIDIES.length >= 10, 'Expected 10+ govt subsidies');
-  assert(STATIC_CATALOG.guides.length >= 20, 'Expected 20+ crop-disease guides');
+  assert(STATIC_CATALOG.guides.length >= 26, 'Expected 26+ crop and livestock disease guides');
+  assert(FARM_PRODUCT_CATEGORIES.includes('पशुपालन व डेयरी'), 'Must include livestock & dairy category');
+  assert(WORLD_PRODUCTS.length >= 120, 'Expected 120+ verified All-India farm & livestock items');
+  for (const p of WORLD_PRODUCTS) {
+    assert(FARM_PRODUCT_CATEGORIES.includes(p.category), `Unknown category for ${p.id}`);
+    assert(Number(p.price) > 0 && p.priceType && p.use && p.dosage && p.whenToUse && p.crops && p.safetyTip, `Incomplete farm product fields on ${p.id}`);
+  }
+  assert(MSP_SCHEDULE.length >= 22, 'Expected 22+ official MSP/FRP crops');
+  const mspMap = Object.fromEntries(MSP_SCHEDULE.map(x => [x.crop, x.msp]));
+  assert.strictEqual(mspMap['गेहूँ (Wheat)'], 2610);
+  assert.strictEqual(mspMap['सरसों (Mustard / Rapeseed)'], 6613);
+  assert.strictEqual(mspMap['चना देसी (Desi Chickpea)'], 5958);
+  assert.strictEqual(mspMap['सोयाबीन (Soybean)'], 5708);
+  assert.strictEqual(mspMap['गन्ना (Sugarcane)'], 365);
+  assert.strictEqual(STATIC_CATALOG.farmHandbook.soilSampleSteps.length, 4);
+  assert.strictEqual(STATIC_CATALOG.farmHandbook.cropSeasons.length, 3);
+  assert(STATIC_CATALOG.farmHandbook.helplines.length >= 5);
   const cropNameSet = new Set(WORLD_CROPS.map(c => c.name));
   const fullCatCheck = buildMandiCatalog('', '', '', 0, { limit: 100 });
   assert.strictEqual(fullCatCheck.totalStates, 36, 'Mandi directory must cover all 36 States/UTs');
@@ -142,6 +159,8 @@ async function runTests() {
     assert(!html.includes('delivery-dashboard') && !html.includes('tab-delivery') && !appJs.includes('renderDeliveryPortal'), 'Delivery system UI must be completely removed');
     assert(html.includes('shared-otp-box') && html.includes('btn-auth-send-otp') && appJs.includes('adm-tab-otp'), 'Free SMS OTP UI and Admin OTP tab must exist');
     assert(appJs.includes('find-shop-btn') && appJs.includes('/api/store/nearby-shops'), 'Store nearby real shop locator must exist');
+    assert(appJs.includes('store-dose-panel') && appJs.includes('store-dose-result') && appJs.includes('पशुपालन व डेयरी'), 'Store ICAR dose helper and dairy category must exist');
+    assert(appJs.includes('mspSchedule') && appJs.includes('farmHandbook'), 'Mandi MSP table and self-contained Farm Handbook UI must exist');
     assert(!appJs.includes('तहसील'), 'Frontend must adhere to non-tehsil naming policy');
 
     // Old n8n endpoints removed
@@ -164,7 +183,10 @@ async function runTests() {
     assert.strictEqual(preOv.cropListings.length, 0, 'Must have 0 fake crop listings');
     assert(preOv.yojanas.length >= 14);
     assert(preOv.subsidies.length >= 10);
-    assert(preOv.guides.length >= 20);
+    assert(preOv.guides.length >= 26);
+    assert(preOv.products.length >= 120);
+    assert(preOv.mspSchedule && preOv.mspSchedule.length >= 22);
+    assert(preOv.farmHandbook && preOv.farmHandbook.helplines.length >= 5);
 
     const postJson = async (p, body, token = '', extraHeaders = {}) => {
       const headers = { 'Content-Type': 'application/json', ...extraHeaders };
@@ -262,6 +284,7 @@ async function runTests() {
     assert(emptyNearby.honestNotice && emptyNearby.honestNotice.length > 10, 'Must show honest notice when no local verified shop exists');
     assert(emptyNearby.localMandis.length >= 1, 'Must list real local district mandis');
     assert(emptyNearby.officialFinders.some(f => f.url.includes('google.com/maps') || f.url.includes('urvarak.nic.in')), 'Must include Google Maps & Govt PMKSK links');
+    assert(Array.isArray(emptyNearby.shopChecklist) && emptyNearby.shopChecklist.length >= 3, 'Nearby shops response must include buyer safety checklist');
 
     // Register Dawai-Khad Seller with location & stockedCategories
     ch = await getSolvedChallenge(baseUrl);

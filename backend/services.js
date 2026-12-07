@@ -1,5 +1,5 @@
 const { loadDb, saveDb, applyCustomProductPrices } = require('../database/db');
-const { WORLD_PRODUCTS, SUBSIDIES, ALL_INDIA_MANDIS, buildMandiCatalog } = require('../database/catalog');
+const { WORLD_PRODUCTS, MSP_SCHEDULE, SUBSIDIES, ALL_INDIA_MANDIS, buildMandiCatalog } = require('../database/catalog');
 const { cleanText, hasDisallowedChars } = require('./security');
 const INDIA_LOCATIONS = require('../database/india-locations');
 
@@ -432,8 +432,90 @@ const STATIC_CATALOG = {
       emoji: '🥭',
       symptoms: 'बौर से चिपचिपा रस टपकना व बौर काला होना; नींबू की पत्तियों-फलों पर खुरदरे उभरे धब्बे।',
       solution: 'बौर समय इमिडाक्लोप्रिड (0.5 मिली/लीटर) + हेक्साकोनाजोल/सल्फर छिड़कें; नींबू कैंकर में कॉपर ऑक्सीक्लोराइड (3 ग्राम/लीटर) डालें।'
+    },
+    {
+      id: 'turmeric-ginger-rot',
+      crop: 'हल्दी व अदरक',
+      season: 'खरीफ व बागवानी (मई - जनवरी)',
+      whenOccurs: 'अधिक बारिश व खेत में पानी जमा होने पर (जुलाई–सितंबर)',
+      disease: 'प्रकंद सड़न / कंद गलन (Rhizome Rot)',
+      emoji: '🫚',
+      symptoms: 'नीचे की पत्तियाँ पीली पड़कर पूरा तना सड़ना और उखाड़ने पर गंध के साथ कंद गल जाना।',
+      solution: 'खेत में जल निकासी बनाएं; जड़ों के पास मेटालैक्सिल+मैंकोजेब (2.5g/L) या कॉपर ऑक्सीक्लोराइड की ड्रेंचिंग करें तथा ट्राइकोडर्मा डालें।'
+    },
+    {
+      id: 'cole-dbm',
+      crop: 'पत्तागोभी व फूलगोभी',
+      season: 'रबी व खरीफ',
+      whenOccurs: 'हेड/फूल बनते समय (जनवरी–मार्च में मौसम गर्म होने पर)',
+      disease: 'हीरा पीठ पतंगा इल्ली (DBM) व ब्लैक रॉट',
+      emoji: '🥦',
+      symptoms: 'पत्तियों में आर-पार जालीदार छेद बनना या किनारों से V आकार में पीला सड़न रोग।',
+      solution: 'हीरा पीठ इल्ली के लिए स्पिनोसैड (0.3 मिली/लीटर) या इमामेक्टिन (0.5g/L); ब्लैक रॉट में कॉपर+स्ट्रेप्टोसाइक्लिन छिड़कें।'
+    },
+    {
+      id: 'cucurbit-fruitfly',
+      crop: 'लौकी, करेला व तरबूज (बेल वाली फसलें)',
+      season: 'जायद व खरीफ',
+      whenOccurs: 'फूल व छोटे फल बनते समय (फरवरी–अगस्त)',
+      disease: 'फल मक्खी (Fruit Fly) व डाउनी मिल्ड्यू',
+      emoji: '🥒',
+      symptoms: 'फल टेढ़े होकर सड़ जाते हैं व अंदर कीड़े निकलते हैं; पत्तियों पर पीले कोणीय धब्बे।',
+      solution: 'प्रति एकड़ 5 क्यू-ल्योर फल मक्खी ट्रैप लगाएं; डाउनी मिल्ड्यू में रिडोमिल गोल्ड (2.5g/L) छिड़कें।'
+    },
+    {
+      id: 'dairy-mastitis',
+      crop: 'पशुपालन (गाय व भैंस)',
+      season: 'पूरे वर्ष',
+      whenOccurs: 'ब्याने के बाद या गंदे गीले फर्श व बिना टीट-डिप दूध निकालने पर',
+      disease: 'थनैला रोग (Mastitis)',
+      emoji: '🐄',
+      symptoms: 'गादी/अयन में सूजन, दर्द, दूध कम होना और दूध में छीछड़े या खून आना।',
+      solution: 'हर दूध दुहाई बाद आयोडीन-ग्लिसरीन टीट डिप करें, रबर मैट बिछाएं, 20 मिनट पशु को बैठने न दें और तुरंत पशु चिकित्सक से इलाज कराएं।'
+    },
+    {
+      id: 'dairy-fmd',
+      crop: 'पशुपालन (गाय, भैंस व बकरी)',
+      season: 'मानसून व सर्दी (साल में 2 बार टीका)',
+      whenOccurs: 'मौसम बदलने या नए संक्रमित पशु लाने पर',
+      disease: 'खुरपका-मुंहपका (FMD) व गलघोंटू',
+      emoji: '🐃',
+      symptoms: 'तेज बुखार, मुंह से लार टपकना, जीभ व खुरों में छाले पड़ना और दूध सूख जाना।',
+      symptoms2: '',
+      solution: 'सरकारी पशु अस्पताल से मुफ्त FMD व गलघोंटू टीका (हर 6 महीने में) लगवाएं; छालों पर लाल दवा (पोटेशियम परमैंगनेट) व बोरो-ग्लिसरीन लगाएं।'
+    },
+    {
+      id: 'dairy-bloat',
+      crop: 'पशुपालन (अफारा / पेट फूलना)',
+      season: 'रबी (बरसीम) व खरीफ शुरुआत',
+      whenOccurs: 'ज्यादा ताज़ा गीला बरसीम, लोबिया या गला-सड़ा चारा खाने पर',
+      disease: 'अफारा / पेट फूलना (Tympany / Bloat)',
+      emoji: '🩺',
+      symptoms: 'पशु की बाईं कोख ढोल जैसी फूलना, सांस लेने में तकलीफ व बेचैनी।',
+      solution: 'बरसीम हमेशा सूखे भूसे (तुड़ा) संग मिलाएं; अफारा होने पर तुरंत पशु चिकित्सक को बुलाएं व एंटी-ब्लोट लिक्विड/तिल-सरसों तेल सलाह अनुसार दें।'
     }
-  ]
+  ],
+  mspSchedule: MSP_SCHEDULE,
+  farmHandbook: {
+    soilSampleSteps: [
+      '1. फसल कटने के बाद और खाद डालने से पहले खाली खेत में 8–10 अलग स्थानों का चयन करें (मेड़ व खाद ढेर छोड़कर)।',
+      '2. खुरपी/फावड़े से 6 इंच (15 सेमी) गहरा अंग्रेजी "V" आकार का गड्ढा खोदकर एक तरफ से 1 इंच मोटी मिट्टी काटें।',
+      '3. सभी स्थानों की मिट्टी साफ कपड़े/तसले में मिलाएं, कंकड़-पत्ते निकालकर छाया में सुखाएं।',
+      '4. चार भाग (Quartering) करके लगभग 500 ग्राम मिट्टी साफ थैली में भरें, किसान नाम व खसरा लिखकर नजदीकी KVK / मृदा प्रयोगशाला में जांच कराएं।'
+    ],
+    cropSeasons: [
+      { season: 'खरीफ (जून–अक्टूबर)', sowing: 'जून–जुलाई (मानसून शुरुआत)', harvest: 'सितंबर–नवंबर', mainCrops: 'धान, सोयाबीन, कपास, मक्का, बाजरा, ज्वार, अरहर, मूंग, उड़द, मूंगफली, तिल, गन्ना' },
+      { season: 'रबी (अक्टूबर–अप्रैल)', sowing: 'अक्टूबर–नवंबर', harvest: 'मार्च–अप्रैल', mainCrops: 'गेहूँ, सरसों, चना, मसूर, जौ, आलू, प्याज, लहसुन, मटर, बरसीम चारा' },
+      { season: 'जायद / गर्मी (फरवरी–जून)', sowing: 'फरवरी–मार्च', harvest: 'मई–जून', mainCrops: 'ग्रीष्म मूंग, उड़द, तरबूज, खरबूजा, खीरा, लौकी, करेला, भिंडी, मल्टीकट चरी चारा' }
+    ],
+    helplines: [
+      { label: '🌾 किसान कॉल सेंटर (मुफ्त कृषि व दवाई सलाह)', phone: '1800-180-1551' },
+      { label: '🛡️ पीएम फसल बीमा नुकसान सूचना (72 घंटे में)', phone: '14447' },
+      { label: '💰 पीएम किसान सम्मान निधि सहायता', phone: '155261' },
+      { label: '🌿 इफको (IFFCO खाद व नैनो सहायता)', phone: '1800-103-1967' },
+      { label: '🧪 नकली खाद-बीज व उर्वरक शिकायत (Govt)', phone: '1800-115-526' }
+    ]
+  }
 };
 
 const DISTRICT_EN_MAP = {
@@ -663,50 +745,74 @@ const marketState = {
 };
 
 const VERIFIED_MSP_FLOOR = {
-  'गेहूँ (Wheat)': 2585,
+  'गेहूँ (Wheat)': 2610,
   'धान सामान्य (Paddy Rice)': 2441,
   'मक्का (Maize / Corn)': 2410,
-  'चना देसी (Desi Chickpea)': 5875,
+  'जौ (Barley)': 2286,
+  'ज्वार (Sorghum / Jowar)': 4023,
+  'बाजरा (Pearl Millet / Bajra)': 2900,
+  'रागी / मड़ुआ (Finger Millet / Ragi)': 5205,
+  'चना देसी (Desi Chickpea)': 5958,
   'अरहर / तूर (Pigeon Pea / Tur)': 8450,
   'मूंग (Green Gram / Moong)': 8780,
-  'सरसों (Mustard / Rapeseed)': 6200,
+  'उड़द (Black Gram / Urad)': 8200,
+  'मसूर (Lentil / Masoor)': 7390,
+  'सरसों (Mustard / Rapeseed)': 6613,
   'सोयाबीन (Soybean)': 5708,
-  'कपास (Cotton)': 8267
+  'मूंगफली (Groundnut / Peanut)': 7517,
+  'सूरजमुखी (Sunflower)': 8343,
+  'तिल सफेद/काला (Sesame / Til)': 10346,
+  'रामतिल (Nigerseed)': 10052,
+  'कुसुम (Safflower)': 7215,
+  'कपास (Cotton)': 8267,
+  'जूट / पटसन (Jute)': 5925,
+  'गन्ना (Sugarcane)': 365
 };
 
 const STATUTORY_FERTILIZER_MRP = {
   'f-1': { name: 'नीम कोटेड यूरिया (45 किलो)', maxMrp: 267 },
   'f-2': { name: 'DAP खाद (50 किलो)', maxMrp: 1350 },
   'f-3': { name: 'MOP पोटाश (50 किलो)', maxMrp: 1700 },
-  'f-10': { name: 'NPK 12:32:16 (50 किलो)', maxMrp: 1470 },
-  'f-11': { name: 'NPK 10:26:26 (50 किलो)', maxMrp: 1470 }
+  'f-10': { name: 'NPK 12:32:16 IFFCO (50 किलो)', maxMrp: 1720 },
+  'f-11': { name: 'NPK 10:26:26 IFFCO (50 किलो)', maxMrp: 1720 },
+  'f-26': { name: 'NPK 20:20:0:13 IFFCO (50 किलो)', maxMrp: 1300 },
+  'f-24': { name: 'इफको नैनो यूरिया लिक्विड (500 मिली)', maxMrp: 225 },
+  'f-25': { name: 'इफको नैनो DAP लिक्विड (500 मिली)', maxMrp: 600 },
+  's-7': { name: 'कपास संकर बीज Bt BG-II (475g)', maxMrp: 900 }
 };
 
 const VERIFIED_MANDI_REF = {
-  'गेहूँ (Wheat)': { min: 2470, max: 3540, modal: 2771, source: 'Google Dec 2026 मंडी औसत ₹2,771 (MSP ₹2,585)' },
+  'गेहूँ (Wheat)': { min: 2585, max: 3540, modal: 2771, source: 'CACP/PIB RMS 2027-28 MSP ₹2,610 (prev ₹2,585) + मंडी औसत' },
   'धान बासमती (Basmati Rice)': { min: 3650, max: 4380, modal: 3980, source: 'करनाल/तरावड़ी बासमती APMC औसत' },
-  'धान सामान्य (Paddy Rice)': { min: 2441, max: 2600, modal: 2461, source: 'सरकारी MSP ₹2,441–₹2,461 (2026–27)' },
-  'सरसों (Mustard / Rapeseed)': { min: 6200, max: 8759, modal: 7150, source: 'Google 5 Dec 2026 मंडी औसत (MSP ₹6,200)' },
-  'सोयाबीन (Soybean)': { min: 4800, max: 8050, modal: 7283, source: 'Google 5 Dec 2026 मंडी औसत ₹7,283 (इंदौर/नीमच)' },
-  'चना देसी (Desi Chickpea)': { min: 5500, max: 6380, modal: 5920, source: 'सरकारी MSP ₹5,875 (2026–27) + मंडी औसत' },
-  'कपास (Cotton)': { min: 8200, max: 8850, modal: 8450, source: 'सरकारी MSP ₹8,267–₹8,667 + राजकोट मंडी' },
-  'मक्का (Maize / Corn)': { min: 2350, max: 2600, modal: 2420, source: 'सरकारी MSP ₹2,410 + छिंदवाड़ा/पूर्णिया मंडी' },
-  'अरहर / तूर (Pigeon Pea / Tur)': { min: 8300, max: 9600, modal: 8550, source: 'सरकारी MSP ₹8,450 (2026–27) + लातूर मंडी' },
-  'मूंग (Green Gram / Moong)': { min: 8400, max: 9350, modal: 8780, source: 'सरकारी MSP ₹8,780 + नागौर/मंडी औसत' },
-  'प्याज (Onion)': { min: 1280, max: 4000, modal: 2850, source: 'Google Dec 2026 लासलगांव/इंदौर औसत ₹2,850' },
-  'आलू (Potato)': { min: 700, max: 1800, modal: 1370, source: 'Google Dec 2026 इंदौर/आगरा मंडी औसत ₹1,370' },
-  'टमाटर (Tomato)': { min: 400, max: 2000, modal: 1300, source: 'Google Dec 2026 मंडी औसत ₹1,300' },
-  'लहसुन (Garlic)': { min: 5500, max: 23300, modal: 12800, source: 'Google Dec 2026 नीमच/इंदौर लहसुन औसत' },
-  'जीरा (Cumin / Jeera)': { min: 22500, max: 26500, modal: 24600, source: 'Google ऊंझा/नागौर मंडी औसत ₹24,600–₹26,500' },
+  'धान सामान्य (Paddy Rice)': { min: 2441, max: 2620, modal: 2461, source: 'CCEA/PIB KMS 2026-27 MSP ₹2,441 (Grade-A ₹2,461)' },
+  'सरसों (Mustard / Rapeseed)': { min: 6200, max: 8759, modal: 7150, source: 'CCEA/PIB RMS 2027-28 MSP ₹6,613 + मंडी औसत' },
+  'सोयाबीन (Soybean)': { min: 5200, max: 8050, modal: 7283, source: 'CCEA KMS 2026-27 MSP ₹5,708 + इंदौर/नीमच मंडी औसत' },
+  'चना देसी (Desi Chickpea)': { min: 5875, max: 6480, modal: 6020, source: 'CCEA/PIB RMS 2027-28 MSP ₹5,958 + मंडी औसत' },
+  'मसूर (Lentil / Masoor)': { min: 7000, max: 7850, modal: 7420, source: 'CCEA/PIB RMS 2027-28 MSP ₹7,390 + मंडी औसत' },
+  'कपास (Cotton)': { min: 8200, max: 8850, modal: 8450, source: 'CCEA KMS 2026-27 MSP ₹8,267–₹8,667 + राजकोट मंडी' },
+  'मक्का (Maize / Corn)': { min: 2350, max: 2620, modal: 2420, source: 'CCEA KMS 2026-27 MSP ₹2,410 + छिंदवाड़ा/पूर्णिया मंडी' },
+  'अरहर / तूर (Pigeon Pea / Tur)': { min: 8300, max: 9600, modal: 8550, source: 'CCEA KMS 2026-27 MSP ₹8,450 + लातूर मंडी' },
+  'मूंग (Green Gram / Moong)': { min: 8450, max: 9350, modal: 8780, source: 'CCEA KMS 2026-27 MSP ₹8,780 + नागौर/मंडी औसत' },
+  'मूंगफली (Groundnut / Peanut)': { min: 7200, max: 8100, modal: 7550, source: 'CCEA KMS 2026-27 MSP ₹7,517 + राजकोट/बीकानेर मंडी' },
+  'गन्ना (Sugarcane)': { min: 339, max: 405, modal: 365, source: 'CCEA Sugar Season 2026-27 FRP ₹365 (@10.25%)' },
+  'प्याज (Onion)': { min: 1280, max: 4000, modal: 2850, source: 'लासलगांव/इंदौर मंडी औसत ₹2,850' },
+  'आलू (Potato)': { min: 700, max: 1800, modal: 1370, source: 'इंदौर/आगरा मंडी औसत ₹1,370' },
+  'टमाटर (Tomato)': { min: 400, max: 2000, modal: 1300, source: 'प्रमुख मंडी औसत ₹1,300' },
+  'लहसुन (Garlic)': { min: 5500, max: 23300, modal: 12800, source: 'नीमच/इंदौर/कोटा लहसुन औसत' },
+  'जीरा (Cumin / Jeera)': { min: 22500, max: 26500, modal: 24600, source: 'ऊंझा/मेड़ता/नागौर मंडी औसत ₹24,600–₹26,500' },
   'हल्दी (Turmeric)': { min: 12400, max: 19200, modal: 15500, source: 'निजामाबाद/इरोड/सांगली मंडी औसत' }
 };
 
 const VERIFIED_STORE_REF = {
   'f-1': { price: 267, source: 'सरकारी सांविधिक MRP ₹266.50 (45 किलो नीम कोटेड यूरिया)' },
   'f-2': { price: 1350, source: 'सरकारी सांविधिक MRP ₹1,350 (50 किलो DAP इफको)' },
-  'f-3': { price: 1700, source: 'IFFCO / KRIBHCO अधिकृत दर ₹1,700 (50 किलो MOP)' },
-  'f-10': { price: 1470, source: 'IFFCO अधिकृत दर ₹1,470 (NPK 12:32:16)' },
-  'f-11': { price: 1470, source: 'IFFCO अधिकृत दर ₹1,470 (NPK 10:26:26)' }
+  'f-3': { price: 1700, source: 'NBS / अधिकृत दर ~₹1,700 (50 किलो MOP पोटाश)' },
+  'f-10': { price: 1720, source: 'IFFCO अधिकृत दर ₹1,720 (50 किलो NPK 12:32:16)' },
+  'f-11': { price: 1720, source: 'IFFCO अधिकृत दर ₹1,720 (50 किलो NPK 10:26:26)' },
+  'f-26': { price: 1300, source: 'IFFCO अधिकृत दर ₹1,300 (50 किलो NPK 20:20:0:13)' },
+  'f-24': { price: 225, source: 'IFFCO आधिकारिक MRP ₹225 (500 मिली नैनो यूरिया)' },
+  'f-25': { price: 600, source: 'IFFCO आधिकारिक MRP ₹600 (500 मिली नैनो DAP)' },
+  's-7': { price: 900, source: 'भारत सरकार कपास बीज आदेश अधिकतम MRP ₹900 (BG-II 475g)' }
 };
 
 function verifyAgentRateStrictly(item, kind) {
@@ -1130,17 +1236,21 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
     );
   }
 
-  // 7. Store product live price lookup
+  // 7. Store product live price + dosage + timing lookup
   const matchedProds = products.filter(p =>
-    q.split(/\s+/).some(tok => tok.length >= 2 && (`${p.name} ${p.category} ${p.subType}`).toLowerCase().includes(tok))
+    q.split(/\s+/).some(tok => tok.length >= 2 && (`${p.name} ${p.category} ${p.subType} ${p.use || ''} ${p.crops || ''}`).toLowerCase().includes(tok))
   );
-  if (/खाद|दवाई|बीज|स्टोर|सामान|दुकान|कहाँ|कहां|कीमत|fertilizer|seed|dap|npk|urea/.test(q) || matchedProds.length) {
+  if (/खाद|दवाई|बीज|स्टोर|सामान|दुकान|कहाँ|कहां|कीमत|मात्रा|डोज़|नैनो|यूरिया|पशु|गाय|भैंस|थनैला|बरसीम|चूहा|fertilizer|seed|dap|npk|urea|nano|dosage|dairy/.test(q) || matchedProds.length) {
     const pick = (matchedProds.length ? matchedProds : products).slice(0, 4);
     const locTxt = [user.village, user.district, user.state].filter(Boolean).join(', ') || 'आपका जिला';
     return (
-      `🏪 **खेती सामान रेट व नज़दीकी प्राप्ति स्थान (${locTxt}):**\n` +
-      pick.map(p => `• **${p.name}** — **₹${p.price}** (${p.availabilityHint || 'अधिकृत खाद-दवाई दुकान / सहकारी केंद्र'})`).join('\n') +
-      '\n\n**"🏪 नज़दीकी सामान व दुकान"** टैब में अपने गाँव-जिले की सत्यापित दुकान व सरकारी केंद्र देखें।'
+      `🏪 **खेती व पशुपालन सामान — 100% सही दाम, मात्रा (डोज़) व नज़दीकी दुकान (${locTxt}):**\n` +
+      pick.map(p =>
+        `• **${p.name}** — **₹${p.price}** (${p.priceType || 'बाज़ार दर'})\n` +
+        (p.dosage ? `  🧪 मात्रा: ${p.dosage} | ⏰ ${p.whenToUse || ''}\n` : '') +
+        `  📍 कहाँ मिलेगा: ${p.availabilityHint || 'अधिकृत खाद-दवाई दुकान / सहकारी केंद्र'}`
+      ).join('\n') +
+      '\n\n**"🏪 खेती सामान व नज़दीकी दुकान"** टैब में सभी 7 श्रेणियाँ, एकड़-बीघा मात्रा कैलकुलेटर और आपके पास की सत्यापित दुकानें देखें।'
     );
   }
 
@@ -1444,7 +1554,16 @@ function findNearbyStoreLocations(db, { productId = '', q = '', category = '', s
     ] : []),
     ...(targetCategory === 'बीज' ? [
       { name: '🌾 राष्ट्रीय बीज पोर्टल (seednet.gov.in)', url: 'https://seednet.gov.in/', note: 'प्रमाणित सरकारी बीज केंद्र व विक्रेता जानकारी' }
+    ] : []),
+    ...(targetCategory === 'पशुपालन व डेयरी' ? [
+      { name: '🐄 पशुपालन व डेयरी विभाग (dahd.nic.in / NLM)', url: 'https://nlm.udyamimitra.in/', note: 'सरकारी पशु चिकित्सालय, टीकाकरण व डेयरी सब्सिडी केंद्र' }
     ] : [])
+  ];
+
+  const shopChecklist = [
+    '🏛️ यूरिया (₹266.50/45kg), DAP (₹1,350/50kg), NPK 12:32:16 / 10:26:26 (₹1,720), नैनो यूरिया (₹225) व नैनो DAP (₹600) हमेशा आधार + PoS मशीन से सरकारी MRP पर ही खरीदें।',
+    '🌱 Bt कपास BG-II बीज पैकेट (475g) की सरकारी अधिकतम कीमत ₹900 तय है — अधिक कीमत पर 1800-11-5526 पर शिकायत करें।',
+    '🧾 किसी भी खाद, दवाई या बीज की खरीद पर बैच नंबर व समाप्ति तिथि जांचकर पक्का GST बिल जरूर लें।'
   ];
 
   const hasCloseRegisteredShop = verifiedShops.some(s => s.proximityTier === 'same_village' || s.proximityTier === 'same_district');
@@ -1461,6 +1580,7 @@ function findNearbyStoreLocations(db, { productId = '', q = '', category = '', s
     verifiedShops,
     localMandis,
     officialFinders,
+    shopChecklist,
     honestNotice
   };
 }

@@ -1,46 +1,50 @@
 // Comprehensive Global Crops, All-India State/District/Sub-Mandi Directory & Official Subsidies Catalog
 const { ALL_INDIA_MANDIS, searchAllIndiaMandis } = require('./india-mandis');
+const { FARM_PRODUCT_CATEGORIES, WORLD_PRODUCTS } = require('./farm-products');
 
+// Verified Official Government of India CACP / CCEA MSP & Sugarcane FRP Rates
+// Rabi RMS 2027-28 (CCEA Sept 30, 2026) & Kharif KMS 2026-27 (CCEA May 13, 2026) + Jute 2026-27
 const WORLD_CROPS = [
   // 1. Cereals & Grains (अनाज)
-  { name: 'गेहूँ (Wheat)', cat: 'अनाज', min: 2470, max: 3540, modal: 2771, msp: 2585 },
-  { name: 'धान बासमती (Basmati Rice)', cat: 'अनाज', min: 3600, max: 4350, modal: 3950 },
-  { name: 'धान सामान्य (Paddy Rice)', cat: 'अनाज', min: 2400, max: 2580, modal: 2441, msp: 2441 },
-  { name: 'मक्का (Maize / Corn)', cat: 'अनाज', min: 2320, max: 2580, modal: 2410, msp: 2410 },
-  { name: 'जौ (Barley)', cat: 'अनाज', min: 1850, max: 2250, modal: 2060 },
-  { name: 'ज्वार (Sorghum / Jowar)', cat: 'अनाज', min: 2950, max: 3580, modal: 3260 },
-  { name: 'बाजरा (Pearl Millet / Bajra)', cat: 'अनाज', min: 2250, max: 2620, modal: 2440 },
-  { name: 'रागी / मड़ुआ (Finger Millet / Ragi)', cat: 'अनाज', min: 3650, max: 4290, modal: 3980 },
+  { name: 'गेहूँ (Wheat)', cat: 'अनाज', min: 2585, max: 3540, modal: 2771, msp: 2610, mspPrev: 2585, mspSeason: 'रबी MSP (RMS 2027-28)' },
+  { name: 'धान बासमती (Basmati Rice)', cat: 'अनाज', min: 3650, max: 4380, modal: 3980 },
+  { name: 'धान सामान्य (Paddy Rice)', cat: 'अनाज', min: 2441, max: 2620, modal: 2461, msp: 2441, mspNote: 'Grade-A ₹2,461', mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'मक्का (Maize / Corn)', cat: 'अनाज', min: 2350, max: 2620, modal: 2420, msp: 2410, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'जौ (Barley)', cat: 'अनाज', min: 2150, max: 2600, modal: 2340, msp: 2286, mspPrev: 2150, mspSeason: 'रबी MSP (RMS 2027-28)' },
+  { name: 'ज्वार (Sorghum / Jowar)', cat: 'अनाज', min: 3850, max: 4350, modal: 4050, msp: 4023, mspNote: 'मालदंडी ₹4,073', mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'बाजरा (Pearl Millet / Bajra)', cat: 'अनाज', min: 2780, max: 3200, modal: 2920, msp: 2900, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'रागी / मड़ुआ (Finger Millet / Ragi)', cat: 'अनाज', min: 4980, max: 5600, modal: 5220, msp: 5205, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
   { name: 'जई (Oats)', cat: 'अनाज', min: 2400, max: 2950, modal: 2680 },
   { name: 'राई अनाज (Rye)', cat: 'अनाज', min: 2500, max: 3100, modal: 2800 },
   { name: 'क्विनोआ (Quinoa)', cat: 'अनाज', min: 7500, max: 9800, modal: 8600 },
   { name: 'कुट्टू (Buckwheat)', cat: 'अनाज', min: 5200, max: 6400, modal: 5800 },
 
   // 2. Pulses & Legumes (दालें)
-  { name: 'चना देसी (Desi Chickpea)', cat: 'दालें', min: 5750, max: 6350, modal: 5875, msp: 5875 },
+  { name: 'चना देसी (Desi Chickpea)', cat: 'दालें', min: 5875, max: 6480, modal: 6020, msp: 5958, mspPrev: 5875, mspSeason: 'रबी MSP (RMS 2027-28)' },
   { name: 'काबुली चना (Kabuli Chana)', cat: 'दालें', min: 8500, max: 11200, modal: 9800 },
-  { name: 'अरहर / तूर (Pigeon Pea / Tur)', cat: 'दालें', min: 8200, max: 9600, modal: 8450, msp: 8450 },
-  { name: 'मूंग (Green Gram / Moong)', cat: 'दालें', min: 8450, max: 9300, modal: 8780, msp: 8780 },
-  { name: 'उड़द (Black Gram / Urad)', cat: 'दालें', min: 6850, max: 8400, modal: 7620 },
-  { name: 'मसूर (Lentil / Masoor)', cat: 'दालें', min: 5900, max: 6750, modal: 6340 },
-  { name: 'मटर सूखा (Field Pea)', cat: 'दालें', min: 3900, max: 4850, modal: 4380 },
+  { name: 'अरहर / तूर (Pigeon Pea / Tur)', cat: 'दालें', min: 8300, max: 9600, modal: 8550, msp: 8450, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'मूंग (Green Gram / Moong)', cat: 'दालें', min: 8450, max: 9350, modal: 8780, msp: 8780, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'उड़द (Black Gram / Urad)', cat: 'दालें', min: 7850, max: 8800, modal: 8250, msp: 8200, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'मसूर (Lentil / Masoor)', cat: 'दालें', min: 7000, max: 7850, modal: 7420, msp: 7390, mspPrev: 7000, mspSeason: 'रबी MSP (RMS 2027-28)' },
+  { name: 'मटर सूखा (Field Pea)', cat: 'दालें', min: 4200, max: 5200, modal: 4650 },
   { name: 'राजमा (Kidney Bean / Rajma)', cat: 'दालें', min: 8500, max: 11400, modal: 9900 },
   { name: 'लोबिया / चौला (Cowpea)', cat: 'दालें', min: 5400, max: 6600, modal: 6050 },
 
   // 3. Oilseeds (तिलहन)
-  { name: 'सरसों (Mustard / Rapeseed)', cat: 'तिलहन', min: 6200, max: 8759, modal: 7150, msp: 6200 },
-  { name: 'सोयाबीन (Soybean)', cat: 'तिलहन', min: 4800, max: 8050, modal: 7283, msp: 5708 },
-  { name: 'मूंगफली (Groundnut / Peanut)', cat: 'तिलहन', min: 5600, max: 6850, modal: 6240 },
-  { name: 'सूरजमुखी (Sunflower)', cat: 'तिलहन', min: 5400, max: 6650, modal: 6050 },
-  { name: 'तिल सफेद/काला (Sesame / Til)', cat: 'तिलहन', min: 10800, max: 13600, modal: 12200 },
-  { name: 'अरंडी (Castor Seed)', cat: 'तिलहन', min: 5500, max: 6250, modal: 5880 },
-  { name: 'अलसी (Linseed / Flaxseed)', cat: 'तिलहन', min: 5100, max: 6100, modal: 5600 },
-  { name: 'कुसुम (Safflower)', cat: 'तिलहन', min: 4800, max: 5700, modal: 5250 },
+  { name: 'सरसों (Mustard / Rapeseed)', cat: 'तिलहन', min: 6200, max: 8759, modal: 7150, msp: 6613, mspPrev: 6200, mspSeason: 'रबी MSP (RMS 2027-28)' },
+  { name: 'सोयाबीन (Soybean)', cat: 'तिलहन', min: 5200, max: 8050, modal: 7283, msp: 5708, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'मूंगफली (Groundnut / Peanut)', cat: 'तिलहन', min: 7200, max: 8100, modal: 7550, msp: 7517, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'सूरजमुखी (Sunflower)', cat: 'तिलहन', min: 7900, max: 8800, modal: 8343, msp: 8343, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'तिल सफेद/काला (Sesame / Til)', cat: 'तिलहन', min: 10050, max: 13600, modal: 12200, msp: 10346, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'रामतिल (Nigerseed)', cat: 'तिलहन', min: 9700, max: 10800, modal: 10100, msp: 10052, mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'अरंडी (Castor Seed)', cat: 'तिलहन', min: 5600, max: 6450, modal: 6020 },
+  { name: 'अलसी (Linseed / Flaxseed)', cat: 'तिलहन', min: 5400, max: 6400, modal: 5880 },
+  { name: 'कुसुम (Safflower)', cat: 'तिलहन', min: 6540, max: 7600, modal: 7215, msp: 7215, mspPrev: 6540, mspSeason: 'रबी MSP (RMS 2027-28)' },
 
   // 4. Cash & Fibre Crops (नकदी व रेशेदार)
-  { name: 'कपास (Cotton)', cat: 'नकदी व रेशेदार', min: 8150, max: 8850, modal: 8450, msp: 8267 },
-  { name: 'गन्ना (Sugarcane)', cat: 'नकदी व रेशेदार', min: 355, max: 395, modal: 375 },
-  { name: 'जूट / पटसन (Jute)', cat: 'नकदी व रेशेदार', min: 4800, max: 5650, modal: 5220 },
+  { name: 'कपास (Cotton)', cat: 'नकदी व रेशेदार', min: 8200, max: 8850, modal: 8450, msp: 8267, mspNote: 'लॉन्ग स्टेपल ₹8,667', mspSeason: 'खरीफ MSP (KMS 2026-27)' },
+  { name: 'गन्ना (Sugarcane)', cat: 'नकदी व रेशेदार', min: 339, max: 405, modal: 365, msp: 365, mspNote: '10.25% रिकवरी (न्यूनतम ₹338.30)', mspSeason: 'FRP (2026-27)' },
+  { name: 'जूट / पटसन (Jute)', cat: 'नकदी व रेशेदार', min: 5650, max: 6350, modal: 5925, msp: 5925, mspSeason: 'MSP TD-3 (2026-27)' },
   { name: 'तम्बाकू (Tobacco)', cat: 'नकदी व रेशेदार', min: 11500, max: 16800, modal: 14200 },
   { name: 'ग्वार सीड (Guar Seed)', cat: 'नकदी व रेशेदार', min: 4950, max: 5650, modal: 5300 },
   { name: 'सनई / हेम्प (Hemp)', cat: 'नकदी व रेशेदार', min: 4200, max: 5300, modal: 4750 },
@@ -180,89 +184,14 @@ const MANDIS = [
 
 const VAYAPARI_BUYERS = [];
 
-const WORLD_PRODUCTS = [
-  // === 1. विश्व के सभी खाद (World Fertilizers) ===
-  { id: 'f-1', name: 'नीम कोटेड यूरिया (Urea 46% N) - 45 किलो', category: 'खाद', subType: 'नाइट्रोजन खाद (सरकारी MRP)', price: 267, emoji: '🌿', availabilityHint: 'इफको केंद्र, सरकारी सहकारी समिति (PMKSK) व अधिकृत खाद दुकान', use: 'फसल की बढ़वार व हरापन लाने के लिए' },
-  { id: 'f-2', name: 'DAP खाद (Diammonium Phosphate 18-46-0) - 50 किलो', category: 'खाद', subType: 'फॉस्फेट खाद', price: 1350, emoji: '🧪', availabilityHint: 'इफको केंद्र, सहकारी समिति व अधिकृत खाद दुकान', use: 'बुवाई के समय जड़ों के मजबूत विकास के लिए' },
-  { id: 'f-3', name: 'MOP पोटाश (Muriate of Potash 0-0-60) - 50 किलो', category: 'खाद', subType: 'पोटाश खाद', price: 1700, emoji: '💎', availabilityHint: 'अधिकृत खाद विक्रेता व कृषि सेवा केंद्र', use: 'दाने चमकदार, वजनदार व रोग-प्रतिरोधक बनाने के लिए' },
-  { id: 'f-4', name: 'SSP खाद (Single Super Phosphate 16% P + 11% S) - 50 किलो', category: 'खाद', subType: 'फॉस्फेट + सल्फर', price: 480, emoji: '🪨', availabilityHint: 'अधिकृत खाद केंद्र व मंडी कृषि दुकान', use: 'तिलहन व दलहन फसलों में तेल व दाना बढ़ाने के लिए' },
-  { id: 'f-5', name: 'TSP खाद (Triple Super Phosphate 46% P) - 50 किलो', category: 'खाद', subType: 'फॉस्फेट खाद', price: 1450, emoji: '🧪', availabilityHint: 'अधिकृत खाद विक्रेता व कृषि सेवा केंद्र', use: 'तेज़ फास्फोरस पूर्ति के लिए' },
-  { id: 'f-6', name: 'अमोनियम सल्फेट (Ammonium Sulphate 21% N + 24% S) - 50 किलो', category: 'खाद', subType: 'नाइट्रोजन + सल्फर', price: 980, emoji: '⚗️', availabilityHint: 'अधिकृत खाद केंद्र व सहकारी समिति', use: 'क्षारीय मिट्टी व सरसों/प्याज/लहसुन के लिए उत्तम' },
-  { id: 'f-7', name: 'CAN खाद (Calcium Ammonium Nitrate 26% N) - 50 किलो', category: 'खाद', subType: 'नाइट्रोजन + कैल्शियम', price: 1250, emoji: '⚪', availabilityHint: 'अधिकृत खाद दुकान व उद्यानिकी केंद्र', use: 'सब्जी व फलदार पौधों के संतुलित विकास के लिए' },
-  { id: 'f-8', name: 'SOP (Sulphate of Potash 0-0-50) - 25 किलो', category: 'खाद', subType: 'घुलनशील पोटाश', price: 2150, emoji: '✨', availabilityHint: 'अधिकृत खाद-दवाई केंद्र', use: 'अंगूर, अनार, आलू व फल-सब्जी की गुणवत्ता बढ़ाने के लिए' },
-  { id: 'f-9', name: 'NPK 19:19:19 (100% घुलनशील खाद) - 1 किलो', category: 'खाद', subType: 'संतुलित NPK', price: 165, emoji: '💧', availabilityHint: 'अधिकृत कृषि दवाई व खाद दुकान', use: 'ड्रिप व स्प्रे से पत्तियों की तेज़ बढ़वार के लिए' },
-  { id: 'f-10', name: 'NPK 12:32:16 (दानेदार कॉम्प्लेक्स खाद) - 50 किलो', category: 'खाद', subType: 'कॉम्प्लेक्स NPK', price: 1470, emoji: '🌾', availabilityHint: 'इफको केंद्र व अधिकृत खाद दुकान', use: 'गेहूँ, धान, मक्का की बुवाई के समय बेसल डोज' },
-  { id: 'f-11', name: 'NPK 10:26:26 (दानेदार खाद) - 50 किलो', category: 'खाद', subType: 'कॉम्प्लेक्स NPK', price: 1470, emoji: '🌾', availabilityHint: 'इफको केंद्र व अधिकृत खाद दुकान', use: 'गन्ना, कपास, आलू व प्याज के लिए' },
-  { id: 'f-12', name: 'NPK 0:52:34 (MKP घुलनशील) - 1 किलो', category: 'खाद', subType: 'फूल-फल खाद', price: 210, emoji: '🌸', availabilityHint: 'नज़दीकी कृषि दवाई व खाद केंद्र', use: 'फूल आने व दाने भरने के समय छिड़काव के लिए' },
-  { id: 'f-13', name: 'NPK 13:0:45 (Potassium Nitrate) - 1 किलो', category: 'खाद', subType: 'घुलनशील खाद', price: 195, emoji: '🍅', availabilityHint: 'नज़दीकी कृषि दवाई व खाद दुकान', use: 'फल पकने, चमक व मिठास बढ़ाने के लिए' },
-  { id: 'f-14', name: 'कैल्शियम नाइट्रेट + बोरॉन (Calcium Nitrate) - 25 किलो', category: 'खाद', subType: 'कैल्शियम खाद', price: 1650, emoji: '🦴', availabilityHint: 'नज़दीकी खाद व उद्यानिकी दुकान', use: 'फल फटने से रोकने व पौधे को मजबूत करने के लिए' },
-  { id: 'f-15', name: 'जिंक सल्फेट 33% (Zinc Sulphate Monohydrate) - 5 किलो', category: 'खाद', subType: 'सूक्ष्म पोषक तत्व', price: 490, emoji: '🧬', availabilityHint: 'अधिकृत खाद-बीज केंद्र व सोसायटी', use: 'धान के खैरा रोग व पीलेपन को दूर करने के लिए' },
-  { id: 'f-16', name: 'बोरॉन 20% (Disodium Octaborate) - 500 ग्राम', category: 'खाद', subType: 'सूक्ष्म पोषक तत्व', price: 260, emoji: '🌻', availabilityHint: 'अधिकृत खाद-दवाई दुकान', use: 'परागकण, फल सेटिंग व दाने भरने के लिए' },
-  { id: 'f-17', name: 'फेरस सल्फेट 19% (Ferrous / Iron Sulphate) - 5 किलो', category: 'खाद', subType: 'सूक्ष्म पोषक तत्व', price: 280, emoji: '🍃', availabilityHint: 'नज़दीकी खाद-दवाई केंद्र', use: 'नई पत्तियों के पीलेपन (आयरन की कमी) के लिए' },
-  { id: 'f-18', name: 'मैग्नीशियम सल्फेट (Magnesium Sulphate) - 25 किलो', category: 'खाद', subType: 'द्वितीयक पोषक तत्व', price: 620, emoji: '🌿', availabilityHint: 'नज़दीकी खाद-दवाई दुकान', use: 'पत्तियों में क्लोरोफिल व हरापन बढ़ाने के लिए' },
-  { id: 'f-19', name: 'सल्फर 90% WDG (Bentonite / Powder Sulphur) - 3 किलो', category: 'खाद', subType: 'सल्फर खाद', price: 340, emoji: '🟡', availabilityHint: 'नज़दीकी खाद-दवाई केंद्र', use: 'सरसों, मूंगफली, प्याज में तेल व तीखापन बढ़ाने के लिए' },
-  { id: 'f-20', name: 'वर्मीकम्पोस्ट / केंचुआ खाद (Vermicompost) - 50 किलो', category: 'खाद', subType: 'जैविक खाद', price: 450, emoji: '🪱', availabilityHint: 'कृषि विज्ञान केंद्र (KVK), गोशाला व जैविक खाद विक्रेता', use: 'मिट्टी को उपजाऊ व भुरभुरा बनाने के लिए 100% जैविक' },
-  { id: 'f-21', name: 'सागरिका / सीवीड एक्सट्रैक्ट (Seaweed Bio-Fertilizer) - 1 लीटर', category: 'खाद', subType: 'समुद्री शैवाल जैविक', price: 540, emoji: '🌊', availabilityHint: 'इफको केंद्र (IFFCO) व अधिकृत खाद दुकान', use: 'जड़ों के विकास व अधिक कल्ले फूटने के लिए' },
-  { id: 'f-22', name: 'ह्यूमिक एसिड 98% + फुल्विक एसिड (Humic Acid) - 1 किलो', category: 'खाद', subType: 'जैविक टॉनिक', price: 390, emoji: '✨', availabilityHint: 'नज़दीकी कृषि दवाई व खाद दुकान', use: 'सफेद जड़ों की वृद्धि व पोषक तत्व सोखने की क्षमता बढ़ाए' },
-  { id: 'f-23', name: 'जीवाणु खाद किट (Azotobacter + PSB + KMB) - 1 लीटर', category: 'खाद', subType: 'बायो फर्टिलाइजर', price: 310, emoji: '🦠', availabilityHint: 'सरकारी कृषि केंद्र, KVK व इफको केंद्र', use: 'बीजोपचार व मिट्टी में प्राकृतिक नाइट्रोजन-फास्फोरस बढ़ाने हेतु' },
-
-  // === 2. विश्व की सभी खेती दवाई (World Crop Medicines / Pesticides) ===
-  { id: 'm-1', name: 'इमिडाक्लोप्रिड 17.8% SL (Imidacloprid) - 250 मिली', category: 'दवाई', subType: 'कीटनाशक (रस चूसक)', price: 320, emoji: '🛡️', availabilityHint: 'अधिकृत कीटनाशक व कृषि सेवा केंद्र', use: 'माहू, तेला, सफेद मक्खी व थ्रिप्स से तुरंत सुरक्षा' },
-  { id: 'm-2', name: 'थायोमेथोक्साम 25% WG (Thiamethoxam / Actara) - 250 ग्राम', category: 'दवाई', subType: 'कीटनाशक (रस चूसक)', price: 410, emoji: '🦟', availabilityHint: 'नज़दीकी लाइसेंसधारी कृषि दवाई दुकान', use: 'चेपा, हरा मच्छर व सफेद मक्खी नियंत्रण' },
-  { id: 'm-3', name: 'इमामेक्टिन बेंजोएट 5% SG (Emamectin Benzoate) - 250 ग्राम', category: 'दवाई', subType: 'कीटनाशक (इल्ली)', price: 480, emoji: '🐛', availabilityHint: 'नज़दीकी कृषि दवाई व बीज दुकान', use: 'हर प्रकार की इल्ली, सुंडी व फल छेदक के लिए' },
-  { id: 'm-4', name: 'क्लोरेंट्रानिलिप्रोल 18.5% SC (Coragen) - 150 मिली', category: 'दवाई', subType: 'कीटनाशक (इल्ली)', price: 1450, emoji: '💊', availabilityHint: 'अधिकृत कृषि दवाई केंद्र', use: 'तना छेदक, फल छेदक व गुलाबी सुंडी पर लंबा असर' },
-  { id: 'm-5', name: 'क्लोरपायरीफॉस 20% EC (Chlorpyrifos) - 1 लीटर', category: 'दवाई', subType: 'कीटनाशक (दीमक/मिट्टी)', price: 490, emoji: '🧴', availabilityHint: 'नज़दीकी कृषि दवाई व खाद दुकान', use: 'दीमक, सफेद लट (White Grub) व कटुआ कीट के लिए' },
-  { id: 'm-6', name: 'प्रोफेनोफॉस 50% EC (Profenofos) - 500 मिली', category: 'दवाई', subType: 'कीटनाशक', price: 460, emoji: '🧪', availabilityHint: 'नज़दीकी कृषि दवाई दुकान', use: 'कपास व सोयाबीन की सुंडी और चूसक कीटों हेतु' },
-  { id: 'm-7', name: 'फिप्रोनिल 5% SC (Fipronil / Regent) - 500 मिली', category: 'दवाई', subType: 'कीटनाशक', price: 590, emoji: '🌾', availabilityHint: 'अधिकृत कृषि दवाई व बीज दुकान', use: 'धान का तना छेदक, थ्रिप्स व गन्ने की दीमक हेतु' },
-  { id: 'm-8', name: 'लैम्ब्डा-साइहलोथ्रिन 5% EC (Lambda-Cyhalothrin) - 500 मिली', category: 'दवाई', subType: 'कीटनाशक', price: 370, emoji: '⚡', availabilityHint: 'नज़दीकी कृषि दवाई दुकान', use: 'तेज़ संपर्क कीटनाशक — सुंडी, माहू व बीटल पर तुरंत असर' },
-  { id: 'm-9', name: 'एसिटामिप्रिड 20% SP (Acetamiprid) - 250 ग्राम', category: 'दवाई', subType: 'कीटनाशक', price: 340, emoji: '☁️', availabilityHint: 'अधिकृत कृषि दवाई केंद्र', use: 'कपास व सब्जियों में सफेद मक्खी व एफिड्स हेतु' },
-  { id: 'm-10', name: 'स्पिनोसैड 45% SC (Spinosad / Tracer) - 75 मिली', category: 'दवाई', subType: 'बायो-कीटनाशक', price: 1120, emoji: '🍃', availabilityHint: 'प्रमुख मंडी/तहसील कृषि दवाई केंद्र', use: 'थ्रिप्स व पत्ता सुरंगी (Leaf Miner) के लिए सुरक्षित व असरदार' },
-  { id: 'm-11', name: 'मैंकोजेब 75% WP (Mancozeb / Dithane M-45) - 1 किलो', category: 'दवाई', subType: 'फफूंदनाशक', price: 440, emoji: '🍄', availabilityHint: 'अधिकृत कृषि दवाई व बीज दुकान', use: 'आलू-टमाटर का झुलसा (Blight) व पत्ता धब्बा रोग हेतु' },
-  { id: 'm-12', name: 'कार्बेन्डाजिम 50% WP (Carbendazim / Bavistin) - 500 ग्राम', category: 'दवाई', subType: 'फफूंदनाशक', price: 360, emoji: '🧫', availabilityHint: 'नज़दीकी कृषि दवाई व बीज दुकान', use: 'बीजोपचार, जड़ गलन व उकठा रोग से बचाव' },
-  { id: 'm-13', name: 'प्रोपीकोनाजोल 25% EC (Propiconazole / Tilt) - 500 मिली', category: 'दवाई', subType: 'फफूंदनाशक', price: 620, emoji: '🌾', availabilityHint: 'अधिकृत कृषि दवाई दुकान', use: 'गेहूँ का पीला रतुआ (Yellow Rust) व शीथ ब्लाइट हेतु' },
-  { id: 'm-14', name: 'ट्राईसाइक्लाजोल 75% WP (Tricyclazole / Beam) - 300 ग्राम', category: 'दवाई', subType: 'फफूंदनाशक', price: 540, emoji: '🌱', availabilityHint: 'नज़दीकी कृषि दवाई केंद्र', use: 'धान के झुलसा (Blast) व गर्दन तोड़ रोग की पक्की दवाई' },
-  { id: 'm-15', name: 'एज़ोक्सीस्ट्रोबिन 23% SC (Azoxystrobin / Amistar) - 250 मिली', category: 'दवाई', subType: 'फफूंदनाशक', price: 980, emoji: '✨', availabilityHint: 'अधिकृत कृषि दवाई व बाज़ार केंद्र', use: 'डाउनी मिल्ड्यू, पाउडरी मिल्ड्यू व फलों के सड़न रोग हेतु' },
-  { id: 'm-16', name: 'टेबुकोनाजोल 25.9% EC (Tebuconazole / Folicur) - 500 मिली', category: 'दवाई', subType: 'फफूंदनाशक', price: 780, emoji: '🍅', availabilityHint: 'अधिकृत कृषि दवाई दुकान', use: 'मिर्च का फ्रूट रॉट, मूंगफली टिक्का व रस्ट रोग हेतु' },
-  { id: 'm-17', name: 'कॉपर ऑक्सीक्लोराइड 50% WP (Blitox) - 500 ग्राम', category: 'दवाई', subType: 'फफूंद + बैक्टीरियानाशक', price: 390, emoji: '🔵', availabilityHint: 'नज़दीकी कृषि दवाई व खाद केंद्र', use: 'बैक्टीरियल ब्लाइट, कैंकर व जड़ सड़न रोकने हेतु' },
-  { id: 'm-18', name: 'मेटालैक्सिल 8% + मैंकोजेब 64% WP (Ridomil Gold) - 500 ग्राम', category: 'दवाई', subType: 'फफूंदनाशक', price: 760, emoji: '🛡️', availabilityHint: 'प्रमुख मंडी कृषि दवाई दुकान', use: 'अंगूर, आलू, टमाटर में लेट ब्लाइट व डाउनी मिल्ड्यू हेतु' },
-  { id: 'm-19', name: 'ग्लाइफोसेट 41% SL (Glyphosate / Roundup) - 1 लीटर', category: 'दवाई', subType: 'खरपतवारनाशक', price: 470, emoji: '🌾', availabilityHint: 'नज़दीकी कृषि दवाई दुकान', use: 'मेड़ व खाली खेत के सभी चौड़ी व संकरी पत्ती वाले घास खत्म करे' },
-  { id: 'm-20', name: 'पेंडीमेथालिन 30% EC (Pendimethalin / Stomp) - 1 लीटर', category: 'दवाई', subType: 'खरपतवारनाशक (बुवाई बाद)', price: 580, emoji: '🌱', availabilityHint: 'नज़दीकी कृषि दवाई व बीज दुकान', use: 'बुवाई के 48 घंटे के अंदर छिड़काव — घास उगने ही न दे' },
-  { id: 'm-21', name: '2,4-D अमीन सॉल्ट 58% SL (2,4-D Amine) - 1 लीटर', category: 'दवाई', subType: 'खरपतवारनाशक', price: 390, emoji: '🌿', availabilityHint: 'अधिकृत कृषि दवाई केंद्र', use: 'गेहूँ, मक्का व गन्ने में बथुआ व चौड़ी पत्ती खरपतवार हेतु' },
-  { id: 'm-22', name: 'पैराक्वाट डाइक्लोराइड 24% SL (Paraquat / Gramoxone) - 1 लीटर', category: 'दवाई', subType: 'खरपतवारनाशक', price: 420, emoji: '⚡', availabilityHint: 'नज़दीकी कृषि दवाई दुकान', use: 'तुरंत घास सुखाने वाला संपर्क खरपतवारनाशक' },
-  { id: 'm-23', name: 'बिसपायरीबैक सोडियम 10% SC (Nominee Gold) - 250 मिली', category: 'दवाई', subType: 'धान खरपतवारनाशक', price: 790, emoji: '🌾', availabilityHint: 'धान क्षेत्र कृषि दवाई दुकान', use: 'धान के खेत में सावां, मोथा व सभी घास साफ करने के लिए' },
-  { id: 'm-24', name: 'ऑर्गेनिक नीम तेल 1500 PPM (Neem Oil) - 1 लीटर', category: 'दवाई', subType: 'जैविक कीटनाशक', price: 420, emoji: '🌿', availabilityHint: 'जैविक कृषि केंद्र व कृषि दवाई दुकान', use: '100% जैविक — रस चूसक कीट व इल्ली से प्राकृतिक सुरक्षा' },
-  { id: 'm-25', name: 'ट्राइकोडर्मा विरिडी (Trichoderma Viride) - 1 किलो', category: 'दवाई', subType: 'जैविक फफूंदनाशक', price: 240, emoji: '🧬', availabilityHint: 'कृषि विज्ञान केंद्र (KVK) व कृषि दवाई दुकान', use: 'जड़ गलन व उकठा रोग से मिट्टी का जैविक उपचार' },
-  { id: 'm-26', name: 'ब्यूवेरिया बेसियाना (Beauveria Bassiana) - 1 किलो', category: 'दवाई', subType: 'जैविक कीटनाशक', price: 290, emoji: '🐞', availabilityHint: 'कृषि विज्ञान केंद्र (KVK) व बायो केंद्र', use: 'सफेद मक्खी, दीमक व सुंडी का जैविक नियंत्रण' },
-
-  // === 3. बीज, कृषि यंत्र, सिंचाई, भंडारण व सुरक्षा ===
-  { id: 's-1', name: 'उन्नत गेहूँ बीज (HD-3226) - 40 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 1650, emoji: '🌾', availabilityHint: 'सरकारी बीज केंद्र, NSC व अधिकृत बीज दुकान', use: 'अधिक उपज व पीला रतुआ प्रतिरोधी किस्म' },
-  { id: 's-2', name: 'हाइब्रिड सरसों बीज (RH-749) - 2 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 680, emoji: '🌼', availabilityHint: 'सरकारी बीज भंडार व अधिकृत बीज दुकान', use: '42% तक तेल मात्रा व अधिक फलियाँ' },
-  { id: 's-3', name: 'बासमती धान बीज (PB-1121 / Pusa 1509) - 10 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 950, emoji: '🍚', availabilityHint: 'अधिकृत बीज विक्रेता व कृषि विश्वविद्यालय केंद्र', use: 'लंबा दाना, खुशबूदार व अधिक मंडी भाव' },
-  { id: 's-4', name: 'हाइब्रिड मक्का बीज (Hybrid Corn) - 5 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 1450, emoji: '🌽', availabilityHint: 'नज़दीकी प्रमाणित बीज दुकान', use: 'रबी व खरीफ दोनों के लिए उच्च उपज बीज' },
-  { id: 's-5', name: 'सोयाबीन बीज (JS-9560 / RVS-2001) - 30 किलो', category: 'बीज', subType: 'प्रमाणित बीज', price: 2950, emoji: '🫘', availabilityHint: 'सहकारी समिति, बीज निगम व अधिकृत बीज केंद्र', use: '90-95 दिन में पकने वाली रोग-प्रतिरोधी किस्म' },
-  { id: 's-6', name: 'सब्जी बीज कॉम्बो (टमाटर, प्याज, मिर्च, भिंडी, गोभी)', category: 'बीज', subType: 'हाइब्रिड सब्जी बीज', price: 590, emoji: '🍅', availabilityHint: 'नज़दीकी बीज व नर्सरी दुकान', use: 'किचन गार्डन व व्यावसायिक सब्जी खेती हेतु' },
-  { id: 't-1', name: 'बैटरी स्प्रेयर पंप (16 लीटर डबल मोटर)', category: 'कृषि यंत्र', subType: 'स्प्रेयर', price: 2450, emoji: '🎒', availabilityHint: 'अधिकृत कृषि यंत्र डीलर व मंडी बाज़ार दुकान', use: 'एक बार चार्ज में 20-25 टंकी छिड़काव' },
-  { id: 't-2', name: 'हाथ वाला नैपसैक स्प्रेयर (Manual Sprayer 16L)', category: 'कृषि यंत्र', subType: 'स्प्रेयर', price: 1150, emoji: '🚿', availabilityHint: 'कृषि हार्डवेयर व यंत्र दुकान', use: 'टिकाऊ पीतल नोजल व हल्का वजन' },
-  { id: 't-3', name: 'मिनी पावर वीडर / टिलर (Power Weeder 7HP)', category: 'कृषि यंत्र', subType: 'जुताई मशीन', price: 26500, emoji: '🚜', availabilityHint: 'जिला अधिकृत ट्रैक्टर व कृषि यंत्र शोरूम', use: 'निराई-गुड़ाई, मिट्टी चढ़ाने व छोटी जुताई हेतु' },
-  { id: 't-4', name: 'ब्रश कटर फसल कटाई मशीन (Brush Cutter 4-Stroke)', category: 'कृषि यंत्र', subType: 'कटाई मशीन', price: 9800, emoji: '⚙️', availabilityHint: 'जिला कृषि यंत्र व मशीनरी केंद्र', use: 'गेहूँ, धान, सोयाबीन व घास काटने की आसान मशीन' },
-  { id: 't-5', name: 'मिट्टी जांच किट (Soil pH & NPK Testing Kit)', category: 'कृषि यंत्र', subType: 'जांच उपकरण', price: 1490, emoji: '🔬', availabilityHint: 'कृषि विज्ञान केंद्र (KVK) व कृषि उपकरण दुकान', use: 'खेत की मिट्टी का pH, नाइट्रोजन, फॉस्फोरस व पोटाश जांचें' },
-  { id: 't-6', name: 'अनाज नमी जांच मीटर (Digital Grain Moisture Meter)', category: 'कृषि यंत्र', subType: 'जांच उपकरण', price: 2850, emoji: '📟', availabilityHint: 'मंडी कृषि उपकरण दुकान', use: 'मंडी ले जाने से पहले गेहूँ/धान की नमी जांचें' },
-  { id: 't-7', name: 'डिजिटल कांटा 100 किलो (Digital Weighing Scale)', category: 'कृषि यंत्र', subType: 'तौल मशीन', price: 3200, emoji: '⚖️', availabilityHint: 'जिला हार्डवेयर व कांटा-बांट दुकान', use: 'घर पर ही बोरी का सही वजन तौलने के लिए' },
-  { id: 't-8', name: 'किसान औजार सेट (हंसिया, फावड़ा, खुरपी, प्रूनिंग कटर)', category: 'कृषि यंत्र', subType: 'हाथ के औजार', price: 780, emoji: '🛠️', availabilityHint: 'कस्बे की लोहार / कृषि हार्डवेयर दुकान', use: 'मजबूत लोहे के दैनिक खेती औजार' },
-  { id: 't-9', name: 'चारा काटने की मशीन (Electric Chaff Cutter)', category: 'कृषि यंत्र', subType: 'पशुपालन यंत्र', price: 12500, emoji: '🐄', availabilityHint: 'मंडी कृषि मशीनरी व डेयरी उपकरण दुकान', use: 'पशुओं के लिए हरा व सूखा चारा काटने की मशीन' },
-  { id: 't-10', name: 'रोटावेटर ब्लेड सेट (Rotavator Boron Steel Blades)', category: 'कृषि यंत्र', subType: 'ट्रैक्टर पार्ट्स', price: 4200, emoji: '🔩', availabilityHint: 'नज़दीकी ट्रैक्टर स्पेयर पार्ट्स दुकान', use: 'लंबे समय तक चलने वाले बोरॉन स्टील ब्लेड' },
-  { id: 'i-1', name: 'ड्रिप सिंचाई पाइप सेट (1 एकड़ पूरा किट)', category: 'सिंचाई', subType: 'टपक सिंचाई', price: 4800, emoji: '💧', availabilityHint: 'PMKSY पंजीकृत ड्रिप डीलर व हार्डवेयर दुकान', use: '60% पानी की बचत व सीधे जड़ों तक खाद-पानी' },
-  { id: 'i-2', name: 'रेन गन स्प्रिंकलर सेट (Rain Gun Irrigation)', category: 'सिंचाई', subType: 'फव्वारा सिंचाई', price: 3400, emoji: '🌧️', availabilityHint: 'सिंचाई पाइप व कृषि हार्डवेयर दुकान', use: '120 फीट तक बारिश जैसा पानी छिड़काव' },
-  { id: 'i-3', name: 'HDPE सिंचाई डिलीवरी पाइप (2.5 इंच × 100 फीट)', category: 'सिंचाई', subType: 'पाइप', price: 1950, emoji: '🔵', availabilityHint: 'कस्बे की हार्डवेयर व बोरिंग दुकान', use: 'लचीला, धूप-प्रतिरोधी व बिना लीकेज पाइप' },
-  { id: 'i-4', name: 'मल्चिंग पेपर रोल (Mulching Film 25 Micron, 400m)', category: 'सिंचाई', subType: 'मल्चिंग', price: 1850, emoji: '🎞️', availabilityHint: 'नज़दीकी कृषि व प्लास्टिक-हार्डवेयर दुकान', use: 'खरपतवार रोकने व नमी बनाए रखने के लिए' },
-  { id: 'i-5', name: 'सोलर वाटर पंप कंट्रोलर व केबल किट (Solar Pump Kit)', category: 'सिंचाई', subType: 'सोलर सिंचाई', price: 7500, emoji: '☀️', availabilityHint: 'जिला सोलर पंप अधिकृत डीलर (PM-KUSUM)', use: 'बिना बिजली के दिन भर मुफ्त सिंचाई हेतु' },
-  { id: 'p-1', name: 'मजबूत वाटरप्रूफ तिरपाल (Tarpaulin 18×24 फीट)', category: 'सुरक्षा व भंडारण', subType: 'तिरपाल', price: 1290, emoji: '⛺', availabilityHint: 'मंडी व कस्बे की तिरपाल/हार्डवेयर दुकान', use: 'फसल व अनाज को बारिश-धूप से बचाने के लिए' },
-  { id: 'p-2', name: 'अनाज भंडारण एयरटाइट बोरियां (Hermetic Bags - 10 पीस)', category: 'सुरक्षा व भंडारण', subType: 'भंडारण', price: 1100, emoji: '🛍️', availabilityHint: 'कृषि भंडार व सहकारी समिति', use: 'बिना सल्फास/दवाई के अनाज में घुन नहीं लगेगा' },
-  { id: 'p-3', name: 'सोलर झटका मशीन (Solar Fence Guard - 10 एकड़)', category: 'सुरक्षा व भंडारण', subType: 'खेत सुरक्षा', price: 4600, emoji: '⚡', availabilityHint: 'कृषि यंत्र व सोलर कृषि दुकान', use: 'नीलगाय, जंगली सूअर व आवारा पशुओं से फसल सुरक्षा' },
-  { id: 'p-4', name: 'ग्रीन शेड नेट 50% (Green Shade Net 3×50 मीटर)', category: 'सुरक्षा व भंडारण', subType: 'पॉलीहाउस / नर्सरी', price: 2100, emoji: '🕸️', availabilityHint: 'नर्सरी सामग्री व हार्डवेयर दुकान', use: 'नर्सरी व सब्जियों को तेज धूप व ओलावृष्टि से बचाए' },
-  { id: 'p-5', name: 'फेरोमोन व सोलर कीट ट्रैप सेट (5 Pheromone + 1 Solar Trap)', category: 'सुरक्षा व भंडारण', subType: 'कीट ट्रैप', price: 1350, emoji: '💡', availabilityHint: 'जैविक कृषि केंद्र व कृषि दवाई दुकान', use: 'बिना दवाई के उड़ने वाले कीट व सुंडी पकड़ने हेतु' },
-  { id: 'p-6', name: 'दवाई छिड़काव सुरक्षा किट (मास्क, चश्मा, दस्ताने, एप्रन)', category: 'सुरक्षा व भंडारण', subType: 'किसान सुरक्षा', price: 490, emoji: '🥽', availabilityHint: 'नज़दीकी कृषि दवाई दुकान', use: 'स्प्रे करते समय किसान के स्वास्थ्य की पूरी सुरक्षा' }
-];
+const MSP_SCHEDULE = WORLD_CROPS.filter(c => Number.isFinite(c.msp) && c.msp > 0).map(c => ({
+  crop: c.name,
+  category: c.cat,
+  msp: c.msp,
+  mspPrev: c.mspPrev || null,
+  season: c.mspSeason || 'सरकारी MSP',
+  note: c.mspNote || ''
+}));
 
 function projectMandiPricesToRows(mandis, maxRows = 150) {
   const seen = new Set();
@@ -539,6 +468,8 @@ const SUBSIDIES = [
 
 module.exports = {
   WORLD_CROPS,
+  MSP_SCHEDULE,
+  FARM_PRODUCT_CATEGORIES,
   MANDIS,
   ALL_INDIA_MANDIS,
   VAYAPARI_BUYERS,
