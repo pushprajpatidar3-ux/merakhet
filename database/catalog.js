@@ -1,6 +1,7 @@
 // Comprehensive Global Crops, All-India State/District/Sub-Mandi Directory & Official Subsidies Catalog
 const { ALL_INDIA_MANDIS, searchAllIndiaMandis } = require('./india-mandis');
 const { FARM_PRODUCT_CATEGORIES, WORLD_PRODUCTS } = require('./farm-products');
+const { WORLD_GLOBAL_MANDIS, EXTRA_YOJANAS, EXTRA_SUBSIDIES } = require('./global-catalog');
 
 // Verified Official Government of India CACP / CCEA MSP & Sugarcane FRP Rates
 // Rabi RMS 2027-28 (CCEA Sept 30, 2026) & Kharif KMS 2026-27 (CCEA May 13, 2026) + Jute 2026-27
@@ -250,9 +251,10 @@ function buildMandiCatalog(query = '', stateFilter = '', categoryFilter = '', ma
       if (distFilter && m.district !== distFilter && m.districtEn !== distFilter) return false;
       if (tierFilter === 'major' && m.tier !== 'बड़ी मुख्य मंडी') return false;
       if (tierFilter === 'sub' && m.tier !== 'छोटी / उप-मंडी') return false;
+      if (tierFilter === 'global') return false;
       return !Array.isArray(m.cropsBought) || m.cropsBought.includes(crop.name);
     });
-    const m = matchingMandis[i % Math.max(1, matchingMandis.length)] || (stateFilter || distFilter ? null : ALL_INDIA_MANDIS[i % ALL_INDIA_MANDIS.length]);
+    const m = matchingMandis[i % Math.max(1, matchingMandis.length)] || (tierFilter === 'global' ? WORLD_GLOBAL_MANDIS[i % WORLD_GLOBAL_MANDIS.length] : (stateFilter || distFilter ? null : ALL_INDIA_MANDIS[i % ALL_INDIA_MANDIS.length]));
     if (!m) continue;
 
     rows.push({
@@ -293,11 +295,12 @@ function buildMandiCatalog(query = '', stateFilter = '', categoryFilter = '', ma
   return {
     totalCrops: WORLD_CROPS.length,
     totalMandis: mandiSearch.totalMandis,
+    totalGlobalMandis: mandiSearch.totalGlobalMandis || WORLD_GLOBAL_MANDIS.length,
     totalStates: mandiSearch.totalStates,
     totalDistricts: mandiSearch.totalDistricts,
     totalMatchedMandis: mandiSearch.totalMatched,
     categories: [...new Set(WORLD_CROPS.map(c => c.cat))],
-    states: [...new Set(ALL_INDIA_MANDIS.map(m => m.state))],
+    states: [...new Set([...ALL_INDIA_MANDIS.map(m => m.state), ...WORLD_GLOBAL_MANDIS.map(m => m.state)])],
     mandis: mandiSearch.mandis,
     items: filtered
   };
@@ -463,7 +466,8 @@ const SUBSIDIES = [
       '1. जिला कृषि/जैविक खेती विभाग या नजदीकी KVK में क्लस्टर आवेदन करें।',
       '2. यूनिट निर्माण व जैविक खेती सत्यापन के बाद DBT द्वारा अनुदान प्राप्त होता है।'
     ]
-  }
+  },
+  ...EXTRA_SUBSIDIES
 ];
 
 module.exports = {
@@ -472,8 +476,10 @@ module.exports = {
   FARM_PRODUCT_CATEGORIES,
   MANDIS,
   ALL_INDIA_MANDIS,
+  WORLD_GLOBAL_MANDIS,
   VAYAPARI_BUYERS,
   WORLD_PRODUCTS,
   SUBSIDIES,
+  EXTRA_YOJANAS,
   buildMandiCatalog
 };

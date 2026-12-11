@@ -69,8 +69,8 @@ const DEFAULT_DB = {
   },
   otpConfig: {
     provider: 'none',
-    phoneEmailClientId: '',
     fast2smsApiKey: '',
+    twofactorApiKey: '',
     requireOtpOnSignup: true,
     requireOtpOnSignin: true
   }
@@ -247,7 +247,10 @@ function normalizeDbShape(parsed) {
   if (!parsed.otpConfig || typeof parsed.otpConfig !== 'object') {
     parsed.otpConfig = { ...defaultOtp };
   } else {
-    parsed.otpConfig = { ...defaultOtp, ...parsed.otpConfig };
+    const cleanOtp = { ...defaultOtp, ...parsed.otpConfig };
+    if (cleanOtp.provider === 'phone_email') cleanOtp.provider = 'none';
+    delete cleanOtp.phoneEmailClientId;
+    parsed.otpConfig = cleanOtp;
   }
   return parsed;
 }
@@ -324,22 +327,25 @@ function getPublicPaymentStatus(db) {
 
 function getEffectiveOtpConfig(db) {
   const saved = (db && db.otpConfig) || {};
-  const phoneEmailClientId = String(process.env.PHONE_EMAIL_CLIENT_ID || saved.phoneEmailClientId || '').trim();
   const fast2smsApiKey = String(process.env.FAST2SMS_API_KEY || saved.fast2smsApiKey || '').trim();
-  const validProviders = new Set(['none', 'phone_email', 'fast2sms']);
+  const twofactorApiKey = String(process.env.TWOFACTOR_API_KEY || saved.twofactorApiKey || '').trim();
+  const validProviders = new Set(['none', 'fast2sms', 'twofactor']);
   let provider = String(process.env.OTP_PROVIDER || saved.provider || 'none').trim().toLowerCase();
-  if (!validProviders.has(provider)) provider = 'none';
-  if (provider === 'none' && !Object.prototype.hasOwnProperty.call(saved, 'provider') && process.env.PHONE_EMAIL_CLIENT_ID) {
-    provider = 'phone_email';
+  if (!validProviders.has(provider)) {
+    provider = twofactorApiKey ? 'twofactor' : (fast2smsApiKey ? 'fast2sms' : 'none');
   }
-  const liveReady = (provider === 'phone_email' && Boolean(phoneEmailClientId)) ||
-    (provider === 'fast2sms' && Boolean(fast2smsApiKey));
+  if (provider === 'none' && !Object.prototype.hasOwnProperty.call(saved, 'provider')) {
+    if (twofactorApiKey) provider = 'twofactor';
+    else if (fast2smsApiKey) provider = 'fast2sms';
+  }
+  const liveReady = (provider === 'fast2sms' && Boolean(fast2smsApiKey)) ||
+    (provider === 'twofactor' && Boolean(twofactorApiKey));
   return {
     provider,
-    phoneEmailClientId,
     fast2smsApiKey,
+    twofactorApiKey,
     requireOtpOnSignup: saved.requireOtpOnSignup !== false,
-    requireOtpOnSignin: saved.requireOtpOnSignin === true,
+    requireOtpOnSignin: saved.requireOtpOnSignin !== false,
     liveReady
   };
 }
@@ -349,15 +355,15 @@ function getPublicOtpStatus(db) {
   return {
     provider: cfg.provider,
     liveReady: cfg.liveReady,
-    phoneEmailClientId: cfg.provider === 'phone_email' ? cfg.phoneEmailClientId : '',
-    phoneEmailClientPreview: maskGatewayKey(cfg.phoneEmailClientId),
     hasFast2smsKey: Boolean(cfg.fast2smsApiKey),
     fast2smsKeyPreview: maskGatewayKey(cfg.fast2smsApiKey),
+    hasTwofactorKey: Boolean(cfg.twofactorApiKey),
+    twofactorKeyPreview: maskGatewayKey(cfg.twofactorApiKey),
     requireOtpOnSignup: cfg.requireOtpOnSignup,
     requireOtpOnSignin: cfg.requireOtpOnSignin,
     envLocked: {
-      phone_email: Boolean(process.env.PHONE_EMAIL_CLIENT_ID),
-      fast2sms: Boolean(process.env.FAST2SMS_API_KEY)
+      fast2sms: Boolean(process.env.FAST2SMS_API_KEY),
+      twofactor: Boolean(process.env.TWOFACTOR_API_KEY)
     }
   };
 }

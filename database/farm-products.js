@@ -1,4 +1,5 @@
 // Comprehensive Verified Indian Agricultural Store & Usage Guide Catalog (100% ICAR / IFFCO / Govt MRP Aligned)
+const { WORLD_EXTRA_PRODUCTS } = require('./global-catalog');
 
 const FARM_PRODUCT_CATEGORIES = [
   'खाद',
@@ -1943,7 +1944,8 @@ const WORLD_PRODUCTS = [
     whenToUse: 'रोपाई के 20–25 दिन बाद पौधे की लता निकलने पर',
     crops: 'करेला, लौकी, गिलकी, खीरा, टमाटर, मटर',
     safetyTip: 'मचान खेती से बरसात में भी 95% साफ और उच्च मंडी भाव वाले फल मिलते हैं।'
-  }
+  },
+  ...WORLD_EXTRA_PRODUCTS
 ];
 
 module.exports = { FARM_PRODUCT_CATEGORIES, WORLD_PRODUCTS };

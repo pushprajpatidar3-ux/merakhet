@@ -1,4 +1,5 @@
 const INDIA_LOCATIONS = require('./india-locations');
+const { WORLD_GLOBAL_MANDIS } = require('./global-catalog');
 
 // State-wise primary agricultural commodities (exact names matching WORLD_CROPS)
 const STATE_CROP_PROFILES = {
@@ -207,6 +208,11 @@ function searchAllIndiaMandis({ query = '', state = '', district = '', tier = ''
   const dtFilter = String(district || '').trim().toLowerCase();
   const tierFilter = String(tier || '').trim().toLowerCase();
   const catFilter = String(category || '').trim();
+  const combinedSource = tierFilter === 'global'
+    ? WORLD_GLOBAL_MANDIS
+    : (tierFilter === 'major' || tierFilter === 'sub')
+      ? ALL_INDIA_MANDIS
+      : [...ALL_INDIA_MANDIS, ...WORLD_GLOBAL_MANDIS];
 
   const cropByName = new Map();
   for (const c of cropsList) {
@@ -221,11 +227,12 @@ function searchAllIndiaMandis({ query = '', state = '', district = '', tier = ''
   };
 
   const matchedMandis = [];
-  for (const m of ALL_INDIA_MANDIS) {
+  for (const m of combinedSource) {
     if (stFilter && m.state.toLowerCase() !== stFilter && m.stateEn.toLowerCase() !== stFilter) continue;
     if (dtFilter && m.district.toLowerCase() !== dtFilter && m.districtEn.toLowerCase() !== dtFilter) continue;
     if (tierFilter === 'major' && m.tier !== 'बड़ी मुख्य मंडी') continue;
     if (tierFilter === 'sub' && m.tier !== 'छोटी / उप-मंडी') continue;
+    if (tierFilter === 'global' && !String(m.tier || '').includes('विश्व मंडी')) continue;
 
     let cropObjs = m.cropsBought.map(name => cropByName.get(name)).filter(Boolean);
     if (catFilter) cropObjs = cropObjs.filter(c => c.cat === catFilter);
@@ -272,7 +279,8 @@ function searchAllIndiaMandis({ query = '', state = '', district = '', tier = ''
   return {
     totalStates: INDIA_LOCATIONS.states.length,
     totalDistricts: INDIA_LOCATIONS.states.reduce((sum, s) => sum + s.districts.length, 0),
-    totalMandis: ALL_INDIA_MANDIS.length,
+    totalGlobalMandis: WORLD_GLOBAL_MANDIS.length,
+    totalMandis: ALL_INDIA_MANDIS.length + WORLD_GLOBAL_MANDIS.length,
     totalMatched: matchedMandis.length,
     mandis: matchedMandis.slice(0, safeLimit)
   };

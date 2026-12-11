@@ -195,6 +195,7 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       mandiMeta: {
         totalCrops: mandiData.totalCrops,
         totalMandis: mandiData.totalMandis,
+        totalGlobalMandis: mandiData.totalGlobalMandis,
         totalStates: mandiData.totalStates,
         totalDistricts: mandiData.totalDistricts,
         categories: mandiData.categories,
@@ -231,16 +232,28 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
 
   if (urlPath === '/api/market/live' && req.method === 'GET') {
     const db = await loadDb({ maxAgeMs: 4000 });
+    const siteAudit = auditAndRepairWebsiteDb(db);
+    if (siteAudit.dbDirty) await saveDb(db);
     const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {
       customMandiPrices: db.customPrices && db.customPrices.mandi,
       limit: 24
     });
+    const hProd = new Set(db.hiddenProductIds || []);
+    const activeProds = applyCustomProductPrices(WORLD_PRODUCTS, db).filter(p => !hProd.has(p.id));
     return sendJson(res, 200, {
       ok: true,
       tickId: marketState.tickId,
       lastUpdated: marketState.lastUpdated,
       agentGuard: agentGuardState,
-      mandiBhav: applyCustomMandiPrices(mandiData.items, db)
+      mandiBhav: applyCustomMandiPrices(mandiData.items, db),
+      mandiMeta: {
+        totalCrops: mandiData.totalCrops,
+        totalMandis: mandiData.totalMandis,
+        totalGlobalMandis: mandiData.totalGlobalMandis,
+        totalStates: mandiData.totalStates,
+        totalDistricts: mandiData.totalDistricts
+      },
+      productRates: activeProds.map(p => ({ id: p.id, price: p.price }))
     }), true;
   }
 

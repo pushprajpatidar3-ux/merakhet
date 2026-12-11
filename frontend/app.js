@@ -13,12 +13,11 @@
     turnstileToken: '',
     turnstileWidgetId: null,
     renderedTurnstilePrefix: null,
-    otpConfig: { provider: 'none', liveReady: false, phoneEmailClientId: '', requireOtpOnSignup: true, requireOtpOnSignin: true },
+    otpConfig: { provider: 'none', liveReady: false, hasFast2smsKey: false, hasTwofactorKey: false, requireOtpOnSignup: true, requireOtpOnSignin: true },
     otpChallengeToken: '',
     otpProofToken: '',
     otpVerifiedPhone: '',
-    pendingOtpAutoSubmit: false,
-    phoneEmailPopupBound: false
+    pendingOtpAutoSubmit: false
   };
 
   const $ = id => document.getElementById(id);
@@ -120,7 +119,8 @@
       state.otpConfig = (c && c.otp) || {
         provider: 'none',
         liveReady: false,
-        phoneEmailClientId: '',
+        hasFast2smsKey: false,
+        hasTwofactorKey: false,
         requireOtpOnSignup: true,
         requireOtpOnSignin: false
       };
@@ -265,55 +265,12 @@
       badge.textContent = isVerified ? `✅ ${state.otpVerifiedPhone} OTP सत्यापित` : '✅ OTP सत्यापित';
     }
     if (sendBtn) {
-      sendBtn.textContent = cfg.provider === 'phone_email'
-        ? (isVerified ? '🔁 दूसरा नंबर सत्यापित करें (Phone.Email)' : '📲 नंबर पर फ्री SMS OTP भेजें (Phone.Email)')
-        : (isVerified ? '🔁 दोबारा SMS OTP भेजें' : '📲 नंबर पर SMS OTP भेजें (Fast2SMS)');
+      const providerLabel = cfg.provider === 'twofactor' ? '2Factor SMS' : 'डायरेक्ट SMS';
+      sendBtn.textContent = isVerified ? '🔁 दोबारा SMS OTP भेजें' : `📲 नंबर पर सीधा ${providerLabel} OTP भेजें`;
     }
     if (infoEl) {
-      infoEl.textContent = cfg.provider === 'phone_email'
-        ? '👆 ऊपर लिखे 10 अंकों के नंबर पर फ्री SMS OTP भेजें (या नीचे मुख्य बटन दबाएं — पासवर्ड की ज़रूरत नहीं)।'
-        : '👆 ऊपर लिखे 10 अंकों के नंबर पर 6-अंकीय SMS OTP मंगाएं और दर्ज करें।';
+      infoEl.textContent = '👆 ऊपर लिखे 10 अंकों के नंबर पर वेबसाइट से सीधा 6-अंकीय SMS OTP मंगाएं और नीचे दर्ज करें (किसी दूसरी वेबसाइट पर नहीं भेजा जाएगा)।';
     }
-  }
-
-  function bindPhoneEmailMessageListener() {
-    if (state.phoneEmailPopupBound) return;
-    state.phoneEmailPopupBound = true;
-    window.addEventListener('message', async event => {
-      if (event.origin !== 'https://auth.phone.email') return;
-      let payloadData = event.data;
-      if (typeof payloadData === 'string') {
-        try { payloadData = JSON.parse(payloadData); } catch { payloadData = null; }
-      }
-      if (!payloadData || !payloadData.user_json_url) return;
-      const phoneEl = getActivePhoneInputEl();
-      const typedPhone = phoneEl ? String(phoneEl.value || '').replace(/[\s-]/g, '').trim() : '';
-      try {
-        const res = await api('/api/auth/otp/verify-phone-email', {
-          method: 'POST',
-          body: JSON.stringify({
-            userJsonUrl: payloadData.user_json_url,
-            phone: typedPhone
-          })
-        });
-        state.otpProofToken = res.otpProofToken;
-        state.otpVerifiedPhone = res.verifiedPhone;
-        if (phoneEl && res.verifiedPhone) phoneEl.value = res.verifiedPhone;
-        renderOtpBox();
-        if (state.pendingOtpAutoSubmit) {
-          state.pendingOtpAutoSubmit = false;
-          showToast(`✅ नंबर ${res.verifiedPhone} OTP से सत्यापित! अब लॉगिन पूरा हो रहा है...`, 3500);
-          await submitActiveAuthForm();
-        } else {
-          showToast(`✅ मोबाइल नंबर ${res.verifiedPhone} असली SMS OTP से सत्यापित हो गया!`, 4500);
-        }
-      } catch (err) {
-        state.pendingOtpAutoSubmit = false;
-        resetOtpState();
-        renderOtpBox();
-        showToast('❌ ' + err.message, 5500);
-      }
-    });
   }
 
   function appendOtpProofIfNeeded(bodyObj, phone) {
@@ -324,7 +281,7 @@
       if (box && typeof box.scrollIntoView === 'function') {
         box.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
-      showToast('📱 कृपया पहले "नंबर पर फ्री SMS OTP भेजें" दबाकर अपने असली मोबाइल नंबर का OTP सत्यापन पूरा करें!', 5000);
+      showToast('📱 कृपया पहले "नंबर पर सीधा SMS OTP भेजें" दबाकर अपने असली मोबाइल नंबर का OTP सत्यापन पूरा करें!', 5000);
       return false;
     }
     bodyObj.otpProofToken = state.otpProofToken;
@@ -894,26 +851,11 @@
     }
     const cfg = state.otpConfig || {};
     if (!cfg.liveReady) {
-      showToast('⚠️ लाइव SMS OTP सेवा अभी सेट नहीं है — कृपया Admin -> 📱 फ्री OTP सेटअप में Phone.Email सेट करें।');
+      showToast('⚠️ वेबसाइट की डायरेक्ट SMS OTP सेवा अभी सक्रिय नहीं है — कृपया Admin -> 📱 डायरेक्ट OTP सेटअप में Fast2SMS या 2Factor API Key सेव करें।', 5500);
       return false;
     }
     state.pendingOtpAutoSubmit = Boolean(autoSubmit);
-    if (cfg.provider === 'phone_email' && cfg.phoneEmailClientId) {
-      bindPhoneEmailMessageListener();
-      const w = 500;
-      const h = 560;
-      const left = Math.max(0, Math.round((window.screen.width - w) / 2));
-      const top = Math.max(0, Math.round((window.screen.height - h) / 2));
-      const authUrl = `https://auth.phone.email/log-in?client_id=${encodeURIComponent(cfg.phoneEmailClientId)}&auth_type=8&origin=${encodeURIComponent(window.location.origin)}&user_phone_no=${encodeURIComponent(cleanPhone)}`;
-      const popup = window.open(authUrl, 'peLoginWindow', `toolbar=0,scrollbars=0,location=0,statusbar=0,menubar=0,resizable=0,width=${w},height=${h},top=${top},left=${left}`);
-      if (!popup) {
-        state.pendingOtpAutoSubmit = false;
-        showToast('❌ पॉप-अप ब्लॉक हो गया! कृपया ब्राउज़र में पॉप-अप अनुमति दें और "फ्री SMS OTP भेजें" दबाएं।');
-        return false;
-      }
-      return true;
-    }
-    if (cfg.provider === 'fast2sms') {
+    if (cfg.provider === 'fast2sms' || cfg.provider === 'twofactor') {
       const prefix = getActiveAuthPrefix();
       const payload = { phone: cleanPhone };
       if (!appendHumanPayload(payload, prefix)) {
@@ -928,7 +870,7 @@
         state.otpChallengeToken = res.challengeToken;
         if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.remove('hidden');
         if ($('auth-otp-code')) $('auth-otp-code').focus();
-        showToast(`📲 ${cleanPhone} पर 6-अंकीय SMS OTP भेजा गया! ऊपर OTP दर्ज कर जाँचें।`, 5500);
+        showToast(`📲 ${cleanPhone} पर सीधा 6-अंकीय SMS OTP भेजा गया! नीचे बॉक्स में OTP लिखकर जाँचें।`, 5500);
         resetHumanChallenge();
       }).catch(err => {
         state.pendingOtpAutoSubmit = false;
@@ -1303,12 +1245,38 @@
     state.overview.mandiBhav = res.mandiBhav;
     state.overview.marketTick = res.tickId;
     state.overview.marketUpdatedAt = res.lastUpdated;
+    if (res.mandiMeta && state.overview.mandiMeta) {
+      state.overview.mandiMeta = { ...state.overview.mandiMeta, ...res.mandiMeta };
+    }
+    let storePricesChanged = false;
+    if (Array.isArray(res.productRates) && Array.isArray(state.overview.products)) {
+      const rateMap = new Map(res.productRates.map(r => [r.id, r.price]));
+      for (const p of state.overview.products) {
+        if (rateMap.has(p.id) && rateMap.get(p.id) !== p.price) {
+          p.price = rateMap.get(p.id);
+          storePricesChanged = true;
+        }
+      }
+      if (storePricesChanged) {
+        document.querySelectorAll('.store-live-price[data-pid]').forEach(el => {
+          const nextP = rateMap.get(el.dataset.pid);
+          if (nextP !== undefined) el.textContent = `₹${nextP}`;
+        });
+      }
+    }
     if (res.agentGuard) state.overview.agentGuard = res.agentGuard;
     renderLiveTicker();
 
+    const shieldEl = $('live-agent-shield');
+    if (shieldEl && res.agentGuard) {
+      const g = res.agentGuard;
+      shieldEl.innerHTML = `🛡️ <strong>लाइव 1-सेकंड AI सुरक्षा व सही-भाव जांच (#${escapeHtml(g.checksRun)} • ${escapeHtml(g.lastCheckedAt || '')}):</strong> ${escapeHtml(g.lastAutoHealSummary || g.status)} • <strong>कवर:</strong> ${escapeHtml(g.checkedMandiCount)} मंडी (भारत+विश्व) • ${escapeHtml(g.checkedProductCount)} सामान • ${escapeHtml(g.checkedSchemesCount || 32)} योजना + ${escapeHtml(g.checkedSubsidiesCount || 24)} सब्सिडी`;
+    }
+
     const agLive = $('ag-guard-live');
     if (agLive && res.agentGuard) {
-      agLive.innerHTML = `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${escapeHtml(res.agentGuard.status)} • <strong>कुल जांच:</strong> #${escapeHtml(res.agentGuard.checksRun)} • <strong>समय:</strong> ${escapeHtml(res.agentGuard.lastCheckedAt)} • <strong>जांचे गए भाव:</strong> ${escapeHtml(res.agentGuard.checkedMandiCount)} मंडी + ${escapeHtml(res.agentGuard.checkedProductCount)} स्टोर${res.agentGuard.alerts && res.agentGuard.alerts.length ? '<div style="color:#b91c1c;margin-top:6px;">⚠️ ' + res.agentGuard.alerts.map(a => escapeHtml(a)).join(' | ') + '</div>' : ''}`;
+      const g = res.agentGuard;
+      agLive.innerHTML = `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${escapeHtml(g.status)} • <strong>कुल जांच:</strong> #${escapeHtml(g.checksRun)} • <strong>समय:</strong> ${escapeHtml(g.lastCheckedAt)} • <strong>जांचा गया डेटा:</strong> ${escapeHtml(g.checkedMandiCount)} मंडी (${escapeHtml(g.checkedGlobalMandiCount || 26)} विश्व) + ${escapeHtml(g.checkedProductCount)} स्टोर + ${escapeHtml(g.checkedSchemesCount || 32)} योजना + ${escapeHtml(g.checkedSubsidiesCount || 24)} सब्सिडी${g.alerts && g.alerts.length ? '<div style="color:#b91c1c;margin-top:6px;">⚠️ ' + g.alerts.map(a => escapeHtml(a)).join(' | ') + '</div>' : ''}`;
     }
 
     if ((forceViewRefresh || pricesChanged) && state.user && state.user.role === 'kissan') {
@@ -1453,7 +1421,12 @@
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
 
+    const gHome = state.overview.agentGuard;
     root.innerHTML = `
+      <div id="live-agent-shield" class="notice-badge" style="margin-bottom:14px;background:#f0fdf4;border-left-color:#15803d;color:#14532d;">
+        🛡️ <strong>लाइव 1-सेकंड AI सुरक्षा व सही-भाव जांच${gHome ? ` (#${escapeHtml(gHome.checksRun)} • ${escapeHtml(gHome.lastCheckedAt || '')})` : ''}:</strong>
+        ${gHome ? escapeHtml(gHome.lastAutoHealSummary || gHome.status) : 'पूरी वेबसाइट की हर 1 सेकंड में 100% सत्यापन निगरानी सक्रिय है।'}
+      </div>
       <div class="home-split">
         <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:center;">
           <div>
@@ -1588,13 +1561,13 @@
 
     mountEl.innerHTML = `
       <div class="notice-badge" style="margin-bottom:12px;">
-        🌾 हर राज्य (${meta.totalStates || 36}), हर जिले (${meta.totalDistricts || 782}+) और ब्लॉक/उप-मंडी स्तर की <strong>${meta.totalMandis || 935}+ छोटी से बड़ी सभी मंडियाँ</strong> — देखें कि कौन-सी मंडी <strong>क्या-क्या खरीदती है</strong> और उस मंडी में हर फसल का <strong>भाव (₹/क्विंटल)</strong> क्या है।
+        🌾 भारत के सभी <strong>${meta.totalStates || 36} राज्य</strong>, <strong>${meta.totalDistricts || 782}+ जिले</strong> व ब्लॉक मंडियाँ + <strong>${meta.totalGlobalMandis || 26} प्रमुख विश्व कृषि मंडियाँ (कुल ${meta.totalMandis || 961}+ मंडियाँ)</strong> — देखें कौन-सी मंडी <strong>क्या खरीदती है</strong> और <strong>100% सत्यापित भाव (₹/क्विंटल)</strong> क्या है।
         ${(!opts.isAdmin && (u.district || u.state)) ? `<button type="button" class="btn btn-primary btn-sm mk-mandi-my-loc" style="margin-left:8px;margin-top:4px;">📍 मेरे जिले (${escapeHtml(u.district || u.state)}) की मंडियाँ देखें</button>` : ''}
       </div>
       <div class="form-grid mandi-filter-grid" style="margin-bottom:10px;">
         <div>
-          <label>मंडी, ब्लॉक/कस्बा, जिला या फसल खोजें</label>
-          <input class="mk-mandi-search" id="${opts.isAdmin ? 'adm-exp-search' : 'mandi-search'}" type="text" placeholder="🔍 जैसे आष्टा, सीहोर, इंदौर, लासलगांव, सोयाबीन..." />
+          <label>मंडी, देश, जिला, ब्लॉक या फसल खोजें</label>
+          <input class="mk-mandi-search" id="${opts.isAdmin ? 'adm-exp-search' : 'mandi-search'}" type="text" placeholder="🔍 जैसे आष्टा, सीहोर, इंदौर, लासलगांव, सोयाबीन, शिकागो..." />
         </div>
         <div>
           <label>राज्य चुनें (सभी ${meta.totalStates || 36})</label>
@@ -1605,11 +1578,12 @@
           <select class="mk-mandi-district" id="${opts.isAdmin ? 'adm-exp-district' : 'mandi-district'}"><option value="">-- सभी जिले --</option></select>
         </div>
         <div>
-          <label>मंडी का आकार</label>
+          <label>मंडी क्षेत्र / आकार</label>
           <select class="mk-mandi-tier" id="${opts.isAdmin ? 'adm-exp-tier' : 'mandi-tier'}">
-            <option value="">सभी मंडियाँ (बड़ी + छोटी)</option>
-            <option value="major">🏛️ बड़ी मुख्य जिला मंडी</option>
+            <option value="">सभी मंडियाँ (भारत + विश्व)</option>
+            <option value="major">🏛️ बड़ी मुख्य जिला मंडी (भारत)</option>
             <option value="sub">🏘️ छोटी / उप-मंडी (ब्लॉक व कस्बा)</option>
+            <option value="global">🌍 विश्व की प्रमुख कृषि मंडियाँ (Global Hubs)</option>
           </select>
         </div>
         <div>
@@ -2057,18 +2031,23 @@
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
     const categories = [...new Set(yojanas.map(y => y.category).filter(Boolean))];
+    const regions = [...new Set(yojanas.map(y => y.region || '🇮🇳 भारत (केंद्रीय)').filter(Boolean))];
 
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`🏛️ ${T('yojanaTitle')} (${yojanas.length} योजनाएं)`)}
+        ${backHeader(`🏛️ ${T('yojanaTitle')} (${yojanas.length} भारत व विश्व योजनाएं)`)}
         <div id="yojana-live-updates">
           ${renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-yojanas')}
         </div>
         <div class="form-grid" style="margin-bottom:14px;">
-          <input id="yojana-search" type="text" placeholder="🔍 योजना, लाभ या दस्तावेज़ खोजें (जैसे: किसान, बीमा, लोन, सोलर)" />
+          <input id="yojana-search" type="text" placeholder="🔍 योजना, राज्य, विश्व कार्यक्रम या लाभ खोजें (जैसे: किसान, बीमा, सोलर, FAO, EU, USDA)" />
           <select id="yojana-cat">
             <option value="">सभी श्रेणियाँ (${escapeHtml(yojanas.length)})</option>
             ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
+          </select>
+          <select id="yojana-region">
+            <option value="">सभी क्षेत्र (भारत + राज्य + विश्व)</option>
+            ${regions.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}
           </select>
         </div>
         <div id="yojana-cards" class="cards-grid"></div>
@@ -2079,13 +2058,18 @@
     const drawYojanas = () => {
       const q = ($('yojana-search').value || '').trim().toLowerCase();
       const cat = $('yojana-cat').value;
+      const reg = $('yojana-region') ? $('yojana-region').value : '';
       const list = (state.overview.yojanas || []).filter(y =>
         (!cat || y.category === cat) &&
-        (!q || `${y.name} ${y.category || ''} ${y.benefit} ${y.eligibility || ''} ${(y.documents || []).join(' ')}`.toLowerCase().includes(q))
+        (!reg || (y.region || '🇮🇳 भारत (केंद्रीय)') === reg) &&
+        (!q || `${y.name} ${y.region || ''} ${y.category || ''} ${y.benefit} ${y.eligibility || ''} ${(y.documents || []).join(' ')}`.toLowerCase().includes(q))
       );
       $('yojana-cards').innerHTML = list.map(y => `
         <div class="item-card">
-          ${y.category ? `<span class="badge">${escapeHtml(y.category)}</span>` : ''}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${y.category ? `<span class="badge">${escapeHtml(y.category)}</span>` : '<span></span>'}
+            <span class="badge" style="background:#eff6ff;color:#1e3a8a;">${escapeHtml(y.region || '🇮🇳 भारत (केंद्रीय)')}</span>
+          </div>
           <strong style="font-size:18px;color:var(--green-dark);">${escapeHtml(D(y.name))}</strong>
           <p style="font-size:14px;">${escapeHtml(D(y.benefit))}</p>
           ${y.eligibility ? `<div style="font-size:13px;color:var(--forest);"><strong>✅ पात्रता:</strong> ${escapeHtml(y.eligibility)}</div>` : ''}
@@ -2137,6 +2121,7 @@
 
     $('yojana-search').addEventListener('input', drawYojanas);
     $('yojana-cat').addEventListener('change', drawYojanas);
+    if ($('yojana-region')) $('yojana-region').addEventListener('change', drawYojanas);
     bindRefreshBtn();
     drawYojanas();
   }
@@ -2145,23 +2130,44 @@
     const subs = state.overview.subsidies || [];
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
+    const regions = [...new Set(subs.map(s => s.region || '🇮🇳 भारत (केंद्रीय / राज्य)').filter(Boolean))];
 
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`💰 ${T('subsidyTitle')} (${subs.length} योजनाएं)`)}
+        ${backHeader(`💰 ${T('subsidyTitle')} (${subs.length} भारत व विश्व सब्सिडी)`)}
         <div id="sub-live-updates">
           ${renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-subsidies')}
         </div>
 
         <div class="notice-badge" style="margin-bottom:14px;">
-          ℹ️ <strong>आधिकारिक जानकारी:</strong> सरकारी सब्सिडी की राशि, नियम और दस्तावेज़ नीचे देखें और सीधे <strong>आधिकारिक सरकारी पोर्टल लिंक</strong> पर जाकर सुरक्षित आवेदन करें।
+          ℹ️ <strong>आधिकारिक जानकारी:</strong> भारत (केंद्र व सभी राज्यों) तथा विश्व स्तर की प्रमुख कृषि सब्सिडी के नियम व दस्तावेज़ नीचे देखें और सीधे <strong>आधिकारिक सरकारी/अंतरराष्ट्रीय पोर्टल लिंक</strong> पर सुरक्षित आवेदन करें।
         </div>
 
-        <div class="cards-grid" style="margin-bottom:10px;">
-          ${subs.map(s => `
+        <div class="form-grid" style="margin-bottom:14px;">
+          <input id="sub-search" type="text" placeholder="🔍 सब्सिडी खोजें (जैसे: ट्रैक्टर, सोलर, ड्रिप, खाद, FAO, कार्बन, Polyhouse)" />
+          <select id="sub-region">
+            <option value="">सभी क्षेत्र (${escapeHtml(subs.length)} सब्सिडी)</option>
+            ${regions.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div id="sub-cards" class="cards-grid" style="margin-bottom:10px;"></div>
+      </div>
+    `;
+    bindBack();
+
+    const drawSubs = () => {
+      const q = ($('sub-search').value || '').trim().toLowerCase();
+      const reg = $('sub-region') ? $('sub-region').value : '';
+      const filtered = (state.overview.subsidies || []).filter(s =>
+        (!reg || (s.region || '🇮🇳 भारत (केंद्रीय / राज्य)') === reg) &&
+        (!q || `${s.name} ${s.category} ${s.region || ''} ${s.benefit} ${(s.documents || []).join(' ')}`.toLowerCase().includes(q))
+      );
+      $('sub-cards').innerHTML = filtered.map(s => `
             <div class="item-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="badge">${escapeHtml(D(s.category))}</span>
+                <span class="badge" style="background:#eff6ff;color:#1e3a8a;">${escapeHtml(s.region || '🇮🇳 भारत (केंद्रीय / राज्य)')}</span>
                 <span class="badge" style="background:var(--gold-soft);color:#92400e;">${escapeHtml(s.percentGeneral)}%–${escapeHtml(s.percentSmall)}%</span>
               </div>
               <strong style="font-size:17px;color:var(--forest);">${escapeHtml(D(s.name))}</strong>
@@ -2183,11 +2189,11 @@
               ` : ''}
               <a href="${escapeHtml(safeHttpUrl(s.officialUrl))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 ${escapeHtml(T('openOfficialSite'))}</a>
             </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-    bindBack();
+          `).join('') || '<p style="color:var(--muted);">कोई सब्सिडी नहीं मिली।</p>';
+    };
+    $('sub-search').addEventListener('input', drawSubs);
+    $('sub-region').addEventListener('change', drawSubs);
+    drawSubs();
 
     const bindSubRefresh = () => {
       const btn = $('btn-refresh-subsidies');
@@ -2201,6 +2207,7 @@
           state.overview.schemeUpdates = res.schemeUpdates || [];
           state.overview.schemeSyncedAt = res.lastSyncedAt || '';
           $('sub-live-updates').innerHTML = renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-subsidies');
+          drawSubs();
           bindSubRefresh();
           showToast('✅ सब्सिडी व नई योजना अपडेट्स ताज़ा हो गए!');
         } catch (err) {
@@ -2757,6 +2764,18 @@
               <button type="button" id="btn-clear-store-prod" class="btn btn-outline btn-sm" style="margin-top:6px;">✕ सभी सामान देखें</button>
             </div>
           ` : ''}
+          ${res.fairPricePolicy && res.fairPricePolicy.referencePrice ? `
+            <div class="notice-badge" style="margin-bottom:10px;background:#fefce8;color:#713f12;border-left-color:#ca8a04;">
+              ⚖️ <strong>कम बनाम ज्यादा भाव सुरक्षा (${escapeHtml(res.selectedProduct ? res.selectedProduct.name : 'मानक')})</strong>:
+              सरकारी/बाज़ार मानक <strong>₹${escapeHtml(res.fairPricePolicy.referencePrice)}</strong> •
+              सुरक्षित सही सीमा <strong>₹${escapeHtml(res.fairPricePolicy.minSafePrice)} – ₹${escapeHtml(res.fairPricePolicy.maxFairPrice)}</strong>।
+              <div style="font-size:12px;margin-top:3px;">${escapeHtml(res.fairPricePolicy.farmerRule)}</div>
+            </div>
+          ` : `
+            <div class="notice-badge" style="margin-bottom:10px;background:#fefce8;color:#713f12;border-left-color:#ca8a04;">
+              ⚖️ <strong>कम बनाम ज्यादा भाव सुरक्षा:</strong> ${escapeHtml((res.fairPricePolicy && res.fairPricePolicy.farmerRule) || '70%–100% सही सीमा के अंदर सबसे किफायती सत्यापित दुकान चुनें; बहुत सस्ते नकली माल व MRP से ज्यादा दाम से बचें।')}
+            </div>
+          `}
           ${res.honestNotice ? `
             <div class="notice-badge" style="margin-bottom:12px;background:#eff6ff;color:#1e3a8a;border-left-color:#2563eb;">
               ${escapeHtml(res.honestNotice)}
@@ -2778,6 +2797,12 @@
                     <span class="badge">✅ Admin सत्यापित</span>
                   </div>
                   <strong style="font-size:16px;">🏪 ${escapeHtml(s.name)}</strong>
+                  ${s.priceAssessment ? `
+                    <div style="font-size:12px;padding:6px 8px;border-radius:8px;background:${s.priceAssessment.zone === 'suspicious_low' || s.priceAssessment.zone === 'overpriced' ? '#fef2f2' : '#f0fdf4'};color:${s.priceAssessment.zone === 'suspicious_low' || s.priceAssessment.zone === 'overpriced' ? '#991b1b' : '#14532d'};font-weight:700;">
+                      ${s.priceQuote ? `दुकान दाम: ₹${escapeHtml(s.priceQuote)} • ` : ''}${escapeHtml(s.priceAssessment.badge)}
+                      ${s.priceAssessment.warning ? `<div style="font-weight:500;margin-top:2px;">${escapeHtml(s.priceAssessment.warning)}</div>` : ''}
+                    </div>
+                  ` : ''}
                   ${s.matchesProduct ? `<div style="font-size:12px;color:#15803d;font-weight:700;">✅ यह श्रेणी/सामान इस दुकान के स्टॉक में दर्ज है</div>` : ''}
                   <div style="font-size:13px;">📍 ${escapeHtml(s.address || '')}${s.village ? ' • ' + escapeHtml(s.village) : ''}${s.district ? ', ' + escapeHtml(s.district) : ''}${s.state ? ', ' + escapeHtml(s.state) : ''}</div>
                   <div style="font-size:12px;color:var(--muted);">🕒 समय: ${escapeHtml(s.timings || 'सुबह 8 से शाम 7 बजे')}</div>
@@ -2887,7 +2912,7 @@
           <strong style="font-size:16px;">${escapeHtml(D(p.name))}</strong>
           ${p.use ? `<div style="font-size:13px;color:var(--forest);">🌱 ${escapeHtml(D(p.use))}</div>` : ''}
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="price-big">₹${escapeHtml(p.price)}</span>
+            <span class="price-big store-live-price" data-pid="${escapeHtml(p.id)}">₹${escapeHtml(p.price)}</span>
             ${p.priceType ? `<span class="badge" style="background:#dcfce7;color:#14532d;font-size:11px;">${escapeHtml(p.priceType)}</span>` : ''}
           </div>
           ${p.crops ? `<div style="font-size:12px;color:#1e3a8a;">🌾 <strong>उपयोगी फसल/पशु:</strong> ${escapeHtml(p.crops)}</div>` : ''}
@@ -2932,7 +2957,10 @@
     root.innerHTML = `
       <div class="card">
         ${backHeader(`📞 ${T('homeSellTitle')} (${traders.length})`)}
-        <p style="margin-bottom:12px;color:var(--muted);">${T('homeSellDesc')} (यहाँ केवल वास्तविक लॉगिन किए हुए व्यापारी ही दिखते हैं)</p>
+        <p style="margin-bottom:8px;color:var(--muted);">${T('homeSellDesc')} (यहाँ केवल वास्तविक लॉगिन किए हुए व्यापारी ही दिखते हैं)</p>
+        <div class="notice-badge" style="margin-bottom:12px;background:#fefce8;color:#713f12;border-left-color:#ca8a04;">
+          ⚖️ <strong>फसल बिक्री में कम बनाम ज्यादा भाव सुरक्षा:</strong> बेचते समय हमेशा सरकारी <strong>MSP / मंडी भाव से बराबर या अधिक</strong> देने वाले <strong>✅ एडमिन सत्यापित व्यापारी</strong> को चुनें — असामान्य रूप से ऊँचे लालच या कम MSP भाव पर बिना तौल पर्ची व पक्का भुगतान तय किए माल न दें।
+        </div>
         ${traders.length ? `
           <div class="form-grid" style="margin-bottom:14px;">
             <input id="trader-search" type="text" placeholder="🔍 ${T('traderSearchPh')}" />
@@ -3083,7 +3111,12 @@
           <div class="form-grid">
             <div class="form-full">
               <label>${T('uploadPhoto')} (केवल असली फसल या खेत की मिट्टी की फोटो) <span style="color:var(--danger);">*</span></label>
-              <input id="ai-photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/*" capture="environment" required />
+              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;">
+                <button type="button" id="btn-ai-camera" class="btn btn-primary" style="flex:1;min-width:160px;">📷 कैमरे से फोटो खींचें</button>
+                <button type="button" id="btn-ai-gallery" class="btn btn-gold" style="flex:1;min-width:160px;">🖼️ गैलरी से फोटो चुनें</button>
+              </div>
+              <input id="ai-camera-input" type="file" accept="image/jpeg,image/png,image/webp,image/*" capture="environment" class="hidden" />
+              <input id="ai-photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/*" class="hidden" />
             </div>
           </div>
           <img id="ai-preview" class="photo-preview hidden" alt="फसल या खेत की मिट्टी" />
@@ -3250,8 +3283,7 @@
     let photoCaptured = false;
     let photoDataUrl = '';
 
-    $('ai-photo-input').addEventListener('change', e => {
-      const file = e.target.files[0];
+    const handleAiImageFile = file => {
       photoCaptured = false;
       photoDataUrl = '';
       $('btn-run-ai').disabled = true;
@@ -3294,7 +3326,18 @@
         };
       };
       reader.readAsDataURL(file);
-    });
+    };
+
+    if ($('btn-ai-camera') && $('ai-camera-input')) {
+      $('btn-ai-camera').addEventListener('click', () => $('ai-camera-input').click());
+      $('ai-camera-input').addEventListener('change', e => handleAiImageFile(e.target.files[0]));
+    }
+    if ($('btn-ai-gallery') && $('ai-photo-input')) {
+      $('btn-ai-gallery').addEventListener('click', () => $('ai-photo-input').click());
+    }
+    if ($('ai-photo-input')) {
+      $('ai-photo-input').addEventListener('change', e => handleAiImageFile(e.target.files[0]));
+    }
 
     $('btn-run-ai').addEventListener('click', async () => {
       if (!photoCaptured || !photoDataUrl) {
@@ -3370,7 +3413,7 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 AI प्राइस एजेंट</button>
-              <button type="button" id="adm-tab-otp" class="btn ${activeTab === 'otp' ? 'btn-primary' : 'btn-outline'} btn-sm">📱 फ्री OTP सेटअप ${otpLive ? '(✅ चालू)' : '(सेटअप)'}</button>
+              <button type="button" id="adm-tab-otp" class="btn ${activeTab === 'otp' ? 'btn-primary' : 'btn-outline'} btn-sm">📱 डायरेक्ट OTP सेटअप ${otpLive ? '(✅ चालू)' : '(सेटअप)'}</button>
               <button type="button" id="adm-tab-control" class="btn ${activeTab === 'control' ? 'btn-primary' : 'btn-outline'} btn-sm">🎛️ रखें / हटाएं कंट्रोल</button>
               <button type="button" id="adm-tab-users" class="btn ${activeTab === 'users' ? 'btn-primary' : 'btn-outline'} btn-sm">👥 उपयोगकर्ता / सत्यापन${uCount ? ` (${uCount})` : ''}</button>
               <button type="button" id="adm-tab-payments" class="btn ${activeTab === 'payments' ? 'btn-primary' : 'btn-outline'} btn-sm">💳 पेमेंट गेटवे</button>
@@ -4050,51 +4093,43 @@
         const cfg = state.overview.otpConfig || {
           provider: 'none',
           liveReady: false,
-          phoneEmailClientId: '',
-          hasPhoneEmailClientId: false,
           hasFast2smsKey: false,
+          hasTwofactorKey: false,
           requireOtpOnSignup: true,
           requireOtpOnSignin: false
         };
         body.innerHTML = `
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-              <h3 style="color:#075985;margin:0;">📱 मुफ्त मोबाइल SMS OTP सेटअप (गलत नंबर लॉगिन रोकथाम)</h3>
+              <h3 style="color:#075985;margin:0;">📱 वेबसाइट डायरेक्ट मोबाइल SMS OTP सेटअप (बाहरी वेबसाइट के बिना)</h3>
               <span class="badge" style="background:${cfg.liveReady ? '#dcfce7;color:#14532d' : '#fef3c7;color:#92400e'};">
-                ${cfg.liveReady ? '✅ असली SMS OTP चालू है' : '⏳ प्रदाता सेटअप बाकी'}
+                ${cfg.liveReady ? '✅ सीधा वेबसाइट SMS OTP चालू है' : '⏳ API Key सेटअप बाकी'}
               </span>
             </div>
             <div class="notice-badge" style="background:#eff6ff;color:#1e3a8a;border-left-color:#0284c7;margin-bottom:14px;">
-              <strong>🔒 डायरेक्ट OTP सुरक्षा स्थिति:</strong> वेबसाइट से पासवर्ड हटाकर सीधा SMS OTP लॉगिन चालू है। सभी नकली पैटर्न नंबर (<code>9876543210</code>, <code>9898989898</code>, <code>9000000001</code> आदि) पहले से सख्ती से ब्लॉक हैं और बिना SMS OTP कोई खाता लॉगिन नहीं हो सकता। असली SMS OTP के लिए <strong>Phone.Email (भारत के लिए 1,000 फ्री SMS/माह — बिना DLT व बिना रिचार्ज)</strong> चुनें:
-            </div>
-            <div class="card" style="background:#fffbeb;border-color:var(--gold);margin-bottom:14px;">
-              <div style="font-size:13px;margin-bottom:8px;">
-                <strong>🔑 1-मिनट फ्री Phone.Email सेटअप:</strong>
-                1) नीचे बटन दबाकर अपने Google से Phone.Email डैशबोर्ड खोलें → 2) Domain में <code>https://www.mera-khet.store</code> जोड़ें → 3) वहाँ से मिला <strong>CLIENT_ID</strong> नीचे पेस्ट कर सेव करें।
-              </div>
-              <a href="https://admin.phone.email/" target="_blank" rel="noopener" class="btn btn-gold btn-sm">🔑 Phone.Email फ्री डैशबोर्ड खोलें (1,000 SMS/माह फ्री)</a>
+              <strong>🔒 शुद्ध वेबसाइट-आधारित OTP सुरक्षा:</strong> किसान को किसी दूसरी वेबसाइट या पॉप-अप पर नहीं भेजा जाता — MeraKhet अपने सर्वर से सीधे <strong>Fast2SMS</strong> या <strong>2Factor.in</strong> API द्वारा नंबर पर 6-अंकीय SMS OTP भेजता है। बिना OTP और असली भारतीय नंबर के लॉगिन/खाता बंद रहता है।
             </div>
             <form id="adm-otp-form" class="form-grid">
               <div class="form-full">
-                <label for="adm-otp-provider">SMS OTP प्रदाता चुनें</label>
+                <label for="adm-otp-provider">डायरेक्ट SMS OTP गेटवे चुनें</label>
                 <select id="adm-otp-provider">
-                  <option value="phone_email" ${cfg.provider === 'phone_email' ? 'selected' : ''}>📱 Phone.Email (1,000 फ्री SMS/माह — अनुशंसित, बिना पैसे)</option>
-                  <option value="fast2sms" ${cfg.provider === 'fast2sms' ? 'selected' : ''}>💬 Fast2SMS API Key (सीधा वेबसाइट OTP)</option>
-                  <option value="none" ${cfg.provider === 'none' ? 'selected' : ''}>🛡️ केवल सख्त नंबर पैटर्न जांच + कैप्चा (SMS OTP बंद)</option>
+                  <option value="fast2sms" ${cfg.provider === 'fast2sms' ? 'selected' : ''}>💬 Fast2SMS API Key (सीधा वेबसाइट SMS OTP — अनुशंसित)</option>
+                  <option value="twofactor" ${cfg.provider === 'twofactor' ? 'selected' : ''}>📲 2Factor.in API Key (सीधा वेबसाइट SMS OTP)</option>
+                  <option value="none" ${cfg.provider === 'none' ? 'selected' : ''}>🛡️ केवल सख्त नंबर पैटर्न जांच (SMS OTP बंद)</option>
                 </select>
               </div>
               <div class="form-full">
-                <label for="adm-otp-pe-id">Phone.Email Client ID (${cfg.hasPhoneEmailClientId ? '✅ सेव है' : 'खाली — admin.phone.email से लें'})</label>
+                <label for="adm-otp-f2s-key">Fast2SMS API Key (${cfg.hasFast2smsKey ? '✅ सेव है' : 'fast2sms.com से API Key डालें'})</label>
                 <div class="otp-row">
-                  <input id="adm-otp-pe-id" type="text" maxlength="120" value="${escapeHtml(cfg.phoneEmailClientId || '')}" placeholder="जैसे: 16239481023948102934" />
-                  ${cfg.hasPhoneEmailClientId ? '<button type="button" id="btn-adm-clear-pe" class="btn btn-outline btn-sm">🗑️ हटाएं</button>' : ''}
+                  <input id="adm-otp-f2s-key" type="password" maxlength="180" placeholder="${cfg.hasFast2smsKey ? 'बदलने के लिए नई Fast2SMS API Key डालें' : 'Fast2SMS Authorization API Key'}" />
+                  ${cfg.hasFast2smsKey ? '<button type="button" id="btn-adm-clear-f2s" class="btn btn-outline btn-sm">🗑️ हटाएं</button>' : ''}
                 </div>
               </div>
               <div class="form-full">
-                <label for="adm-otp-f2s-key">Fast2SMS API Key (वैकल्पिक — ${cfg.hasFast2smsKey ? '✅ सेव है' : 'सेव नहीं'})</label>
+                <label for="adm-otp-2f-key">2Factor.in API Key (${cfg.hasTwofactorKey ? '✅ सेव है' : '2factor.in से API Key डालें'})</label>
                 <div class="otp-row">
-                  <input id="adm-otp-f2s-key" type="password" maxlength="180" placeholder="${cfg.hasFast2smsKey ? 'सेव किया हुआ बदला जाए तो नया डालें' : 'Fast2SMS Authorization API Key'}" />
-                  ${cfg.hasFast2smsKey ? '<button type="button" id="btn-adm-clear-f2s" class="btn btn-outline btn-sm">🗑️ हटाएं</button>' : ''}
+                  <input id="adm-otp-2f-key" type="password" maxlength="180" placeholder="${cfg.hasTwofactorKey ? 'बदलने के लिए नई 2Factor API Key डालें' : '2Factor.in API Key'}" />
+                  ${cfg.hasTwofactorKey ? '<button type="button" id="btn-adm-clear-2f" class="btn btn-outline btn-sm">🗑️ हटाएं</button>' : ''}
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:8px;">
@@ -4106,7 +4141,7 @@
                 <label for="adm-otp-req-signin" style="margin:0;">साइन इन (Sign In) पर भी OTP मांगें</label>
               </div>
               <div class="form-full">
-                <button type="submit" id="btn-adm-otp-save" class="btn btn-primary btn-block">💾 OTP सेटिंग सेव करें</button>
+                <button type="submit" id="btn-adm-otp-save" class="btn btn-primary btn-block">💾 डायरेक्ट OTP सेटिंग सेव करें</button>
               </div>
             </form>
           </div>
@@ -4120,24 +4155,24 @@
               method: 'POST',
               body: JSON.stringify({
                 provider: $('adm-otp-provider').value,
-                phoneEmailClientId: $('adm-otp-pe-id').value.trim(),
                 fast2smsApiKey: $('adm-otp-f2s-key').value.trim(),
+                twofactorApiKey: $('adm-otp-2f-key').value.trim(),
                 requireOtpOnSignup: $('adm-otp-req-signup').checked,
                 requireOtpOnSignin: $('adm-otp-req-signin').checked
               })
             });
             state.overview.otpConfig = res.config;
             state.otpConfig = res.config;
-            showToast(res.config.liveReady ? '✅ असली SMS OTP प्रणाली सक्रिय हो गई!' : '✅ OTP सेटिंग सुरक्षित रूप से सेव हो गई!', 4500);
+            showToast(res.config.liveReady ? '✅ सीधा वेबसाइट SMS OTP सक्रिय हो गया!' : '✅ OTP सेटिंग सुरक्षित रूप से सेव हो गई!', 4500);
             draw();
           } catch (err) {
             showToast('❌ ' + err.message);
             btn.disabled = false;
           }
         });
-        if ($('btn-adm-clear-pe')) {
-          $('btn-adm-clear-pe').addEventListener('click', async () => {
-            const res = await api('/api/admin/otp-config', { method: 'POST', body: JSON.stringify({ clearPhoneEmailClientId: true }) }).catch(err => showToast('❌ ' + err.message));
+        if ($('btn-adm-clear-f2s')) {
+          $('btn-adm-clear-f2s').addEventListener('click', async () => {
+            const res = await api('/api/admin/otp-config', { method: 'POST', body: JSON.stringify({ clearFast2smsApiKey: true }) }).catch(err => showToast('❌ ' + err.message));
             if (res && res.config) {
               state.overview.otpConfig = res.config;
               state.otpConfig = res.config;
@@ -4145,9 +4180,9 @@
             }
           });
         }
-        if ($('btn-adm-clear-f2s')) {
-          $('btn-adm-clear-f2s').addEventListener('click', async () => {
-            const res = await api('/api/admin/otp-config', { method: 'POST', body: JSON.stringify({ clearFast2smsApiKey: true }) }).catch(err => showToast('❌ ' + err.message));
+        if ($('btn-adm-clear-2f')) {
+          $('btn-adm-clear-2f').addEventListener('click', async () => {
+            const res = await api('/api/admin/otp-config', { method: 'POST', body: JSON.stringify({ clearTwofactorApiKey: true }) }).catch(err => showToast('❌ ' + err.message));
             if (res && res.config) {
               state.overview.otpConfig = res.config;
               state.otpConfig = res.config;

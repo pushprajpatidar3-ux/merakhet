@@ -18,7 +18,7 @@ const {
   verifyOtpChallengeAndIssueProof,
   createOtpProofToken,
   verifyOtpProofToken,
-  verifyPhoneEmailJsonUrl,
+  sendDirectSmsOtp,
   verifyAuthOtpRequirement
 } = require(path.join(WORKSPACE, 'backend', 'otp'));
 
@@ -54,30 +54,41 @@ async function testPasswordSecurityUnit() {
   const replayProof = verifyOtpProofToken(otpSecret, { otpProofToken: okVerify.otpProofToken, phone: '9826500777' });
   assert.strictEqual(replayProof.ok, false, 'OTP proof token must be single-use');
 
-  const ssrfRes = await verifyPhoneEmailJsonUrl({
-    userJsonUrl: 'https://evil.example.com/fake-user.json',
-    expectedPhone: '9826500888',
-    secret: otpSecret
-  });
-  assert.strictEqual(ssrfRes.ok, false, 'Untrusted Phone.Email URL origin must fail SSRF guard');
+  // Direct in-website SMS OTP sending unit tests (Fast2SMS + 2Factor, zero external popup site)
+  const unconfSms = await sendDirectSmsOtp({ cfg: { provider: 'none' }, phone: '9826500888', otpCode: '654321' });
+  assert.strictEqual(unconfSms.ok, false);
 
-  const peRes = await verifyPhoneEmailJsonUrl({
-    userJsonUrl: 'https://user.phone.email/user_abc123.json',
-    expectedPhone: '9826500888',
-    secret: otpSecret,
-    fetchFn: async () => ({
-      ok: true,
-      json: async () => ({ user_country_code: '+91', user_phone_number: '9826500888' })
-    })
+  let seenF2sAuth = '';
+  const f2sRes = await sendDirectSmsOtp({
+    cfg: { provider: 'fast2sms', fast2smsApiKey: 'test-f2s-secret' },
+    phone: '9826500888',
+    otpCode: '654321',
+    fetchFn: async (_url, opts) => {
+      seenF2sAuth = opts.headers.authorization;
+      return { ok: true, json: async () => ({ return: true, request_id: 'f2s-ok' }) };
+    }
   });
-  assert.strictEqual(peRes.ok, true);
-  assert.strictEqual(peRes.verifiedPhone, '9826500888');
-  assert.strictEqual(verifyOtpProofToken(otpSecret, { otpProofToken: peRes.otpProofToken, phone: '9826500888' }).ok, true);
+  assert.strictEqual(f2sRes.ok, true);
+  assert.strictEqual(seenF2sAuth, 'test-f2s-secret');
+
+  let seen2fUrl = '';
+  const twofRes = await sendDirectSmsOtp({
+    cfg: { provider: 'twofactor', twofactorApiKey: 'test-2f-secret' },
+    phone: '9826500888',
+    otpCode: '654321',
+    fetchFn: async url => {
+      seen2fUrl = String(url);
+      return { ok: true, json: async () => ({ Status: 'Success', Details: '2f-ok' }) };
+    }
+  });
+  assert.strictEqual(twofRes.ok, true);
+  assert(seen2fUrl.includes('2factor.in') && seen2fUrl.includes('919826500888') && seen2fUrl.includes('654321'));
+
   const directProof = createOtpProofToken(otpSecret, '9826500991');
   assert.strictEqual(verifyOtpProofToken(otpSecret, { otpProofToken: directProof, phone: '9826500991' }).ok, true);
 
   // Direct OTP fail-closed verification checks (when no password is provided)
-  const fakeOtpDb = { sessionSecret: otpSecret, otpConfig: { provider: 'phone_email', phoneEmailClientId: '17737450590807250825', requireOtpOnSignup: true, requireOtpOnSignin: false } };
+  const fakeOtpDb = { sessionSecret: otpSecret, otpConfig: { provider: 'fast2sms', fast2smsApiKey: 'test-f2s-secret', requireOtpOnSignup: true, requireOtpOnSignin: false } };
   assert.strictEqual(verifyAuthOtpRequirement(fakeOtpDb, {}, '9826500992', 'signin', { hasPassword: false }).ok, false, 'Passwordless signin without OTP must fail closed even if requireOtpOnSignin is false');
   const reqProof = createOtpProofToken(otpSecret, '9826500992');
   const okReq = verifyAuthOtpRequirement(fakeOtpDb, { otpProofToken: reqProof }, '9826500992', 'signin', { hasPassword: false });
@@ -131,13 +142,23 @@ async function testAuthHttpFlows() {
     // 1. HTML & JS checks — direct passwordless OTP forms for Kissan/Vayapari, PIN kept for Admin
     const html = await (await fetch(`${baseUrl}/`)).text();
     const appJs = await (await fetch(`${baseUrl}/app.js`)).text();
-    for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password', 'si-password', 'k-password', 'v-password', 'toggle-pw-btn', 'k-pw-status', 'v-pw-status']) {
+    for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password', 'si-password', 'k-password', 'v-password', 'toggle-pw-btn', 'k-pw-status', 'v-pw-status', 'phone.email', 'phoneEmail']) {
       assert(!html.includes(removed), `HTML must not contain ${removed}`);
     }
-    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'डायरेक्ट मोबाइल OTP सत्यापन']) {
+    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'auth-otp-code', 'वेबसाइट से सीधा मोबाइल OTP सत्यापन']) {
       assert(html.includes(present), `HTML must contain ${present}`);
     }
-    assert(appJs.includes('submitActiveAuthForm') && appJs.includes('startOtpFlowForPhone') && !appJs.includes('si-password'), 'Frontend JS must use 1-click Direct OTP auth without passwords');
+    assert(
+      appJs.includes('submitActiveAuthForm') &&
+      appJs.includes('startOtpFlowForPhone') &&
+      appJs.includes('btn-ai-camera') &&
+      appJs.includes('btn-ai-gallery') &&
+      appJs.includes('ai-camera-input') &&
+      !appJs.includes('si-password') &&
+      !appJs.includes('phone.email') &&
+      !appJs.includes('peLoginWindow'),
+      'Frontend JS must use pure in-website Direct OTP auth and dual Camera/Gallery inputs without Phone.Email'
+    );
 
     const postJson = async (p, body, headers = {}) => {
       const r = await fetch(`${baseUrl}${p}`, {
@@ -164,13 +185,17 @@ async function testAuthHttpFlows() {
     }, otpHeaders);
     assert.strictEqual(pwlessNoOtpSignin.status, 403, 'Passwordless signin without OTP proof must fail closed with 403');
 
-    // 1c. End-to-end Direct Passwordless OTP Signup & Signin with single-use HMAC otpProofToken
+    // Legacy Phone.Email route must return 404
+    const peGone = await postJson('/api/auth/otp/verify-phone-email', { userJsonUrl: 'https://user.phone.email/test.json' });
+    assert.strictEqual(peGone.status, 404, 'Removed external Phone.Email route must return 404');
+
+    // 1c. End-to-end Direct Passwordless OTP Signup & Signin with single-use HMAC otpProofToken (2Factor provider)
     ch = await getSolvedChallenge(baseUrl);
     const admRes = await postJson('/api/auth/admin-login', { name: 'Owner', pin: '2026', ...ch }, otpHeaders);
     assert.strictEqual(admRes.status, 200);
     await postJson('/api/admin/otp-config', {
-      provider: 'phone_email',
-      phoneEmailClientId: '17737450590807250825',
+      provider: 'twofactor',
+      twofactorApiKey: 'test-2factor-key-1234',
       requireOtpOnSignup: true,
       requireOtpOnSignin: true
     }, { 'x-auth-token': admRes.data.token, ...otpHeaders });
@@ -209,7 +234,7 @@ async function testAuthHttpFlows() {
     }, otpHeaders);
     assert.strictEqual(unregSignin.status, 401);
 
-    await postJson('/api/admin/otp-config', { provider: 'none', clearPhoneEmailClientId: true }, { 'x-auth-token': admRes.data.token, ...otpHeaders });
+    await postJson('/api/admin/otp-config', { provider: 'none', clearTwofactorApiKey: true, clearFast2smsApiKey: true }, { 'x-auth-token': admRes.data.token, ...otpHeaders });
 
     // 2. Legacy API Kissan invalid/fake phones & short (<8 char) password rejected
     ch = await getSolvedChallenge(baseUrl);

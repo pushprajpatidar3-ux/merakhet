@@ -109,52 +109,6 @@ function verifyOtpProofToken(secret, { otpProofToken, phone, consume = true }) {
   return { ok: true, phone: data.p };
 }
 
-async function verifyPhoneEmailJsonUrl({ userJsonUrl, expectedPhone = '', secret, fetchFn = global.fetch }) {
-  let u;
-  try {
-    u = new URL(String(userJsonUrl || '').trim());
-  } catch {
-    return { ok: false, status: 400, error: 'अमान्य Phone.Email सत्यापन URL।' };
-  }
-  if (u.protocol !== 'https:' || u.hostname !== 'user.phone.email' || u.username || u.password || u.port || !/^\/[A-Za-z0-9._-]{4,120}$/.test(u.pathname)) {
-    return { ok: false, status: 400, error: 'सुरक्षा त्रुटि: केवल आधिकारिक https://user.phone.email/ सत्यापन लिंक मान्य है।' };
-  }
-  const replayKey = 'pe:' + crypto.createHash('sha256').update(u.toString()).digest('hex').slice(0, 32);
-  if (consumedOtpNonces.has(replayKey)) {
-    return { ok: false, status: 409, error: 'यह Phone.Email OTP सत्यापन पहले ही उपयोग हो चुका है — कृपया दोबारा सत्यापित करें।' };
-  }
-  if (typeof fetchFn !== 'function') {
-    return { ok: false, status: 503, error: 'नेटवर्क सत्यापन सेवा उपलब्ध नहीं है।' };
-  }
-  let data;
-  try {
-    const res = await fetchFn(u.toString(), { signal: AbortSignal.timeout(10000) });
-    if (!res.ok) return { ok: false, status: 502, error: 'Phone.Email से सत्यापन विवरण लोड नहीं हो सका।' };
-    data = await res.json();
-  } catch {
-    return { ok: false, status: 502, error: 'Phone.Email सर्वर से संपर्क नहीं हो सका — कृपया पुनः प्रयास करें।' };
-  }
-  const ccDigits = String((data && data.user_country_code) || '').replace(/[^\d]/g, '');
-  const phoneDigits = String((data && data.user_phone_number) || '').replace(/[^\d]/g, '').slice(-10);
-  if (ccDigits && ccDigits !== '91') {
-    return { ok: false, status: 400, error: 'केवल भारतीय (+91) मोबाइल नंबर ही मान्य हैं।' };
-  }
-  if (!isValidIndianPhone(phoneDigits)) {
-    return { ok: false, status: 400, error: 'OTP से मिला मोबाइल नंबर अमान्य या नकली पैटर्न का है — कृपया असली भारतीय नंबर उपयोग करें।' };
-  }
-  const cleanExpected = String(expectedPhone || '').replace(/[\s-]/g, '').trim();
-  if (cleanExpected && cleanExpected !== phoneDigits) {
-    return { ok: false, status: 400, error: `OTP नंबर (+91 ${phoneDigits}) फॉर्म के नंबर (${cleanExpected}) से मेल नहीं खाता।` };
-  }
-  pruneOtpMap();
-  consumedOtpNonces.set(replayKey, Date.now() + PROOF_TTL_MS);
-  return {
-    ok: true,
-    verifiedPhone: phoneDigits,
-    otpProofToken: createOtpProofToken(secret, phoneDigits)
-  };
-}
-
 async function sendFast2SmsOtp({ apiKey, phone, otpCode, fetchFn = global.fetch }) {
   if (!apiKey) return { ok: false, status: 503, error: 'Fast2SMS API कुंजी सेट नहीं है।' };
   try {
@@ -183,6 +137,44 @@ async function sendFast2SmsOtp({ apiKey, phone, otpCode, fetchFn = global.fetch 
   }
 }
 
+async function sendTwoFactorOtp({ apiKey, phone, otpCode, fetchFn = global.fetch }) {
+  if (!apiKey) return { ok: false, status: 503, error: '2Factor.in API कुंजी सेट नहीं है।' };
+  const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
+  const url = `https://2factor.in/API/V1/${encodeURIComponent(apiKey)}/SMS/+91${encodeURIComponent(cleanPhone)}/${encodeURIComponent(otpCode)}`;
+  try {
+    const r = await fetchFn(url, {
+      method: 'GET',
+      signal: AbortSignal.timeout(10000)
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data || String(data.Status || '').toLowerCase() !== 'success') {
+      return { ok: false, status: 502, error: `2Factor SMS OTP विफल: ${(data && data.Details) || r.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, status: 502, error: `2Factor SMS सेवा से संपर्क नहीं हो सका: ${err.message}` };
+  }
+}
+
+async function sendDirectSmsOtp({ cfg, phone, otpCode, fetchFn = global.fetch }) {
+  const hasActiveKey = Boolean(
+    cfg &&
+    (cfg.liveReady ||
+      (cfg.provider === 'twofactor' && cfg.twofactorApiKey) ||
+      (cfg.provider === 'fast2sms' && cfg.fast2smsApiKey))
+  );
+  if (!hasActiveKey) {
+    return { ok: false, status: 503, error: 'डायरेक्ट SMS OTP सेवा सक्रिय नहीं है — कृपया Admin में Fast2SMS या 2Factor.in कुंजी सेट करें।' };
+  }
+  if (cfg.provider === 'twofactor') {
+    return sendTwoFactorOtp({ apiKey: cfg.twofactorApiKey, phone, otpCode, fetchFn });
+  }
+  if (cfg.provider === 'fast2sms') {
+    return sendFast2SmsOtp({ apiKey: cfg.fast2smsApiKey, phone, otpCode, fetchFn });
+  }
+  return { ok: false, status: 503, error: 'अमान्य SMS OTP प्रदाता कॉन्फ़िगरेशन।' };
+}
+
 function verifyAuthOtpRequirement(db, body, phone, mode = 'signup', { hasPassword = false } = {}) {
   const cfg = getEffectiveOtpConfig(db);
   const rawProof = String((body && body.otpProofToken) || '').trim();
@@ -197,7 +189,7 @@ function verifyAuthOtpRequirement(db, body, phone, mode = 'signup', { hasPasswor
       return { ok: true, otpVerified: true };
     }
     if (!hasPassword) {
-      return { ok: false, status: 403, error: 'मोबाइल OTP सत्यापन आवश्यक है — कृपया पहले OTP से अपना नंबर सत्यापित करें।' };
+      return { ok: false, status: 403, error: 'मोबाइल OTP सत्यापन आवश्यक है — कृपया अपने मोबाइल पर आया OTP दर्ज करें (या Admin में Fast2SMS / 2Factor API कुंजी जोड़ें)।' };
     }
     return { ok: true, otpVerified: false };
   }
@@ -222,7 +214,8 @@ module.exports = {
   verifyOtpChallengeAndIssueProof,
   createOtpProofToken,
   verifyOtpProofToken,
-  verifyPhoneEmailJsonUrl,
   sendFast2SmsOtp,
+  sendTwoFactorOtp,
+  sendDirectSmsOtp,
   verifyAuthOtpRequirement
 };

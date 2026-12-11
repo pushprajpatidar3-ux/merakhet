@@ -7,8 +7,8 @@ const WORKSPACE = path.resolve(__dirname, '..');
 const DB_FILE = path.join(WORKSPACE, 'database', 'db.json');
 
 const { DEFAULT_DB } = require(path.join(WORKSPACE, 'database', 'db'));
-const { STATIC_CATALOG, fetchLiveWeather, buildChatbotReply } = require(path.join(WORKSPACE, 'backend', 'services'));
-const { SUBSIDIES, WORLD_CROPS, ALL_INDIA_MANDIS, buildMandiCatalog, MSP_SCHEDULE } = require(path.join(WORKSPACE, 'database', 'catalog'));
+const { STATIC_CATALOG, fetchLiveWeather, buildChatbotReply, evaluateFairPriceOffer } = require(path.join(WORKSPACE, 'backend', 'services'));
+const { SUBSIDIES, WORLD_CROPS, ALL_INDIA_MANDIS, WORLD_GLOBAL_MANDIS, buildMandiCatalog, MSP_SCHEDULE } = require(path.join(WORKSPACE, 'database', 'catalog'));
 const { FARM_PRODUCT_CATEGORIES, WORLD_PRODUCTS } = require(path.join(WORKSPACE, 'database', 'farm-products'));
 
 async function getSolvedChallenge(baseUrl) {
@@ -23,11 +23,11 @@ async function runTests() {
   // 1. Static assertions on catalog & services
   assert.strictEqual(DEFAULT_DB.cropListings.length, 0);
   assert.strictEqual(DEFAULT_DB.vayapariDirectory.length, 0);
-  assert(STATIC_CATALOG.yojanas.length >= 14, 'Expected 14+ comprehensive govt schemes');
-  assert(SUBSIDIES.length >= 10, 'Expected 10+ govt subsidies');
+  assert(STATIC_CATALOG.yojanas.length >= 32, 'Expected 32+ India & World govt schemes');
+  assert(SUBSIDIES.length >= 24, 'Expected 24+ India & World subsidies');
   assert(STATIC_CATALOG.guides.length >= 26, 'Expected 26+ crop and livestock disease guides');
   assert(FARM_PRODUCT_CATEGORIES.includes('पशुपालन व डेयरी'), 'Must include livestock & dairy category');
-  assert(WORLD_PRODUCTS.length >= 120, 'Expected 120+ verified All-India farm & livestock items');
+  assert(WORLD_PRODUCTS.length >= 150, 'Expected 150+ verified All-India & Global farm/livestock items');
   for (const p of WORLD_PRODUCTS) {
     assert(FARM_PRODUCT_CATEGORIES.includes(p.category), `Unknown category for ${p.id}`);
     assert(Number(p.price) > 0 && p.priceType && p.use && p.dosage && p.whenToUse && p.crops && p.safetyTip, `Incomplete farm product fields on ${p.id}`);
@@ -47,12 +47,27 @@ async function runTests() {
   assert.strictEqual(fullCatCheck.totalStates, 36, 'Mandi directory must cover all 36 States/UTs');
   assert(fullCatCheck.totalDistricts >= 730, 'Mandi directory must cover 730+ districts');
   assert(ALL_INDIA_MANDIS.length >= 800, 'Mandi directory must include 800+ big & small district/block mandis');
+  assert(WORLD_GLOBAL_MANDIS.length >= 25, 'Global mandi catalog must include 25+ world hubs');
   for (const m of ALL_INDIA_MANDIS) {
     assert(Array.isArray(m.cropsBought) && m.cropsBought.length >= 2, `Mandi ${m.mandi} must list crops bought`);
     for (const cn of m.cropsBought) {
       assert(cropNameSet.has(cn), `Invalid crop name "${cn}" in mandi ${m.mandi}`);
     }
   }
+  for (const gm of WORLD_GLOBAL_MANDIS) {
+    assert(gm.tier === 'विश्व मंडी (Global Hub)' && Array.isArray(gm.cropsBought) && gm.cropsBought.length >= 2, `Global mandi ${gm.mandi} invalid`);
+    for (const cn of gm.cropsBought) {
+      assert(cropNameSet.has(cn), `Invalid crop name "${cn}" in global mandi ${gm.mandi}`);
+    }
+  }
+  // Smart Fair-Price & Anti-Bait-and-Switch Protection unit verification
+  const suspLow = evaluateFairPriceOffer(140, 266.5, { mrpCap: 266.5, verifiedByAdmin: true });
+  assert.strictEqual(suspLow.zone, 'suspicious_low', 'Extremely cheap quote <70% must warn about fake/adulterated bait');
+  const overMrp = evaluateFairPriceOffer(340, 266.5, { mrpCap: 266.5, verifiedByAdmin: true });
+  assert.strictEqual(overMrp.zone, 'overpriced', 'Quote above statutory MRP must warn farmer');
+  const bestFair = evaluateFairPriceOffer(260, 266.5, { mrpCap: 266.5, verifiedByAdmin: true });
+  assert.strictEqual(bestFair.zone, 'fair_verified', 'Lowest verified price inside safe 70%-MRP band must rank as fair_verified');
+  assert(bestFair.rank < suspLow.rank && bestFair.rank < overMrp.rank, 'Verified fair price must rank above suspicious-low bait & overpriced offers');
   for (const g of STATIC_CATALOG.guides) {
     assert(g.whenOccurs && g.whenOccurs.length > 5, `Guide ${g.id} missing whenOccurs`);
     assert(g.symptoms && g.solution, `Guide ${g.id} missing symptoms/solution`);
@@ -181,12 +196,14 @@ async function runTests() {
     assert(klRes.mandis.length >= 14 && klRes.mandis.every(m => m.state === 'केरल' && m.prices.some(p => p.crop.includes('नारियल'))), 'Kerala districts must list Kerala mandis & crops');
     const aligarhSub = await (await fetch(`${baseUrl}/api/mandi/search?state=${encodeURIComponent('उत्तर प्रदेश')}&district=${encodeURIComponent('अलीगढ़')}&tier=sub`)).json();
     assert(aligarhSub.mandis.some(m => m.mandi.includes('खैर')), 'District + sub-mandi tier filter must find block sub-mandi');
+    const globalRes = await (await fetch(`${baseUrl}/api/mandi/search?tier=global`)).json();
+    assert(globalRes.mandis.length >= 20 && globalRes.mandis.every(m => m.tier === 'विश्व मंडी (Global Hub)'), 'Global tier filter must return World agricultural markets');
     assert.strictEqual(preOv.vayapariDirectory.length, 0, 'Must have 0 fake traders');
     assert.strictEqual(preOv.cropListings.length, 0, 'Must have 0 fake crop listings');
-    assert(preOv.yojanas.length >= 14);
-    assert(preOv.subsidies.length >= 10);
+    assert(preOv.yojanas.length >= 32);
+    assert(preOv.subsidies.length >= 24);
     assert(preOv.guides.length >= 26);
-    assert(preOv.products.length >= 120);
+    assert(preOv.products.length >= 150);
     assert(preOv.mspSchedule && preOv.mspSchedule.length >= 22);
     assert(preOv.farmHandbook && preOv.farmHandbook.helplines.length >= 5);
 
@@ -329,18 +346,19 @@ async function runTests() {
     // Verified Sanwer/Indore Dawai-Khad shop now appears for Sanwer farmer, with same_village match & matching category, and NEVER appears for Jaipur Rajasthan
     const verifiedNearby = await (await fetch(`${baseUrl}/api/store/nearby-shops?productId=f-1&state=${encodeURIComponent('मध्य प्रदेश')}&district=${encodeURIComponent('इंदौर')}&village=${encodeURIComponent('सांवेर')}`)).json();
     assert(verifiedNearby.verifiedShops.some(s => s.phone === '9826500206' && s.proximityTier === 'same_village' && s.matchesProduct === true), 'Verified Sanwer shop must match Sanwer location and खाद category');
+    assert(verifiedNearby.fairPricePolicy && verifiedNearby.fairPricePolicy.minSafePrice > 0 && verifiedNearby.fairPricePolicy.mrpCap === 267, 'Nearby shops response must expose fairPricePolicy with MRP cap');
     assert(!verifiedNearby.verifiedShops.some(s => s.phone === '9826500202'), 'Crop-only trader must not appear as Dawai-Khad store shop');
 
     const jaipurNearby = await (await fetch(`${baseUrl}/api/store/nearby-shops?productId=f-1&state=${encodeURIComponent('राजस्थान')}&district=${encodeURIComponent('जयपुर')}&village=${encodeURIComponent('सांगानेर')}`)).json();
     assert.strictEqual(jaipurNearby.verifiedShops.length, 0, 'Indore MP shop must NOT be falsely returned as nearby to a Jaipur Rajasthan farmer');
 
-    // Admin Free OTP Config & Fail-Closed enforcement
-    const otpNonAdmin = await postJson('/api/admin/otp-config', { provider: 'phone_email', phoneEmailClientId: '12345' }, kToken);
+    // Direct In-Website SMS OTP Config & Fail-Closed enforcement (zero Phone.Email external site)
+    const otpNonAdmin = await postJson('/api/admin/otp-config', { provider: 'fast2sms', fast2smsApiKey: 'key12345' }, kToken);
     assert.strictEqual(otpNonAdmin.status, 403);
 
     const otpSaveRes = await postJson('/api/admin/otp-config', {
-      provider: 'phone_email',
-      phoneEmailClientId: '1888777666555444',
+      provider: 'fast2sms',
+      fast2smsApiKey: 'test-f2s-key-998877',
       requireOtpOnSignup: true,
       requireOtpOnSignin: false
     }, admToken);
@@ -352,16 +370,16 @@ async function runTests() {
       name: 'बिना ओटीपी टेस्ट', phone: '9826500288', password: 'kisan@88',
       state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
     });
-    assert.strictEqual(noOtpTry.status, 403, 'Signup without otpProofToken must fail closed with 403 when Phone.Email OTP is live');
+    assert.strictEqual(noOtpTry.status, 403, 'Signup without otpProofToken must fail closed with 403 when Direct SMS OTP is live');
 
-    const ssrfOtpTry = await postJson('/api/auth/otp/verify-phone-email', {
+    const peRemovedTry = await postJson('/api/auth/otp/verify-phone-email', {
       userJsonUrl: 'https://evil.example.org/token.json',
       phone: '9826500288'
     });
-    assert.strictEqual(ssrfOtpTry.status, 400);
+    assert.strictEqual(peRemovedTry.status, 404);
 
     // Disable OTP requirement again cleanly before rest of suite
-    await postJson('/api/admin/otp-config', { provider: 'none', clearPhoneEmailClientId: true }, admToken);
+    await postJson('/api/admin/otp-config', { provider: 'none', clearFast2smsApiKey: true, clearTwofactorApiKey: true }, admToken);
 
     // Autonomous AI Price Agent applies 100% verified prices with zero manual review queue
     const aiAgentRes = await postJson('/api/admin/agent-suggest', {}, admToken);
@@ -375,6 +393,13 @@ async function runTests() {
     const healRes = await postJson('/api/admin/site-heal', {}, admToken);
     assert.strictEqual(healRes.status, 200);
     assert(healRes.data.siteAudit.fixedCount >= 1, 'Website AI Agent must auto-repair statutory MRP violation');
+
+    // 1-Second Live Guardian Endpoint returns audited India+World Mandis, 150+ Store Rates, Schemes & Subsidies
+    const liveSnap = await (await fetch(`${baseUrl}/api/market/live`)).json();
+    assert.strictEqual(liveSnap.ok, true);
+    assert(liveSnap.agentGuard && liveSnap.agentGuard.checksRun >= 1, '/api/market/live must run 1s agentGuard');
+    assert(liveSnap.agentGuard.checkedSchemesCount >= 32 && liveSnap.agentGuard.checkedSubsidiesCount >= 24, 'agentGuard must cover all 32+ schemes and 24+ subsidies');
+    assert(Array.isArray(liveSnap.productRates) && liveSnap.productRates.length >= 150, '/api/market/live must sync all 150+ store product rates');
 
     // Admin full Keep/Hide/Delete Content Control
     const ctrlDenied = await fetch(`${baseUrl}/api/admin/content-summary`, { headers: { 'x-auth-token': kToken } });
