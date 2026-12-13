@@ -195,28 +195,29 @@ async function testAuthHttpFlows() {
       await new Promise(r => setTimeout(r, 150));
     }
 
-    // 1. HTML & JS checks — direct passwordless OTP forms for Kissan/Vayapari, PIN kept for Admin
+    // 1. HTML & JS checks — password login/signup active by default, PIN kept for Admin, direct SMS OTP kept optional
     const html = await (await fetch(`${baseUrl}/`)).text();
     const appJs = await (await fetch(`${baseUrl}/app.js`)).text();
-    for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password', 'si-password', 'k-password', 'v-password', 'toggle-pw-btn', 'k-pw-status', 'v-pw-status', 'phone.email', 'phoneEmail']) {
+    for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password', 'phone.email', 'phoneEmail']) {
       assert(!html.includes(removed), `HTML must not contain ${removed}`);
     }
-    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'auth-otp-code', 'auth-otp-error', 'auth-otp-gateway-pill', 'वेबसाइट से सीधा मोबाइल OTP सत्यापन', 'id="auth-otp-code-row" class="otp-row"']) {
-      assert(html.includes(present), `HTML must contain visible OTP control: ${present}`);
+    for (const present of ['a-pin', 'si-password', 'k-password', 'v-password', 'k-pw-status', 'v-pw-status', 'toggle-pw-btn', 'shared-otp-box', 'btn-auth-send-otp', 'auth-otp-code', 'auth-otp-error']) {
+      assert(html.includes(present), `HTML must contain auth control: ${present}`);
     }
-    assert(html.includes('<div id="shared-otp-box" class="otp-box-card">'), 'OTP box must remain visible by default on login/signup page');
+    assert(html.includes('<div id="shared-otp-box" class="otp-box-card hidden">'), 'OTP box must stay hidden when password auth is active');
     const css = await (await fetch(`${baseUrl}/styles.css`)).text();
     assert(css.includes('grid-template-columns: repeat(2, 1fr)'), 'Login role tabs must use symmetric 2 columns');
     assert(
       appJs.includes('submitActiveAuthForm') &&
-      appJs.includes('startOtpFlowForPhone') &&
+      appJs.includes('isWeakPasswordClient') &&
+      appJs.includes('toggle-pw-btn') &&
       appJs.includes('btn-ai-camera') &&
       appJs.includes('btn-ai-gallery') &&
       appJs.includes('ai-camera-input') &&
-      !appJs.includes('si-password') &&
+      appJs.includes('si-password') &&
       !appJs.includes('phone.email') &&
       !appJs.includes('peLoginWindow'),
-      'Frontend JS must use pure in-website Direct OTP auth and dual Camera/Gallery inputs without Phone.Email'
+      'Frontend JS must support Password auth + optional Direct OTP + dual Camera/Gallery inputs without Phone.Email'
     );
 
     const postJson = async (p, body, headers = {}) => {
@@ -401,15 +402,15 @@ async function testAuthHttpFlows() {
     }
 
     // 10. Gzip compression, immutable static caching & zero stale pre-login ticker prices
-    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261213f`);
+    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261213g`);
     assert.strictEqual(locRes.status, 200);
     assert(String(locRes.headers.get('cache-control') || '').includes('immutable'));
     const homeRes = await fetch(`${baseUrl}/`);
     assert(String(homeRes.headers.get('content-security-policy') || '').includes('media-src'));
     const homeHtml = await homeRes.text();
     assert(!homeHtml.includes('₹2,560'), 'Static HTML must not show stale hardcoded wheat rate');
-    assert(homeHtml.includes('20261213f'));
-    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261213f`)).text();
+    assert(homeHtml.includes('20261213g'));
+    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261213g`)).text();
     assert(appJsText.includes('createImageBitmap') && appJsText.includes('getUserMedia') && appJsText.includes('document.hidden'));
 
     console.log('PASSWORD_HTTP_TESTS_OK');

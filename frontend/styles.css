@@ -472,6 +472,36 @@ input:focus, select:focus, textarea:focus {
   white-space: nowrap;
 }
 
+.pw-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pw-wrap input {
+  width: 100%;
+  padding-right: 44px;
+}
+
+.toggle-pw-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 6px;
+  line-height: 1;
+}
+
+.pw-status {
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 5px;
+}
+
 .btn {
   padding: 13px 18px;
   border: none;

@@ -201,10 +201,10 @@ async function testHttpSecurityFlows() {
     const html = await rootRes.text();
     assert(html.includes('नया किसान खाता बनाएं'), 'Kissan Sign-Up button must say Create Farmer Account');
     assert(html.includes('si-role-indicator'), 'Sign-In form must show role indicator');
-    assert(!html.includes('si-password') && !html.includes('k-password') && !html.includes('v-password'), 'User auth forms must be direct OTP without password fields');
+    assert(html.includes('si-password') && html.includes('k-password') && html.includes('v-password'), 'Password inputs must be active across Sign In and Sign Up forms');
     assert(html.includes('k-turnstile-slot'), 'HTML must provide Turnstile widget containers');
     assert(html.includes('shared-human-box') && html.includes('btn-retry-turnstile'), 'HTML must provide persistent shared Turnstile box and retry button');
-    assert(html.includes('shared-otp-box') && html.includes('btn-auth-send-otp'), 'HTML must expose direct mobile OTP verification UI');
+    assert(html.includes('shared-otp-box') && html.includes('btn-auth-send-otp'), 'HTML must keep optional SMS OTP bar available when configured');
     assert(!html.includes('यहाँ केवल किसान ही लॉगिन कर सकते हैं'), 'Stale farmer-only login notice must be updated');
 
     const healthRes = await fetch(`${baseUrl}/api/health`);
@@ -212,7 +212,7 @@ async function testHttpSecurityFlows() {
 
     const appJs = await (await fetch(`${baseUrl}/app.js`)).text();
     assert(appJs.includes('challenges.cloudflare.com/turnstile/v0/api.js'), 'app.js must support Cloudflare Turnstile');
-    assert(appJs.includes('submitActiveAuthForm') && appJs.includes('startOtpFlowForPhone'), 'app.js must support 1-click direct SMS OTP login and signup');
+    assert(appJs.includes('submitActiveAuthForm') && appJs.includes('isWeakPasswordClient'), 'app.js must enforce client password validation with optional OTP support');
     assert(appJs.includes('renderedTurnstilePrefix') && appJs.includes('btn-retry-turnstile'), 'app.js must keep Turnstile widget persistent across tab switches with explicit retry');
     assert(!appJs.includes("localStorage.setItem('mk_token'"), 'Browser JS must not store session token in localStorage');
     for (const reqEsc of ['escapeHtml(l.village)', 'escapeHtml(f.message)', 'escapeHtml(v.name)', 'escapeHtml(s.name)']) {

@@ -121,7 +121,7 @@
         liveReady: false,
         hasFast2smsKey: false,
         hasTwofactorKey: false,
-        requireOtpOnSignup: true,
+        requireOtpOnSignup: false,
         requireOtpOnSignin: false
       };
       renderOtpBox();
@@ -225,7 +225,9 @@
 
   function isOtpRequiredNow() {
     if (authRole === 'admin' && isAdminRoute()) return false;
-    return true;
+    const cfg = state.otpConfig || {};
+    if (!cfg.liveReady) return false;
+    return authMode === 'signin' ? Boolean(cfg.requireOtpOnSignin) : (cfg.requireOtpOnSignup !== false);
   }
 
   function setOtpInlineError(msg = '') {
@@ -249,14 +251,14 @@
   function renderOtpBox() {
     const box = $('shared-otp-box');
     if (!box) return;
-    const isAdmin = authRole === 'admin' && isAdminRoute();
+    const showOtp = isOtpRequiredNow();
     const targetSlotId = authMode === 'signin' ? 'slot-otp-si' : (authRole === 'vayapari' ? 'slot-otp-v' : 'slot-otp-k');
-    const targetSlot = !isAdmin ? $(targetSlotId) : null;
+    const targetSlot = showOtp ? $(targetSlotId) : null;
     if (targetSlot && box.parentNode !== targetSlot) {
       targetSlot.appendChild(box);
     }
-    box.classList.toggle('hidden', isAdmin);
-    if (isAdmin) return;
+    box.classList.toggle('hidden', !showOtp);
+    if (!showOtp) return;
 
     const cfg = state.otpConfig || {};
     const phoneEl = getActivePhoneInputEl();
@@ -418,6 +420,62 @@
     }
     return true;
   }
+
+  function isWeakPasswordClient(pw, phone = '', name = '') {
+    const s = String(pw || '').trim().toLowerCase();
+    if (s.length < 8) return 'पासवर्ड कम से कम 8 अक्षर या अंक का होना चाहिए।';
+    if (/^(.)\1+$/.test(s)) return 'एक ही अक्षर/अंक वाला पासवर्ड मान्य नहीं है — कृपया मजबूत पासवर्ड बनाएं।';
+    if ('01234567890123456789'.includes(s) || '98765432109876543210'.includes(s) || 'abcdefghijklmnopqrstuvwxyz'.includes(s)) {
+      return 'यह क्रमबद्ध पासवर्ड बहुत आसान है — कृपया अक्षर, अंक व चिह्न (@, #) मिलाकर पासवर्ड बनाएं।';
+    }
+    if (new Set(['12345678', '123456789', '1234567890', 'password', 'password123', 'merakhet', 'qwertyui']).has(s)) {
+      return 'यह सामान्य पासवर्ड बहुत कमजोर है — कृपया नया पासवर्ड चुनें।';
+    }
+    const cleanPhone = String(phone || '').replace(/\D/g, '');
+    if (cleanPhone.length >= 6 && s.includes(cleanPhone.slice(-6))) {
+      return 'पासवर्ड में अपना मोबाइल नंबर न डालें — कुछ अलग और सुरक्षित पासवर्ड चुनें।';
+    }
+    const cleanName = String(name || '').trim().toLowerCase();
+    if (cleanName.length >= 4 && s === cleanName) {
+      return 'केवल अपना नाम पासवर्ड न रखें — साथ में अंक व @/# जोड़ें।';
+    }
+    return '';
+  }
+
+  function bindSignupPasswordUI(inputId, statusId, phoneId, nameId) {
+    const el = $(inputId);
+    const st = $(statusId);
+    if (!el || !st) return;
+    const refresh = () => {
+      const val = el.value.trim();
+      if (!val) {
+        st.textContent = '';
+        return;
+      }
+      const err = isWeakPasswordClient(val, $(phoneId) ? $(phoneId).value : '', $(nameId) ? $(nameId).value : '');
+      if (err) {
+        st.style.color = '#b91c1c';
+        st.textContent = '⚠️ ' + err;
+      } else {
+        st.style.color = '#15803d';
+        st.textContent = '✅ सुरक्षित व मजबूत पासवर्ड';
+      }
+    };
+    el.addEventListener('input', refresh);
+    if ($(phoneId)) $(phoneId).addEventListener('input', refresh);
+  }
+  bindSignupPasswordUI('k-password', 'k-pw-status', 'k-phone', 'k-name');
+  bindSignupPasswordUI('v-password', 'v-pw-status', 'v-phone', 'v-name');
+
+  document.querySelectorAll('.toggle-pw-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = $(btn.dataset.target);
+      if (!target) return;
+      const isHidden = target.type === 'password';
+      target.type = isHidden ? 'text' : 'password';
+      btn.textContent = isHidden ? '🙈' : '👁️';
+    });
+  });
 
   const activeLocationRefreshers = [];
   function attachSelectSearch(selectEl, placeholder) {
@@ -983,9 +1041,15 @@
   async function submitActiveAuthForm() {
     if (authMode === 'signin') {
       const phone = $('si-phone').value.trim();
+      const password = $('si-password') ? $('si-password').value.trim() : '';
       if (!validateAuthPhoneClient(phone)) return;
-      if (!(await ensureOtpReadyForSubmit(phone, { prefix: 'si' }))) return;
-      const bodyObj = { role: authRole === 'admin' ? 'kissan' : authRole, phone, website_hp: $('si-hp').value };
+      if (password.length < 6) {
+        showToast('❌ कृपया अपना पासवर्ड (कम से कम 6 अक्षर) डालें।');
+        if ($('si-password')) $('si-password').focus();
+        return;
+      }
+      if (isOtpRequiredNow() && !(await ensureOtpReadyForSubmit(phone, { prefix: 'si' }))) return;
+      const bodyObj = { role: authRole === 'admin' ? 'kissan' : authRole, phone, password, website_hp: $('si-hp').value };
       if (!appendHumanPayload(bodyObj, 'si')) return;
       if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
       try {
@@ -997,7 +1061,7 @@
         state.authenticated = true;
         state.user = res.user;
         localStorage.removeItem('mk_token');
-        showToast('✅ OTP साइन इन सफल!');
+        showToast('✅ साइन इन सफल!');
         await enterApp();
       } catch (err) {
         showToast('❌ ' + err.message);
@@ -1009,12 +1073,19 @@
     if (authRole === 'kissan') {
       const phone = $('k-phone').value.trim();
       const name = $('k-name').value.trim();
+      const password = $('k-password') ? $('k-password').value.trim() : '';
       if (!name) {
         showToast('❌ कृपया अपना पूरा नाम लिखें।');
         if ($('k-name')) $('k-name').focus();
         return;
       }
       if (!validateAuthPhoneClient(phone)) return;
+      const pwErr = isWeakPasswordClient(password, phone, name);
+      if (pwErr) {
+        showToast('❌ ' + pwErr, 5500);
+        if ($('k-password')) $('k-password').focus();
+        return;
+      }
       const loc = kissanPicker
         ? kissanPicker.getValues()
         : {
@@ -1025,13 +1096,14 @@
       const bodyObj = {
         name,
         phone,
+        password,
         village: loc.village,
         district: loc.district,
         state: loc.state,
         hidePhonePublicly: $('k-hide-phone') ? $('k-hide-phone').checked : true,
         website_hp: $('k-hp').value
       };
-      if (!(await ensureOtpReadyForSubmit(phone, { prefix: 'k' }))) return;
+      if (isOtpRequiredNow() && !(await ensureOtpReadyForSubmit(phone, { prefix: 'k' }))) return;
       if (!appendHumanPayload(bodyObj, 'k')) return;
       if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
       try {
@@ -1043,7 +1115,7 @@
         state.authenticated = true;
         state.user = res.user;
         localStorage.removeItem('mk_token');
-        showToast('✅ किसान खाता तैयार व OTP लॉगिन सफल!');
+        showToast('✅ किसान खाता तैयार व लॉगिन सफल!');
         await enterApp();
       } catch (err) {
         showToast('❌ ' + err.message);
@@ -1055,6 +1127,7 @@
     if (authRole === 'vayapari') {
       const phone = $('v-phone').value.trim();
       const name = $('v-name').value.trim();
+      const password = $('v-password') ? $('v-password').value.trim() : '';
       const vLoc = vayapariPicker
         ? vayapariPicker.getValues()
         : {
@@ -1067,9 +1140,16 @@
         return;
       }
       if (!validateAuthPhoneClient(phone)) return;
+      const pwErr = isWeakPasswordClient(password, phone, name);
+      if (pwErr) {
+        showToast('❌ ' + pwErr, 5500);
+        if ($('v-password')) $('v-password').focus();
+        return;
+      }
       const bodyObj = {
         name,
         phone,
+        password,
         sellerType: $('v-seller-type') ? $('v-seller-type').value : 'crop_buyer',
         state: vLoc.state,
         district: vLoc.district,
@@ -1078,7 +1158,7 @@
         hidePhonePublicly: $('v-hide-phone') ? $('v-hide-phone').checked : false,
         website_hp: $('v-hp').value
       };
-      if (!(await ensureOtpReadyForSubmit(phone, { prefix: 'v' }))) return;
+      if (isOtpRequiredNow() && !(await ensureOtpReadyForSubmit(phone, { prefix: 'v' }))) return;
       if (!appendHumanPayload(bodyObj, 'v')) return;
       if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
       try {
@@ -1090,7 +1170,7 @@
         state.authenticated = true;
         state.user = res.user;
         localStorage.removeItem('mk_token');
-        showToast('✅ व्यापारी खाता तैयार व OTP लॉगिन सफल!');
+        showToast('✅ व्यापारी खाता तैयार व लॉगिन सफल!');
         await enterApp();
       } catch (err) {
         showToast('❌ ' + err.message);
@@ -4411,7 +4491,7 @@
                 <select id="adm-otp-provider">
                   <option value="fast2sms" ${cfg.provider === 'fast2sms' ? 'selected' : ''}>💬 Fast2SMS API Key (सीधा वेबसाइट SMS OTP — अनुशंसित)</option>
                   <option value="twofactor" ${cfg.provider === 'twofactor' ? 'selected' : ''}>📲 2Factor.in API Key (सीधा वेबसाइट SMS OTP)</option>
-                  <option value="none" ${cfg.provider === 'none' ? 'selected' : ''}>🛡️ केवल सख्त नंबर पैटर्न जांच (SMS OTP बंद)</option>
+                  <option value="none" ${cfg.provider === 'none' ? 'selected' : ''}>🔐 पासवर्ड लॉगिन मोड (OTP बंद — मोबाइल + पासवर्ड लॉगिन चालू)</option>
                 </select>
               </div>
               <div class="form-full">

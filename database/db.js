@@ -72,8 +72,8 @@ const DEFAULT_DB = {
     fast2smsApiKey: '',
     twofactorApiKey: '',
     twofactorTemplateName: '',
-    requireOtpOnSignup: true,
-    requireOtpOnSignin: true
+    requireOtpOnSignup: false,
+    requireOtpOnSignin: false
   }
 };
 
@@ -252,6 +252,12 @@ function normalizeDbShape(parsed) {
     if (cleanOtp.provider === 'phone_email') cleanOtp.provider = 'none';
     delete cleanOtp.phoneEmailClientId;
     parsed.otpConfig = cleanOtp;
+  }
+  if (!parsed.passwordAuthActiveV1) {
+    parsed.otpConfig.provider = 'none';
+    parsed.otpConfig.requireOtpOnSignup = false;
+    parsed.otpConfig.requireOtpOnSignin = false;
+    parsed.passwordAuthActiveV1 = true;
   }
   return parsed;
 }
