@@ -35,9 +35,12 @@ function verifySignedToken(prefix, token, secret) {
   }
 }
 
-function createOtpChallengeToken(secret, phone, otpCode) {
+function createOtpChallengeToken(secret, phone, otpCode, { mode = 'hmac', providerSessionId = '' } = {}) {
   const jti = crypto.randomBytes(8).toString('hex');
   const exp = Date.now() + OTP_TTL_MS;
+  if (mode === 'twofactor_autogen' && providerSessionId) {
+    return signJsonToken('otpc1', { p: phone, m: '2f_auto', sid: String(providerSessionId), jti, exp }, secret);
+  }
   const otpHash = crypto.createHmac('sha256', String(secret)).update(`otp:${phone}:${jti}:${otpCode}`).digest('hex');
   return signJsonToken('otpc1', { p: phone, h: otpHash, jti, exp }, secret);
 }
@@ -123,6 +126,7 @@ async function sendFast2SmsOtp({ apiKey, phone, otpCode, fetchFn = global.fetch 
         route: 'q',
         message: `MeraKhet OTP: ${otpCode}. Do not share this code with anyone.`,
         language: 'english',
+        flash: 0,
         numbers: phone
       })
     });
@@ -137,10 +141,11 @@ async function sendFast2SmsOtp({ apiKey, phone, otpCode, fetchFn = global.fetch 
   }
 }
 
-async function sendTwoFactorOtp({ apiKey, phone, otpCode, fetchFn = global.fetch }) {
+async function sendTwoFactorOtp({ apiKey, phone, otpCode = '', useAutogen = !otpCode, fetchFn = global.fetch }) {
   if (!apiKey) return { ok: false, status: 503, error: '2Factor.in API कुंजी सेट नहीं है।' };
   const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
-  const url = `https://2factor.in/API/V1/${encodeURIComponent(apiKey)}/SMS/+91${encodeURIComponent(cleanPhone)}/${encodeURIComponent(otpCode)}`;
+  const suffix = useAutogen ? 'AUTOGEN' : encodeURIComponent(otpCode);
+  const url = `https://2factor.in/API/V1/${encodeURIComponent(apiKey)}/SMS/+91${encodeURIComponent(cleanPhone)}/${suffix}`;
   try {
     const r = await fetchFn(url, {
       method: 'GET',
@@ -150,13 +155,70 @@ async function sendTwoFactorOtp({ apiKey, phone, otpCode, fetchFn = global.fetch
     if (!r.ok || !data || String(data.Status || '').toLowerCase() !== 'success') {
       return { ok: false, status: 502, error: `2Factor SMS OTP विफल: ${(data && data.Details) || r.status}` };
     }
-    return { ok: true };
+    return {
+      ok: true,
+      mode: useAutogen ? 'twofactor_autogen' : 'hmac',
+      providerSessionId: useAutogen ? String(data.Details || '') : ''
+    };
   } catch (err) {
     return { ok: false, status: 502, error: `2Factor SMS सेवा से संपर्क नहीं हो सका: ${err.message}` };
   }
 }
 
-async function sendDirectSmsOtp({ cfg, phone, otpCode, fetchFn = global.fetch }) {
+async function verifyDirectOtpChallenge({ db, phone, otp, challengeToken, fetchFn = global.fetch }) {
+  const secret = getSigningSecret(db);
+  const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
+  const cleanOtp = String(otp || '').trim();
+  const parsed = verifySignedToken('otpc1', challengeToken, secret);
+  if (parsed && parsed.m === '2f_auto' && parsed.sid && parsed.p === cleanPhone) {
+    if (!isValidIndianPhone(cleanPhone)) {
+      return { ok: false, status: 400, error: 'कृपया सही 10 अंकों का भारतीय मोबाइल नंबर डालें।' };
+    }
+    if (!/^\d{4,8}$/.test(cleanOtp)) {
+      return { ok: false, status: 400, error: 'कृपया मोबाइल पर आया सही OTP डालें।' };
+    }
+    const failKey = `otp-verify:${cleanPhone}`;
+    const lock = otpFailures.get(failKey);
+    if (lock && Date.now() < lock.lockedUntil) {
+      return { ok: false, status: 429, error: 'बार-बार गलत OTP डालने के कारण 5 मिनट के लिए लॉक किया गया है।' };
+    }
+    if (consumedOtpNonces.has(`ch:${parsed.jti}`)) {
+      return { ok: false, status: 409, error: 'यह OTP पहले ही उपयोग हो चुका है — नया OTP भेजें।' };
+    }
+    const cfg = getEffectiveOtpConfig(db);
+    if (!cfg.twofactorApiKey) {
+      return { ok: false, status: 503, error: '2Factor.in API कुंजी सक्रिय नहीं है।' };
+    }
+    const verifyUrl = `https://2factor.in/API/V1/${encodeURIComponent(cfg.twofactorApiKey)}/SMS/VERIFY/${encodeURIComponent(parsed.sid)}/${encodeURIComponent(cleanOtp)}`;
+    try {
+      const r = await fetchFn(verifyUrl, { method: 'GET', signal: AbortSignal.timeout(10000) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || !data || String(data.Status || '').toLowerCase() !== 'success') {
+        const cur = lock || { count: 0, lockedUntil: 0 };
+        cur.count += 1;
+        if (cur.count >= 5) {
+          cur.lockedUntil = Date.now() + 5 * 60 * 1000;
+          cur.count = 0;
+        }
+        otpFailures.set(failKey, cur);
+        return { ok: false, status: 401, error: `गलत OTP! (${(data && data.Details) || 'कृपया सही SMS OTP लिखें'})` };
+      }
+      pruneOtpMap();
+      consumedOtpNonces.set(`ch:${parsed.jti}`, parsed.exp);
+      otpFailures.delete(failKey);
+      return {
+        ok: true,
+        verifiedPhone: cleanPhone,
+        otpProofToken: createOtpProofToken(secret, cleanPhone)
+      };
+    } catch (err) {
+      return { ok: false, status: 502, error: `2Factor OTP सत्यापन संपर्क विफल: ${err.message}` };
+    }
+  }
+  return verifyOtpChallengeAndIssueProof(secret, { phone: cleanPhone, otp: cleanOtp, challengeToken });
+}
+
+async function sendDirectSmsOtp({ cfg, phone, otpCode = '', fetchFn = global.fetch }) {
   const hasActiveKey = Boolean(
     cfg &&
     (cfg.liveReady ||
@@ -167,7 +229,7 @@ async function sendDirectSmsOtp({ cfg, phone, otpCode, fetchFn = global.fetch })
     return { ok: false, status: 503, error: 'डायरेक्ट SMS OTP सेवा सक्रिय नहीं है — कृपया Admin में Fast2SMS या 2Factor.in कुंजी सेट करें।' };
   }
   if (cfg.provider === 'twofactor') {
-    return sendTwoFactorOtp({ apiKey: cfg.twofactorApiKey, phone, otpCode, fetchFn });
+    return sendTwoFactorOtp({ apiKey: cfg.twofactorApiKey, phone, otpCode, useAutogen: !otpCode, fetchFn });
   }
   if (cfg.provider === 'fast2sms') {
     return sendFast2SmsOtp({ apiKey: cfg.fast2smsApiKey, phone, otpCode, fetchFn });
@@ -212,6 +274,7 @@ function verifyAuthOtpRequirement(db, body, phone, mode = 'signup', { hasPasswor
 module.exports = {
   createOtpChallengeToken,
   verifyOtpChallengeAndIssueProof,
+  verifyDirectOtpChallenge,
   createOtpProofToken,
   verifyOtpProofToken,
   sendFast2SmsOtp,

@@ -18,7 +18,7 @@ const {
 } = require('../security');
 const {
   createOtpChallengeToken,
-  verifyOtpChallengeAndIssueProof,
+  verifyDirectOtpChallenge,
   sendDirectSmsOtp
 } = require('../otp');
 const { requireRole } = require('./helpers');
@@ -46,19 +46,24 @@ async function handleOtpRoutes(req, res, { urlPath }) {
       return sendJson(res, 429, { error: 'इस नंबर पर कई OTP भेजे जा चुके हैं — कृपया थोड़ा रुकें।' }), true;
     }
 
-    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const useAutogen = otpCfg.provider === 'twofactor';
+    const otpCode = useAutogen ? '' : String(crypto.randomInt(100000, 1000000));
     const sendRes = await sendDirectSmsOtp({ cfg: otpCfg, phone, otpCode });
     if (!sendRes.ok) {
       return sendJson(res, sendRes.status || 502, { error: sendRes.error }), true;
     }
-    const challengeToken = createOtpChallengeToken(getSigningSecret(db), phone, otpCode);
+    const challengeToken = createOtpChallengeToken(getSigningSecret(db), phone, otpCode, {
+      mode: sendRes.mode || 'hmac',
+      providerSessionId: sendRes.providerSessionId || ''
+    });
     return sendJson(res, 200, { ok: true, challengeToken, expiresInSeconds: 300 }), true;
   }
 
   if (urlPath === '/api/auth/otp/verify' && req.method === 'POST') {
     const body = await readBody(req);
     const db = await loadDb({ maxAgeMs: 5000 });
-    const result = verifyOtpChallengeAndIssueProof(getSigningSecret(db), {
+    const result = await verifyDirectOtpChallenge({
+      db,
       phone: body.phone,
       otp: body.otp,
       challengeToken: body.challengeToken
@@ -104,6 +109,27 @@ async function handleOtpRoutes(req, res, { urlPath }) {
 
     await saveDb(db);
     return sendJson(res, 200, { ok: true, config: getPublicOtpStatus(db) }), true;
+  }
+
+  if (urlPath === '/api/admin/otp-test' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'admin', 'केवल एडमिन ही टेस्ट OTP भेज सकते हैं।');
+    if (!auth) return true;
+    const body = await readBody(req);
+    const phone = String(body.phone || '').replace(/[\s-]/g, '').trim();
+    if (!isValidIndianPhone(phone)) {
+      return sendJson(res, 400, { error: 'गलत मोबाइल नंबर — कृपया 10 अंकों का असली भारतीय मोबाइल नंबर डालें।' }), true;
+    }
+    const otpCfg = getEffectiveOtpConfig(auth.db);
+    const otpCode = otpCfg.provider === 'twofactor' ? '' : String(crypto.randomInt(100000, 1000000));
+    const sendRes = await sendDirectSmsOtp({ cfg: otpCfg, phone, otpCode });
+    if (!sendRes.ok) {
+      return sendJson(res, sendRes.status || 502, { error: sendRes.error }), true;
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      provider: otpCfg.provider,
+      message: `✅ ${phone} पर ${otpCfg.provider} से टेस्ट SMS OTP भेजा गया!`
+    }), true;
   }
 
   return false;

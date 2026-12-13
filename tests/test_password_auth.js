@@ -16,6 +16,7 @@ const {
 const {
   createOtpChallengeToken,
   verifyOtpChallengeAndIssueProof,
+  verifyDirectOtpChallenge,
   createOtpProofToken,
   verifyOtpProofToken,
   sendDirectSmsOtp,
@@ -75,14 +76,33 @@ async function testPasswordSecurityUnit() {
   const twofRes = await sendDirectSmsOtp({
     cfg: { provider: 'twofactor', twofactorApiKey: 'test-2f-secret' },
     phone: '9826500888',
-    otpCode: '654321',
     fetchFn: async url => {
       seen2fUrl = String(url);
-      return { ok: true, json: async () => ({ Status: 'Success', Details: '2f-ok' }) };
+      return { ok: true, json: async () => ({ Status: 'Success', Details: '2f-sess-99' }) };
     }
   });
   assert.strictEqual(twofRes.ok, true);
-  assert(seen2fUrl.includes('2factor.in') && seen2fUrl.includes('919826500888') && seen2fUrl.includes('654321'));
+  assert.strictEqual(twofRes.mode, 'twofactor_autogen');
+  assert(seen2fUrl.includes('2factor.in') && seen2fUrl.includes('919826500888') && seen2fUrl.includes('/AUTOGEN'));
+
+  const ch2f = createOtpChallengeToken(otpSecret, '9826500888', '', {
+    mode: 'twofactor_autogen',
+    providerSessionId: '2f-sess-99'
+  });
+  let seen2fVerifyUrl = '';
+  const ver2f = await verifyDirectOtpChallenge({
+    db: { sessionSecret: otpSecret, otpConfig: { provider: 'twofactor', twofactorApiKey: 'test-2f-secret' } },
+    phone: '9826500888',
+    otp: '123456',
+    challengeToken: ch2f,
+    fetchFn: async url => {
+      seen2fVerifyUrl = String(url);
+      return { ok: true, json: async () => ({ Status: 'Success', Details: 'OTP Matched' }) };
+    }
+  });
+  assert.strictEqual(ver2f.ok, true);
+  assert(seen2fVerifyUrl.includes('/SMS/VERIFY/2f-sess-99/123456'));
+  assert.strictEqual(verifyOtpProofToken(otpSecret, { otpProofToken: ver2f.otpProofToken, phone: '9826500888' }).ok, true);
 
   const directProof = createOtpProofToken(otpSecret, '9826500991');
   assert.strictEqual(verifyOtpProofToken(otpSecret, { otpProofToken: directProof, phone: '9826500991' }).ok, true);
@@ -145,9 +165,12 @@ async function testAuthHttpFlows() {
     for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password', 'si-password', 'k-password', 'v-password', 'toggle-pw-btn', 'k-pw-status', 'v-pw-status', 'phone.email', 'phoneEmail']) {
       assert(!html.includes(removed), `HTML must not contain ${removed}`);
     }
-    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'auth-otp-code', 'वेबसाइट से सीधा मोबाइल OTP सत्यापन']) {
-      assert(html.includes(present), `HTML must contain ${present}`);
+    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'auth-otp-code', 'auth-otp-gateway-pill', 'वेबसाइट से सीधा मोबाइल OTP सत्यापन', 'id="auth-otp-code-row" class="otp-row"']) {
+      assert(html.includes(present), `HTML must contain visible OTP control: ${present}`);
     }
+    assert(html.includes('<div id="shared-otp-box" class="otp-box-card">'), 'OTP box must remain visible by default on login/signup page');
+    const css = await (await fetch(`${baseUrl}/styles.css`)).text();
+    assert(css.includes('grid-template-columns: repeat(2, 1fr)'), 'Login role tabs must use symmetric 2 columns');
     assert(
       appJs.includes('submitActiveAuthForm') &&
       appJs.includes('startOtpFlowForPhone') &&

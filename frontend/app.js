@@ -225,8 +225,7 @@
 
   function isOtpRequiredNow() {
     if (authRole === 'admin' && isAdminRoute()) return false;
-    const cfg = state.otpConfig;
-    return Boolean(cfg && cfg.liveReady);
+    return true;
   }
 
   function resetOtpState() {
@@ -235,7 +234,6 @@
     state.otpVerifiedPhone = '';
     state.pendingOtpAutoSubmit = false;
     if ($('auth-otp-code')) $('auth-otp-code').value = '';
-    if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.add('hidden');
     if ($('auth-otp-verified-badge')) $('auth-otp-verified-badge').classList.add('hidden');
   }
 
@@ -248,9 +246,8 @@
     if (targetSlot && box.parentNode !== targetSlot) {
       targetSlot.appendChild(box);
     }
-    const show = isOtpRequiredNow();
-    box.classList.toggle('hidden', !show);
-    if (!show) return;
+    box.classList.toggle('hidden', isAdmin);
+    if (isAdmin) return;
 
     const cfg = state.otpConfig || {};
     const phoneEl = getActivePhoneInputEl();
@@ -258,18 +255,45 @@
     const isVerified = Boolean(state.otpProofToken && state.otpVerifiedPhone && state.otpVerifiedPhone === curPhone);
 
     const badge = $('auth-otp-verified-badge');
+    const codeRow = $('auth-otp-code-row');
+    const pill = $('auth-otp-gateway-pill');
     const sendBtn = $('btn-auth-send-otp');
     const infoEl = $('auth-otp-info');
     if (badge) {
       badge.classList.toggle('hidden', !isVerified);
       badge.textContent = isVerified ? `✅ ${state.otpVerifiedPhone} OTP सत्यापित` : '✅ OTP सत्यापित';
     }
+    if (codeRow) {
+      codeRow.classList.toggle('hidden', isVerified);
+    }
+    if (pill) {
+      if (cfg.liveReady) {
+        const pName = cfg.provider === 'twofactor' ? '2Factor.in' : 'Fast2SMS';
+        pill.textContent = `🟢 ${pName} SMS चालू`;
+        pill.style.background = '#dcfce7';
+        pill.style.color = '#14532d';
+      } else {
+        pill.textContent = '🟠 SMS कुंजी सेटअप बाकी';
+        pill.style.background = '#fef3c7';
+        pill.style.color = '#92400e';
+      }
+    }
     if (sendBtn) {
       const providerLabel = cfg.provider === 'twofactor' ? '2Factor SMS' : 'डायरेक्ट SMS';
-      sendBtn.textContent = isVerified ? '🔁 दोबारा SMS OTP भेजें' : `📲 नंबर पर सीधा ${providerLabel} OTP भेजें`;
+      sendBtn.textContent = isVerified
+        ? '🔁 दोबारा SMS OTP भेजें'
+        : (state.otpChallengeToken ? `🔁 नया ${providerLabel} OTP भेजें` : `📲 नंबर पर ${providerLabel} OTP भेजें`);
     }
     if (infoEl) {
-      infoEl.textContent = '👆 ऊपर लिखे 10 अंकों के नंबर पर वेबसाइट से सीधा 6-अंकीय SMS OTP मंगाएं और नीचे दर्ज करें (किसी दूसरी वेबसाइट पर नहीं भेजा जाएगा)।';
+      if (isVerified) {
+        infoEl.textContent = '✅ मोबाइल नंबर OTP से सत्यापित हो गया है — अब नीचे मुख्य बटन दबाकर आगे बढ़ें।';
+      } else if (state.otpChallengeToken) {
+        infoEl.textContent = '📲 आपके मोबाइल SMS पर OTP भेजा गया है — नीचे 6-अंकीय कोड लिखकर "✅ OTP जाँचें" या मुख्य बटन दबाएं।';
+      } else if (cfg.liveReady) {
+        infoEl.textContent = '👆 1) ऊपर 10 अंकों का नंबर लिखें → 2) "SMS OTP भेजें" दबाएं → 3) नीचे OTP डालें।';
+      } else {
+        infoEl.textContent = '⚠️ असली SMS भेजने के लिए वेबसाइट मालिक /#admin → 📱 डायरेक्ट OTP सेटअप में Fast2SMS या 2Factor.in API Key जोड़ें।';
+      }
     }
   }
 
@@ -281,7 +305,13 @@
       if (box && typeof box.scrollIntoView === 'function') {
         box.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
-      showToast('📱 कृपया पहले "नंबर पर सीधा SMS OTP भेजें" दबाकर अपने असली मोबाइल नंबर का OTP सत्यापन पूरा करें!', 5000);
+      const cfg = state.otpConfig || {};
+      showToast(
+        cfg.liveReady
+          ? '📱 कृपया पहले "SMS OTP भेजें" दबाएं और नीचे मोबाइल पर आया OTP दर्ज करके सत्यापित करें!'
+          : '⚠️ पहले Admin (/#admin -> 📱 डायरेक्ट OTP सेटअप) में Fast2SMS या 2Factor API Key जोड़ें ताकि मोबाइल पर असली OTP जा सके।',
+        5500
+      );
       return false;
     }
     bodyObj.otpProofToken = state.otpProofToken;
@@ -868,9 +898,9 @@
         body: JSON.stringify(payload)
       }).then(res => {
         state.otpChallengeToken = res.challengeToken;
-        if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.remove('hidden');
+        renderOtpBox();
         if ($('auth-otp-code')) $('auth-otp-code').focus();
-        showToast(`📲 ${cleanPhone} पर सीधा 6-अंकीय SMS OTP भेजा गया! नीचे बॉक्स में OTP लिखकर जाँचें।`, 5500);
+        showToast(`📲 ${cleanPhone} पर सीधा SMS OTP भेजा गया! नीचे बॉक्स में OTP लिखकर जाँचें।`, 5500);
         resetHumanChallenge();
       }).catch(err => {
         state.pendingOtpAutoSubmit = false;
@@ -884,18 +914,55 @@
     return false;
   }
 
+  async function ensureOtpReadyForSubmit(phone, { prefix } = {}) {
+    const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
+    if (state.otpProofToken && state.otpVerifiedPhone === cleanPhone) {
+      return true;
+    }
+    const typedOtp = $('auth-otp-code') ? String($('auth-otp-code').value || '').trim() : '';
+    if (state.otpChallengeToken && /^\d{4,8}$/.test(typedOtp)) {
+      try {
+        const res = await api('/api/auth/otp/verify', {
+          method: 'POST',
+          body: JSON.stringify({
+            phone: cleanPhone,
+            otp: typedOtp,
+            challengeToken: state.otpChallengeToken
+          })
+        });
+        state.otpProofToken = res.otpProofToken;
+        state.otpVerifiedPhone = res.verifiedPhone;
+        renderOtpBox();
+        return true;
+      } catch (err) {
+        showToast('❌ ' + err.message);
+        if ($('auth-otp-code')) $('auth-otp-code').focus();
+        return false;
+      }
+    }
+    if (typedOtp && !state.otpChallengeToken) {
+      const box = $('shared-otp-box');
+      if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      showToast('📲 पहले "नंबर पर SMS OTP भेजें" दबाकर OTP मंगाएं, फिर कोड डालें।', 5000);
+      return false;
+    }
+    const cfg = state.otpConfig || {};
+    if (cfg.liveReady) {
+      const box = $('shared-otp-box');
+      if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      startOtpFlowForPhone(cleanPhone, { autoSubmit: true });
+      return false;
+    }
+    return appendOtpProofIfNeeded({}, cleanPhone);
+  }
+
   async function submitActiveAuthForm() {
     if (authMode === 'signin') {
       const phone = $('si-phone').value.trim();
       if (!validateAuthPhoneClient(phone)) return;
+      if (!(await ensureOtpReadyForSubmit(phone, { prefix: 'si' }))) return;
       const bodyObj = { role: authRole === 'admin' ? 'kissan' : authRole, phone, website_hp: $('si-hp').value };
       if (!appendHumanPayload(bodyObj, 'si')) return;
-      if (state.otpConfig && state.otpConfig.liveReady && (!state.otpProofToken || state.otpVerifiedPhone !== phone)) {
-        const box = $('shared-otp-box');
-        if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        startOtpFlowForPhone(phone, { autoSubmit: true });
-        return;
-      }
       if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
       try {
         const res = await api('/api/auth/signin', {
@@ -939,13 +1006,8 @@
         state: loc.state,
         website_hp: $('k-hp').value
       };
+      if (!(await ensureOtpReadyForSubmit(phone, { prefix: 'k' }))) return;
       if (!appendHumanPayload(bodyObj, 'k')) return;
-      if (state.otpConfig && state.otpConfig.liveReady && (!state.otpProofToken || state.otpVerifiedPhone !== phone)) {
-        const box = $('shared-otp-box');
-        if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        startOtpFlowForPhone(phone, { autoSubmit: true });
-        return;
-      }
       if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
       try {
         const res = await api('/api/auth/kissan-login', {
@@ -990,13 +1052,8 @@
         address: $('v-address').value.trim(),
         website_hp: $('v-hp').value
       };
+      if (!(await ensureOtpReadyForSubmit(phone, { prefix: 'v' }))) return;
       if (!appendHumanPayload(bodyObj, 'v')) return;
-      if (state.otpConfig && state.otpConfig.liveReady && (!state.otpProofToken || state.otpVerifiedPhone !== phone)) {
-        const box = $('shared-otp-box');
-        if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        startOtpFlowForPhone(phone, { autoSubmit: true });
-        return;
-      }
       if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
       try {
         const res = await api('/api/auth/vayapari-login', {
@@ -1029,8 +1086,13 @@
       const phoneEl = getActivePhoneInputEl();
       const phone = phoneEl ? String(phoneEl.value || '').replace(/[\s-]/g, '').trim() : '';
       const otp = $('auth-otp-code') ? String($('auth-otp-code').value || '').trim() : '';
-      if (!/^\d{6}$/.test(otp)) {
-        showToast('❌ कृपया SMS में आया 6 अंकों का OTP लिखें।');
+      if (!/^\d{4,8}$/.test(otp)) {
+        showToast('❌ कृपया मोबाइल SMS में आया OTP लिखें।');
+        if ($('auth-otp-code')) $('auth-otp-code').focus();
+        return;
+      }
+      if (!state.otpChallengeToken) {
+        showToast('📲 पहले "नंबर पर SMS OTP भेजें" दबाकर अपने मोबाइल पर OTP मंगाएं!');
         return;
       }
       try {
@@ -1044,14 +1106,13 @@
         });
         state.otpProofToken = res.otpProofToken;
         state.otpVerifiedPhone = res.verifiedPhone;
-        if ($('auth-otp-code-row')) $('auth-otp-code-row').classList.add('hidden');
         renderOtpBox();
         if (state.pendingOtpAutoSubmit && (state.humanMode !== 'turnstile' || state.turnstileToken)) {
           state.pendingOtpAutoSubmit = false;
           await submitActiveAuthForm();
         } else {
           state.pendingOtpAutoSubmit = false;
-          showToast(`✅ नंबर ${res.verifiedPhone} OTP से सत्यापित हो गया! अब मुख्य बटन दबाएं।`, 4500);
+          showToast(`✅ नंबर ${res.verifiedPhone} OTP से सत्यापित हो गया! अब नीचे मुख्य बटन दबाएं।`, 4500);
         }
       } catch (err) {
         state.pendingOtpAutoSubmit = false;
@@ -4144,8 +4205,34 @@
                 <button type="submit" id="btn-adm-otp-save" class="btn btn-primary btn-block">💾 डायरेक्ट OTP सेटिंग सेव करें</button>
               </div>
             </form>
+            <div class="card" style="background:#f8fafc;margin-top:16px;">
+              <strong style="color:var(--forest);">🧪 अपना मोबाइल डालकर लाइव टेस्ट SMS भेजें</strong>
+              <p style="font-size:12.5px;color:var(--muted);margin:4px 0 8px;">ऊपर Fast2SMS या 2Factor.in की API Key सेव करने के बाद यहाँ जांचें कि SMS सीधे फोन पर पहुँच रहा है या नहीं:</p>
+              <form id="adm-otp-test-form" class="otp-row">
+                <input id="adm-otp-test-phone" type="tel" maxlength="10" placeholder="अपना 10 अंकों का मोबाइल नंबर लिखें" required />
+                <button type="submit" id="btn-adm-otp-test" class="btn btn-gold btn-sm">📲 टेस्ट OTP भेजें</button>
+              </form>
+            </div>
           </div>
         `;
+        if ($('adm-otp-test-form')) {
+          $('adm-otp-test-form').addEventListener('submit', async e => {
+            e.preventDefault();
+            const btn = $('btn-adm-otp-test');
+            btn.disabled = true;
+            try {
+              const res = await api('/api/admin/otp-test', {
+                method: 'POST',
+                body: JSON.stringify({ phone: $('adm-otp-test-phone').value.trim() })
+              });
+              showToast(res.message || '✅ टेस्ट SMS OTP भेजा गया!', 6000);
+            } catch (err) {
+              showToast('❌ ' + err.message, 6000);
+            } finally {
+              if ($('btn-adm-otp-test')) $('btn-adm-otp-test').disabled = false;
+            }
+          });
+        }
         $('adm-otp-form').addEventListener('submit', async e => {
           e.preventDefault();
           const btn = $('btn-adm-otp-save');

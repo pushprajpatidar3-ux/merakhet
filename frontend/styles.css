@@ -201,15 +201,15 @@ img {
 }
 
 .auth-wrapper {
-  max-width: 600px;
+  max-width: 580px;
   margin: 8px auto;
 }
 
 .role-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   background: var(--cream);
   padding: 6px;
   border-radius: 14px;
@@ -447,6 +447,24 @@ input:focus, select:focus, textarea:focus {
 .otp-row input {
   flex: 1;
   min-width: 0;
+  letter-spacing: 0.14em;
+  font-weight: 800;
+}
+
+.otp-box-card {
+  background: linear-gradient(180deg, #eff6ff 0%, #f0f9ff 100%);
+  padding: 13px;
+  border-radius: 13px;
+  border: 1.5px solid #0284c7;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.08);
+}
+
+.otp-send-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 9px;
 }
 
 .otp-row .btn {
