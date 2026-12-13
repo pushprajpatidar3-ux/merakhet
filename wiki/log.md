@@ -2,6 +2,10 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-13] Fix Android Mobile Low-Memory Crash in AI Crop Doctor Camera (`getUserMedia` + Downsampled Bitmap)
+- **Action:** Replaced heavy external camera launch & unresized `FileReader.readAsDataURL` decoding in [`frontend/app.js`](../frontend/app.js) with an in-app lightweight WebRTC `getUserMedia` viewfinder (`#ai-live-cam-box`, `1280×960` ideal, `#btn-ai-snap`, native fallback `#btn-ai-native-cam`), streaming `createImageBitmap(..., { resizeWidth: 1024 })` / `URL.createObjectURL` downscaling (releasing file & canvas memory immediately), and `document.hidden` background poll pause (`startMarketPolling`); added `media-src 'self' blob:` in [`backend/security.js`](../backend/security.js); bumped `?v=20261213f` in [`frontend/index.html`](../frontend/index.html) and verified in [`tests/test_password_auth.js`](../tests/test_password_auth.js).
+- **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
+
 ## [2026-12-13] 2Factor SMS-Only Template Parameter (`twofactorTemplateName`) & Voice-Call Diagnostics
 - **Action:** Added optional `twofactorTemplateName` (`TWOFACTOR_TEMPLATE_NAME` / `db.otpConfig.twofactorTemplateName`, sanitized alphanumeric/`_`/`-`) across [`database/db.js`](../database/db.js), [`backend/otp.js`](../backend/otp.js) (`sendTwoFactorOtp` `/SMS/+91{phone}/AUTOGEN/{template}`), [`backend/routes/otp.js`](../backend/routes/otp.js), and Admin `#adm-tab-otp` (`#adm-otp-2f-tpl` + Hindi Voice-vs-SMS DLT explanation banner in [`frontend/app.js`](../frontend/app.js)); bumped `?v=20261213e` in [`frontend/index.html`](../frontend/index.html) and updated `sendTwoFactorOtp` tests in [`tests/test_password_auth.js`](../tests/test_password_auth.js).
 - **Verified By:** `npm run harness` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).

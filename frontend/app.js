@@ -1382,11 +1382,27 @@
     }
   }
 
+  let aiCameraStream = null;
+  function stopAiLiveCamera() {
+    if (aiCameraStream) {
+      try {
+        aiCameraStream.getTracks().forEach(t => { try { t.stop(); } catch {} });
+      } catch {}
+      aiCameraStream = null;
+    }
+    const vid = $('ai-live-video');
+    if (vid) {
+      try { vid.pause(); } catch {}
+      vid.srcObject = null;
+    }
+    if ($('ai-live-cam-box')) $('ai-live-cam-box').classList.add('hidden');
+  }
+
   let marketPollTimer = null;
   function startMarketPolling() {
     if (marketPollTimer) clearInterval(marketPollTimer);
     marketPollTimer = setInterval(async () => {
-      if (!state.authenticated || !state.user) return;
+      if (!state.authenticated || !state.user || document.hidden) return;
       try {
         const res = await api('/api/market/live');
         applyMarketSnapshot(res);
@@ -1429,6 +1445,7 @@
 
   function openView(view, fromBack = false) {
     if (!view) return;
+    if (view !== 'ai-doctor') stopAiLiveCamera();
     if (state.user && state.user.role !== 'kissan') {
       if (!['account', 'settings', 'feedback'].includes(view)) {
         renderRoleHomeDashboard();
@@ -3279,6 +3296,14 @@
               <input id="ai-photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/*" class="hidden" />
             </div>
           </div>
+          <div id="ai-live-cam-box" class="hidden" style="margin-top:12px;padding:10px;border-radius:12px;background:#0f172a;border:2px solid #22c55e;">
+            <video id="ai-live-video" autoplay playsinline muted style="width:100%;max-height:340px;border-radius:8px;background:#000;object-fit:cover;display:block;"></video>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+              <button type="button" id="btn-ai-snap" class="btn btn-gold" style="flex:2;min-width:150px;">📸 फोटो क्लिक करें (Snap)</button>
+              <button type="button" id="btn-ai-native-cam" class="btn btn-outline btn-sm" style="background:#fff;color:#0f172a;">📱 फोन कैमरा ऐप</button>
+              <button type="button" id="btn-ai-cam-close" class="btn btn-danger btn-sm">✖ बंद</button>
+            </div>
+          </div>
           <img id="ai-preview" class="photo-preview hidden" alt="फसल या खेत की मिट्टी" />
           <canvas id="ai-canvas" class="hidden"></canvas>
           <div id="ai-photo-hint" style="margin-top:10px;padding:10px;border-radius:10px;background:#fff8e1;border:1px solid #f0b429;color:#5d4037;font-size:13px;">
@@ -3442,61 +3467,165 @@
 
     let photoCaptured = false;
     let photoDataUrl = '';
+    stopAiLiveCamera();
 
-    const handleAiImageFile = file => {
+    const applyCompressedDataUrl = dataUrl => {
+      photoDataUrl = dataUrl;
+      photoCaptured = true;
+      const preview = $('ai-preview');
+      if (preview) {
+        preview.src = dataUrl;
+        preview.classList.remove('hidden');
+      }
+      if ($('btn-run-ai')) $('btn-run-ai').disabled = false;
+      if ($('ai-photo-hint')) {
+        $('ai-photo-hint').style.background = '#e8f5e9';
+        $('ai-photo-hint').style.borderColor = '#81c784';
+        $('ai-photo-hint').style.color = '#1b5e20';
+        $('ai-photo-hint').textContent = '✅ फोटो तैयार है! अब "फसल जांचें" दबाएं — AI खुद पहचानेगा कि फोटो असली फसल की है या खेत की मिट्टी की।';
+      }
+    };
+
+    const drawSourceScaledToCanvas = (srcEl, nw, nh) => {
+      if (!nw || !nh || nw < 120 || nh < 120) {
+        showToast('❌ यह फोटो बहुत छोटी है — कृपया फसल की साफ और बड़ी फोटो खींचें।');
+        return;
+      }
+      const maxDim = 1024;
+      const scale = Math.min(1, maxDim / Math.max(nw, nh));
+      const tw = Math.max(120, Math.round(nw * scale));
+      const th = Math.max(120, Math.round(nh * scale));
+      const canvas = $('ai-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      canvas.width = tw;
+      canvas.height = th;
+      ctx.drawImage(srcEl, 0, 0, tw, th);
+      const outUrl = canvas.toDataURL('image/jpeg', 0.84);
+      canvas.width = 1;
+      canvas.height = 1;
+      applyCompressedDataUrl(outUrl);
+    };
+
+    const handleAiImageFile = async file => {
+      stopAiLiveCamera();
       photoCaptured = false;
       photoDataUrl = '';
-      $('btn-run-ai').disabled = true;
-      $('ai-result').innerHTML = '';
+      if ($('btn-run-ai')) $('btn-run-ai').disabled = true;
+      if ($('ai-result')) $('ai-result').innerHTML = '';
       if (!file) return;
       if (!String(file.type || '').startsWith('image/')) {
         showToast('❌ केवल JPG/PNG/WEBP इमेज फाइल चुनें!');
         return;
       }
-      const reader = new FileReader();
-      reader.onload = ev => {
-        const img = $('ai-preview');
-        img.src = ev.target.result;
-        img.classList.remove('hidden');
-        img.onload = () => {
-          const nw = img.naturalWidth || 0;
-          const nh = img.naturalHeight || 0;
-          if (nw < 120 || nh < 120) {
-            showToast('❌ यह फोटो बहुत छोटी है — कृपया फसल की साफ और बड़ी फोटो खींचें।');
-            return;
+      // Stream-decode directly into <=1024px bitmap so 48MP-108MP mobile cameras never cause Android Low-Memory crashes
+      if (typeof window.createImageBitmap === 'function') {
+        let bmp = null;
+        try {
+          try {
+            bmp = await window.createImageBitmap(file, { resizeWidth: 1024, resizeQuality: 'medium' });
+          } catch {
+            bmp = await window.createImageBitmap(file);
           }
-          const maxDim = 1024;
-          const scale = Math.min(1, maxDim / Math.max(nw, nh));
-          const tw = Math.max(120, Math.round(nw * scale));
-          const th = Math.max(120, Math.round(nh * scale));
-          const canvas = $('ai-canvas');
-          const ctx = canvas.getContext('2d');
-          canvas.width = tw;
-          canvas.height = th;
-          ctx.drawImage(img, 0, 0, tw, th);
-          photoDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-          photoCaptured = true;
-          $('btn-run-ai').disabled = false;
-          if ($('ai-photo-hint')) {
-            $('ai-photo-hint').style.background = '#e8f5e9';
-            $('ai-photo-hint').style.borderColor = '#81c784';
-            $('ai-photo-hint').style.color = '#1b5e20';
-            $('ai-photo-hint').textContent = '✅ फोटो तैयार है! अब "फसल जांचें" दबाएं — AI खुद पहचानेगा कि फोटो असली फसल की है या खेत की मिट्टी की।';
+          drawSourceScaledToCanvas(bmp, bmp.width, bmp.height);
+          return;
+        } catch {
+          // Fall through to objectURL loader below
+        } finally {
+          if (bmp && typeof bmp.close === 'function') {
+            try { bmp.close(); } catch {}
           }
-        };
+        }
+      }
+      const objUrl = URL.createObjectURL(file);
+      const loaderImg = new Image();
+      loaderImg.onload = () => {
+        try {
+          drawSourceScaledToCanvas(loaderImg, loaderImg.naturalWidth, loaderImg.naturalHeight);
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
       };
-      reader.readAsDataURL(file);
+      loaderImg.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        showToast('❌ फोटो पढ़ने में समस्या आई — कृपया इन-ऐप कैमरे या गैलरी से दोबारा प्रयास करें।', 5000);
+      };
+      loaderImg.src = objUrl;
     };
 
-    if ($('btn-ai-camera') && $('ai-camera-input')) {
-      $('btn-ai-camera').addEventListener('click', () => $('ai-camera-input').click());
-      $('ai-camera-input').addEventListener('change', e => handleAiImageFile(e.target.files[0]));
+    const openInWebsiteCamera = async () => {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        if ($('ai-camera-input')) $('ai-camera-input').click();
+        return;
+      }
+      stopAiLiveCamera();
+      try {
+        aiCameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+          audio: false
+        });
+        const box = $('ai-live-cam-box');
+        const vid = $('ai-live-video');
+        if (!box || !vid) {
+          stopAiLiveCamera();
+          if ($('ai-camera-input')) $('ai-camera-input').click();
+          return;
+        }
+        vid.srcObject = aiCameraStream;
+        box.classList.remove('hidden');
+        try { await vid.play(); } catch {}
+      } catch {
+        stopAiLiveCamera();
+        showToast('ℹ️ लाइव कैमरा अनुमति नहीं मिली — फोन कैमरा खोला जा रहा है...', 3500);
+        if ($('ai-camera-input')) $('ai-camera-input').click();
+      }
+    };
+
+    if ($('btn-ai-camera')) {
+      $('btn-ai-camera').addEventListener('click', openInWebsiteCamera);
+    }
+    if ($('btn-ai-snap')) {
+      $('btn-ai-snap').addEventListener('click', () => {
+        const vid = $('ai-live-video');
+        if (!vid || !vid.videoWidth || !vid.videoHeight) {
+          showToast('⏳ कैमरा अभी तैयार हो रहा है — 1 सेकंड बाद दबाएं।');
+          return;
+        }
+        photoCaptured = false;
+        photoDataUrl = '';
+        if ($('ai-result')) $('ai-result').innerHTML = '';
+        drawSourceScaledToCanvas(vid, vid.videoWidth, vid.videoHeight);
+        stopAiLiveCamera();
+      });
+    }
+    if ($('btn-ai-native-cam') && $('ai-camera-input')) {
+      $('btn-ai-native-cam').addEventListener('click', () => {
+        stopAiLiveCamera();
+        $('ai-camera-input').click();
+      });
+    }
+    if ($('btn-ai-cam-close')) {
+      $('btn-ai-cam-close').addEventListener('click', stopAiLiveCamera);
+    }
+    if ($('ai-camera-input')) {
+      $('ai-camera-input').addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        handleAiImageFile(file);
+      });
     }
     if ($('btn-ai-gallery') && $('ai-photo-input')) {
-      $('btn-ai-gallery').addEventListener('click', () => $('ai-photo-input').click());
+      $('btn-ai-gallery').addEventListener('click', () => {
+        stopAiLiveCamera();
+        $('ai-photo-input').click();
+      });
     }
     if ($('ai-photo-input')) {
-      $('ai-photo-input').addEventListener('change', e => handleAiImageFile(e.target.files[0]));
+      $('ai-photo-input').addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        handleAiImageFile(file);
+      });
     }
 
     $('btn-run-ai').addEventListener('click', async () => {

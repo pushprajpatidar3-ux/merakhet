@@ -28,6 +28,6 @@
 - **HTTP, Gzip Compression, HSTS, Cache & CSP Headers (`applySecurityHeaders`, `sendCompressed`, `sendStaticFile`, `sendJson`):**
   - Compresses JSON and static payloads `>= 1024` bytes via `zlib.gzipSync` (`Content-Encoding: gzip`) with in-memory static RAM caching (`staticAssetCache`) when clients support `Accept-Encoding: gzip`.
   - Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(self), camera=(self), microphone=()`, `Strict-Transport-Security` on HTTPS, and `Cache-Control: no-store` on API JSON responses.
-  - `Content-Security-Policy` allows `'self'`, plus official Cloudflare Turnstile (`challenges.cloudflare.com`), Razorpay, and Cashfree domains required for bot verification, checkout frames, and QR images.
+  - `Content-Security-Policy` allows `'self'`, `media-src 'self' blob:`, plus official Cloudflare Turnstile (`challenges.cloudflare.com`), Razorpay, and Cashfree domains required for bot verification, in-app camera capture, checkout frames, and QR images.
 - **Body Parsing & Anti-Prototype-Pollution (`readRawBody`, `readBody`):**
   - Collects exact raw `Buffer` bytes up to `5 MB` (calling `req.destroy()` immediately with `413` on overflow) and strips `__proto__`, `constructor`, and `prototype` keys recursively from parsed JSON (`400` on invalid JSON).
