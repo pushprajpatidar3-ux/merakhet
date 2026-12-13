@@ -228,11 +228,20 @@
     return true;
   }
 
+  function setOtpInlineError(msg = '') {
+    const errEl = $('auth-otp-error');
+    if (!errEl) return;
+    const clean = String(msg || '').trim();
+    errEl.textContent = clean;
+    errEl.classList.toggle('hidden', !clean);
+  }
+
   function resetOtpState() {
     state.otpChallengeToken = '';
     state.otpProofToken = '';
     state.otpVerifiedPhone = '';
     state.pendingOtpAutoSubmit = false;
+    setOtpInlineError('');
     if ($('auth-otp-code')) $('auth-otp-code').value = '';
     if ($('auth-otp-verified-badge')) $('auth-otp-verified-badge').classList.add('hidden');
   }
@@ -874,14 +883,19 @@
   function startOtpFlowForPhone(phone, { autoSubmit = false } = {}) {
     const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
     const phoneEl = getActivePhoneInputEl();
+    setOtpInlineError('');
     if (!isValidIndianPhoneClient(cleanPhone)) {
-      showToast('❌ पहले अपना असली 10 अंकों का भारतीय मोबाइल नंबर डालें (नकली नंबर मान्य नहीं)।');
+      const m = '❌ पहले अपना असली 10 अंकों का भारतीय मोबाइल नंबर डालें (नकली नंबर मान्य नहीं)।';
+      setOtpInlineError(m);
+      showToast(m);
       if (phoneEl) phoneEl.focus();
       return false;
     }
     const cfg = state.otpConfig || {};
     if (!cfg.liveReady) {
-      showToast('⚠️ वेबसाइट की डायरेक्ट SMS OTP सेवा अभी सक्रिय नहीं है — कृपया Admin -> 📱 डायरेक्ट OTP सेटअप में Fast2SMS या 2Factor API Key सेव करें।', 5500);
+      const m = '⚠️ वेबसाइट की डायरेक्ट SMS OTP सेवा अभी सक्रिय नहीं है — कृपया Admin (/#admin) -> 📱 डायरेक्ट OTP सेटअप में Fast2SMS या 2Factor API Key सेव करें।';
+      setOtpInlineError(m);
+      showToast(m, 5500);
       return false;
     }
     state.pendingOtpAutoSubmit = Boolean(autoSubmit);
@@ -890,21 +904,26 @@
       const payload = { phone: cleanPhone };
       if (!appendHumanPayload(payload, prefix)) {
         state.pendingOtpAutoSubmit = false;
+        setOtpInlineError('⚠️ कृपया ऊपर Cloudflare सुरक्षा जांच (हरा टिक) पूरा होने दें, फिर दोबारा "OTP भेजें" दबाएं।');
         return false;
       }
       if ($('btn-auth-send-otp')) $('btn-auth-send-otp').disabled = true;
+      if ($('auth-otp-info')) $('auth-otp-info').textContent = `⏳ ${cleanPhone} पर SMS OTP भेजा जा रहा है...`;
       api('/api/auth/otp/send', {
         method: 'POST',
         body: JSON.stringify(payload)
       }).then(res => {
         state.otpChallengeToken = res.challengeToken;
+        setOtpInlineError('');
         renderOtpBox();
         if ($('auth-otp-code')) $('auth-otp-code').focus();
         showToast(`📲 ${cleanPhone} पर सीधा SMS OTP भेजा गया! नीचे बॉक्स में OTP लिखकर जाँचें।`, 5500);
         resetHumanChallenge();
       }).catch(err => {
         state.pendingOtpAutoSubmit = false;
-        showToast('❌ ' + err.message);
+        renderOtpBox();
+        setOtpInlineError('❌ ' + err.message);
+        showToast('❌ ' + err.message, 6000);
         resetHumanChallenge();
       }).finally(() => {
         if ($('btn-auth-send-otp')) $('btn-auth-send-otp').disabled = false;
@@ -917,6 +936,7 @@
   async function ensureOtpReadyForSubmit(phone, { prefix } = {}) {
     const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
     if (state.otpProofToken && state.otpVerifiedPhone === cleanPhone) {
+      setOtpInlineError('');
       return true;
     }
     const typedOtp = $('auth-otp-code') ? String($('auth-otp-code').value || '').trim() : '';
@@ -932,9 +952,11 @@
         });
         state.otpProofToken = res.otpProofToken;
         state.otpVerifiedPhone = res.verifiedPhone;
+        setOtpInlineError('');
         renderOtpBox();
         return true;
       } catch (err) {
+        setOtpInlineError('❌ ' + err.message);
         showToast('❌ ' + err.message);
         if ($('auth-otp-code')) $('auth-otp-code').focus();
         return false;
@@ -943,7 +965,9 @@
     if (typedOtp && !state.otpChallengeToken) {
       const box = $('shared-otp-box');
       if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      showToast('📲 पहले "नंबर पर SMS OTP भेजें" दबाकर OTP मंगाएं, फिर कोड डालें।', 5000);
+      const m = '📲 पहले "नंबर पर SMS OTP भेजें" दबाकर OTP मंगाएं, फिर कोड डालें।';
+      setOtpInlineError(m);
+      showToast(m, 5000);
       return false;
     }
     const cfg = state.otpConfig || {};
@@ -1087,12 +1111,16 @@
       const phone = phoneEl ? String(phoneEl.value || '').replace(/[\s-]/g, '').trim() : '';
       const otp = $('auth-otp-code') ? String($('auth-otp-code').value || '').trim() : '';
       if (!/^\d{4,8}$/.test(otp)) {
-        showToast('❌ कृपया मोबाइल SMS में आया OTP लिखें।');
+        const m = '❌ कृपया मोबाइल SMS में आया OTP लिखें।';
+        setOtpInlineError(m);
+        showToast(m);
         if ($('auth-otp-code')) $('auth-otp-code').focus();
         return;
       }
       if (!state.otpChallengeToken) {
-        showToast('📲 पहले "नंबर पर SMS OTP भेजें" दबाकर अपने मोबाइल पर OTP मंगाएं!');
+        const m = '📲 पहले "नंबर पर SMS OTP भेजें" दबाकर अपने मोबाइल पर OTP मंगाएं!';
+        setOtpInlineError(m);
+        showToast(m);
         return;
       }
       try {
@@ -1106,6 +1134,7 @@
         });
         state.otpProofToken = res.otpProofToken;
         state.otpVerifiedPhone = res.verifiedPhone;
+        setOtpInlineError('');
         renderOtpBox();
         if (state.pendingOtpAutoSubmit && (state.humanMode !== 'turnstile' || state.turnstileToken)) {
           state.pendingOtpAutoSubmit = false;
@@ -1116,6 +1145,7 @@
         }
       } catch (err) {
         state.pendingOtpAutoSubmit = false;
+        setOtpInlineError('❌ ' + err.message);
         showToast('❌ ' + err.message);
       }
     });
@@ -4212,6 +4242,7 @@
                 <input id="adm-otp-test-phone" type="tel" maxlength="10" placeholder="अपना 10 अंकों का मोबाइल नंबर लिखें" required />
                 <button type="submit" id="btn-adm-otp-test" class="btn btn-gold btn-sm">📲 टेस्ट OTP भेजें</button>
               </form>
+              <div id="adm-otp-test-result" class="hidden" style="margin-top:8px;padding:8px 10px;border-radius:8px;font-size:13px;font-weight:700;"></div>
             </div>
           </div>
         `;
@@ -4219,14 +4250,31 @@
           $('adm-otp-test-form').addEventListener('submit', async e => {
             e.preventDefault();
             const btn = $('btn-adm-otp-test');
+            const outEl = $('adm-otp-test-result');
             btn.disabled = true;
+            if (outEl) {
+              outEl.classList.remove('hidden');
+              outEl.style.background = '#eff6ff';
+              outEl.style.color = '#1e3a8a';
+              outEl.textContent = '⏳ SMS गेटवे से लाइव टेस्ट OTP भेजा जा रहा है...';
+            }
             try {
               const res = await api('/api/admin/otp-test', {
                 method: 'POST',
                 body: JSON.stringify({ phone: $('adm-otp-test-phone').value.trim() })
               });
+              if (outEl) {
+                outEl.style.background = '#dcfce7';
+                outEl.style.color = '#14532d';
+                outEl.textContent = res.message || '✅ टेस्ट SMS OTP भेजा गया!';
+              }
               showToast(res.message || '✅ टेस्ट SMS OTP भेजा गया!', 6000);
             } catch (err) {
+              if (outEl) {
+                outEl.style.background = '#fef2f2';
+                outEl.style.color = '#991b1b';
+                outEl.textContent = '❌ ' + err.message;
+              }
               showToast('❌ ' + err.message, 6000);
             } finally {
               if ($('btn-adm-otp-test')) $('btn-adm-otp-test').disabled = false;

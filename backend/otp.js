@@ -112,30 +112,68 @@ function verifyOtpProofToken(secret, { otpProofToken, phone, consume = true }) {
   return { ok: true, phone: data.p };
 }
 
+function formatFast2SmsError(data, status) {
+  const code = Number(data && data.status_code);
+  const raw = Array.isArray(data && data.message)
+    ? data.message.join(', ')
+    : String((data && data.message) || status || 'Unknown error');
+  if (code === 999 || /100\s*inr/i.test(raw)) {
+    return `Fast2SMS वॉलेट में कम से कम ₹100 का एक रिचार्ज पूरा नहीं है (${raw}) — Fast2SMS बिना ₹100 रिचार्ज के Dev API से OTP नहीं भेजता, या Admin में 2Factor.in चुनें।`;
+  }
+  if (code === 428 || /quick\s*api/i.test(raw)) {
+    return `Fast2SMS खाते में "Quick API Access" बंद है (${raw}) — fast2sms.com → Settings → API Key में Quick API Access चालू करें, या 2Factor.in चुनें।`;
+  }
+  if (code === 996 || /kyc/i.test(raw)) {
+    return `Fast2SMS OTP API के लिए KYC सत्यापन बाकी है (${raw}) — fast2sms.com पर KYC पूरा करें।`;
+  }
+  if (code === 416 || /balance/i.test(raw)) {
+    return `Fast2SMS वॉलेट बैलेंस कम है (${raw}) — कृपया बैलेंस जांचें।`;
+  }
+  if (code === 412 || /invalid\s*auth/i.test(raw)) {
+    return `Fast2SMS API Key अमान्य है (${raw}) — कृपया Admin में सही API Key दोबारा सेव करें।`;
+  }
+  return `SMS OTP नहीं भेजा जा सका (${raw})`;
+}
+
 async function sendFast2SmsOtp({ apiKey, phone, otpCode, fetchFn = global.fetch }) {
   if (!apiKey) return { ok: false, status: 503, error: 'Fast2SMS API कुंजी सेट नहीं है।' };
-  try {
-    const r = await fetchFn('https://www.fast2sms.com/dev/bulkV2', {
+  const callBulk = payload =>
+    fetchFn('https://www.fast2sms.com/dev/bulkV2', {
       method: 'POST',
       headers: {
         authorization: apiKey,
         'content-type': 'application/json'
       },
       signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({
-        route: 'q',
-        message: `MeraKhet OTP: ${otpCode}. Do not share this code with anyone.`,
-        language: 'english',
+      body: JSON.stringify(payload)
+    });
+  try {
+    let r = await callBulk({
+      route: 'q',
+      message: `MeraKhet OTP: ${otpCode}. Do not share this code with anyone.`,
+      language: 'english',
+      flash: 0,
+      numbers: phone
+    });
+    let data = await r.json().catch(() => ({}));
+    if (r.ok && data && data.return === true) {
+      return { ok: true };
+    }
+    const code = Number(data && data.status_code);
+    const msgStr = String((data && data.message) || '');
+    if (code === 428 || code === 998 || /quick\s*api|invalid\s*route/i.test(msgStr)) {
+      r = await callBulk({
+        route: 'otp',
+        variables_values: String(otpCode),
         flash: 0,
         numbers: phone
-      })
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok || !data || data.return !== true) {
-      const msg = Array.isArray(data && data.message) ? data.message.join(', ') : String((data && data.message) || r.status);
-      return { ok: false, status: 502, error: `SMS OTP नहीं भेजा जा सका: ${msg}` };
+      });
+      data = await r.json().catch(() => ({}));
+      if (r.ok && data && data.return === true) {
+        return { ok: true };
+      }
     }
-    return { ok: true };
+    return { ok: false, status: 502, error: formatFast2SmsError(data, r.status) };
   } catch (err) {
     return { ok: false, status: 502, error: `SMS सेवा से संपर्क नहीं हो सका: ${err.message}` };
   }

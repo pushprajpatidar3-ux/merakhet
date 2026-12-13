@@ -72,6 +72,30 @@ async function testPasswordSecurityUnit() {
   assert.strictEqual(f2sRes.ok, true);
   assert.strictEqual(seenF2sAuth, 'test-f2s-secret');
 
+  let f2sCalls = [];
+  const f2sFallbackRes = await sendDirectSmsOtp({
+    cfg: { provider: 'fast2sms', fast2smsApiKey: 'test-f2s-secret' },
+    phone: '9826500888',
+    otpCode: '654321',
+    fetchFn: async (_url, opts) => {
+      const p = JSON.parse(opts.body);
+      f2sCalls.push(p.route);
+      if (p.route === 'q') return { ok: false, status: 400, json: async () => ({ return: false, status_code: 428, message: 'Quick API Access is disabled' }) };
+      return { ok: true, json: async () => ({ return: true, request_id: 'otp-ok' }) };
+    }
+  });
+  assert.strictEqual(f2sFallbackRes.ok, true);
+  assert.deepStrictEqual(f2sCalls, ['q', 'otp'], 'Fast2SMS 428 Quick API off must auto-fallback to OTP route');
+
+  const f2sRechargeErr = await sendDirectSmsOtp({
+    cfg: { provider: 'fast2sms', fast2smsApiKey: 'test-f2s-secret' },
+    phone: '9826500888',
+    otpCode: '654321',
+    fetchFn: async () => ({ ok: false, status: 400, json: async () => ({ return: false, status_code: 999, message: 'Complete single transaction of minimum 100 INR' }) })
+  });
+  assert.strictEqual(f2sRechargeErr.ok, false);
+  assert(f2sRechargeErr.error.includes('₹100'), 'Fast2SMS 999 error must surface clear ₹100 recharge explanation');
+
   let seen2fUrl = '';
   const twofRes = await sendDirectSmsOtp({
     cfg: { provider: 'twofactor', twofactorApiKey: 'test-2f-secret' },
@@ -165,7 +189,7 @@ async function testAuthHttpFlows() {
     for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password', 'si-password', 'k-password', 'v-password', 'toggle-pw-btn', 'k-pw-status', 'v-pw-status', 'phone.email', 'phoneEmail']) {
       assert(!html.includes(removed), `HTML must not contain ${removed}`);
     }
-    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'auth-otp-code', 'auth-otp-gateway-pill', 'वेबसाइट से सीधा मोबाइल OTP सत्यापन', 'id="auth-otp-code-row" class="otp-row"']) {
+    for (const present of ['a-pin', 'shared-otp-box', 'btn-auth-send-otp', 'auth-otp-code', 'auth-otp-error', 'auth-otp-gateway-pill', 'वेबसाइट से सीधा मोबाइल OTP सत्यापन', 'id="auth-otp-code-row" class="otp-row"']) {
       assert(html.includes(present), `HTML must contain visible OTP control: ${present}`);
     }
     assert(html.includes('<div id="shared-otp-box" class="otp-box-card">'), 'OTP box must remain visible by default on login/signup page');

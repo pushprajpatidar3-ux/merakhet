@@ -26,7 +26,7 @@ const { requireRole } = require('./helpers');
 async function handleOtpRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/auth/otp/send' && req.method === 'POST') {
     const clientIp = getClientIp(req);
-    if (!checkRateLimit(ipOtpHits, clientIp, 6, 15 * 60 * 1000)) {
+    if (!checkRateLimit(ipOtpHits, clientIp, 12, 15 * 60 * 1000)) {
       return sendJson(res, 429, { error: 'बहुत अधिक OTP अनुरोध — कृपया 15 मिनट बाद पुनः प्रयास करें।' }), true;
     }
     const body = await readBody(req);
@@ -42,8 +42,10 @@ async function handleOtpRoutes(req, res, { urlPath }) {
     if (!isValidIndianPhone(phone)) {
       return sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया सही 10 अंकों का भारतीय मोबाइल नंबर डालें।' }), true;
     }
-    if (!checkRateLimit(ipOtpHits, `sms:${phone}`, 4, 10 * 60 * 1000)) {
-      return sendJson(res, 429, { error: 'इस नंबर पर कई OTP भेजे जा चुके हैं — कृपया थोड़ा रुकें।' }), true;
+    const phoneKey = `sms-sent:${phone}`;
+    const phoneRec = ipOtpHits.get(phoneKey);
+    if (phoneRec && Date.now() <= phoneRec.resetAt && phoneRec.count >= 4) {
+      return sendJson(res, 429, { error: 'इस नंबर पर 4 बार OTP भेजा जा चुका है — कृपया 10 मिनट बाद पुनः प्रयास करें।' }), true;
     }
 
     const useAutogen = otpCfg.provider === 'twofactor';
@@ -52,6 +54,7 @@ async function handleOtpRoutes(req, res, { urlPath }) {
     if (!sendRes.ok) {
       return sendJson(res, sendRes.status || 502, { error: sendRes.error }), true;
     }
+    checkRateLimit(ipOtpHits, phoneKey, 4, 10 * 60 * 1000);
     const challengeToken = createOtpChallengeToken(getSigningSecret(db), phone, otpCode, {
       mode: sendRes.mode || 'hmac',
       providerSessionId: sendRes.providerSessionId || ''
