@@ -341,13 +341,11 @@ function getEffectiveOtpConfig(db) {
     .replace(/[^a-zA-Z0-9_-]/g, '')
     .slice(0, 40);
   const validProviders = new Set(['none', 'fast2sms', 'twofactor']);
-  let provider = String(process.env.OTP_PROVIDER || saved.provider || 'none').trim().toLowerCase();
+  const envProvider = String(process.env.OTP_PROVIDER || '').trim().toLowerCase();
+  const savedProvider = String(saved.provider || 'none').trim().toLowerCase();
+  let provider = validProviders.has(envProvider) ? envProvider : savedProvider;
   if (!validProviders.has(provider)) {
-    provider = twofactorApiKey ? 'twofactor' : (fast2smsApiKey ? 'fast2sms' : 'none');
-  }
-  if (provider === 'none' && !Object.prototype.hasOwnProperty.call(saved, 'provider')) {
-    if (twofactorApiKey) provider = 'twofactor';
-    else if (fast2smsApiKey) provider = 'fast2sms';
+    provider = 'none';
   }
   const liveReady = (provider === 'fast2sms' && Boolean(fast2smsApiKey)) ||
     (provider === 'twofactor' && Boolean(twofactorApiKey));
