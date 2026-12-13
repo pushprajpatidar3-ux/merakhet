@@ -179,11 +179,13 @@ async function sendFast2SmsOtp({ apiKey, phone, otpCode, fetchFn = global.fetch 
   }
 }
 
-async function sendTwoFactorOtp({ apiKey, phone, otpCode = '', useAutogen = !otpCode, fetchFn = global.fetch }) {
+async function sendTwoFactorOtp({ apiKey, phone, otpCode = '', templateName = '', useAutogen = !otpCode, fetchFn = global.fetch }) {
   if (!apiKey) return { ok: false, status: 503, error: '2Factor.in API कुंजी सेट नहीं है।' };
   const cleanPhone = String(phone || '').replace(/[\s-]/g, '').trim();
+  const cleanTpl = String(templateName || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
   const suffix = useAutogen ? 'AUTOGEN' : encodeURIComponent(otpCode);
-  const url = `https://2factor.in/API/V1/${encodeURIComponent(apiKey)}/SMS/+91${encodeURIComponent(cleanPhone)}/${suffix}`;
+  const tplPart = cleanTpl ? `/${encodeURIComponent(cleanTpl)}` : '';
+  const url = `https://2factor.in/API/V1/${encodeURIComponent(apiKey)}/SMS/+91${encodeURIComponent(cleanPhone)}/${suffix}${tplPart}`;
   try {
     const r = await fetchFn(url, {
       method: 'GET',
@@ -267,7 +269,14 @@ async function sendDirectSmsOtp({ cfg, phone, otpCode = '', fetchFn = global.fet
     return { ok: false, status: 503, error: 'डायरेक्ट SMS OTP सेवा सक्रिय नहीं है — कृपया Admin में Fast2SMS या 2Factor.in कुंजी सेट करें।' };
   }
   if (cfg.provider === 'twofactor') {
-    return sendTwoFactorOtp({ apiKey: cfg.twofactorApiKey, phone, otpCode, useAutogen: !otpCode, fetchFn });
+    return sendTwoFactorOtp({
+      apiKey: cfg.twofactorApiKey,
+      phone,
+      otpCode,
+      templateName: cfg.twofactorTemplateName || '',
+      useAutogen: !otpCode,
+      fetchFn
+    });
   }
   if (cfg.provider === 'fast2sms') {
     return sendFast2SmsOtp({ apiKey: cfg.fast2smsApiKey, phone, otpCode, fetchFn });

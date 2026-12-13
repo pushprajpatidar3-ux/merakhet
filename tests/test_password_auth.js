@@ -109,6 +109,18 @@ async function testPasswordSecurityUnit() {
   assert.strictEqual(twofRes.mode, 'twofactor_autogen');
   assert(seen2fUrl.includes('2factor.in') && seen2fUrl.includes('919826500888') && seen2fUrl.includes('/AUTOGEN'));
 
+  let seen2fTplUrl = '';
+  const twofTplRes = await sendDirectSmsOtp({
+    cfg: { provider: 'twofactor', twofactorApiKey: 'test-2f-secret', twofactorTemplateName: 'OTP1' },
+    phone: '9826500888',
+    fetchFn: async url => {
+      seen2fTplUrl = String(url);
+      return { ok: true, json: async () => ({ Status: 'Success', Details: '2f-sess-100' }) };
+    }
+  });
+  assert.strictEqual(twofTplRes.ok, true);
+  assert(seen2fTplUrl.endsWith('/SMS/+919826500888/AUTOGEN/OTP1'));
+
   const ch2f = createOtpChallengeToken(otpSecret, '9826500888', '', {
     mode: 'twofactor_autogen',
     providerSessionId: '2f-sess-99'
@@ -389,12 +401,12 @@ async function testAuthHttpFlows() {
     }
 
     // 10. Gzip compression, immutable static caching & zero stale pre-login ticker prices
-    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261213d`);
+    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261213e`);
     assert.strictEqual(locRes.status, 200);
     assert(String(locRes.headers.get('cache-control') || '').includes('immutable'));
     const homeHtml = await (await fetch(`${baseUrl}/`)).text();
     assert(!homeHtml.includes('₹2,560'), 'Static HTML must not show stale hardcoded wheat rate');
-    assert(homeHtml.includes('20261213d'));
+    assert(homeHtml.includes('20261213e'));
 
     console.log('PASSWORD_HTTP_TESTS_OK');
   } finally {

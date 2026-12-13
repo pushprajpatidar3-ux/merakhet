@@ -71,6 +71,7 @@ const DEFAULT_DB = {
     provider: 'none',
     fast2smsApiKey: '',
     twofactorApiKey: '',
+    twofactorTemplateName: '',
     requireOtpOnSignup: true,
     requireOtpOnSignin: true
   }
@@ -329,6 +330,10 @@ function getEffectiveOtpConfig(db) {
   const saved = (db && db.otpConfig) || {};
   const fast2smsApiKey = String(process.env.FAST2SMS_API_KEY || saved.fast2smsApiKey || '').trim();
   const twofactorApiKey = String(process.env.TWOFACTOR_API_KEY || saved.twofactorApiKey || '').trim();
+  const twofactorTemplateName = String(process.env.TWOFACTOR_TEMPLATE_NAME || saved.twofactorTemplateName || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 40);
   const validProviders = new Set(['none', 'fast2sms', 'twofactor']);
   let provider = String(process.env.OTP_PROVIDER || saved.provider || 'none').trim().toLowerCase();
   if (!validProviders.has(provider)) {
@@ -344,6 +349,7 @@ function getEffectiveOtpConfig(db) {
     provider,
     fast2smsApiKey,
     twofactorApiKey,
+    twofactorTemplateName,
     requireOtpOnSignup: saved.requireOtpOnSignup !== false,
     requireOtpOnSignin: saved.requireOtpOnSignin !== false,
     liveReady
@@ -359,6 +365,7 @@ function getPublicOtpStatus(db) {
     fast2smsKeyPreview: maskGatewayKey(cfg.fast2smsApiKey),
     hasTwofactorKey: Boolean(cfg.twofactorApiKey),
     twofactorKeyPreview: maskGatewayKey(cfg.twofactorApiKey),
+    twofactorTemplateName: cfg.twofactorTemplateName,
     requireOtpOnSignup: cfg.requireOtpOnSignup,
     requireOtpOnSignin: cfg.requireOtpOnSignin,
     envLocked: {

@@ -4299,6 +4299,13 @@
                   ${cfg.hasTwofactorKey ? '<button type="button" id="btn-adm-clear-2f" class="btn btn-outline btn-sm">🗑️ हटाएं</button>' : ''}
                 </div>
               </div>
+              <div class="form-full">
+                <label for="adm-otp-2f-tpl">2Factor SMS टेम्पलेट नाम (Call की जगह केवल SMS के लिए — वैकल्पिक)</label>
+                <input id="adm-otp-2f-tpl" type="text" maxlength="40" value="${escapeHtml(cfg.twofactorTemplateName || '')}" placeholder="जैसे: OTP1 या आपका DLT-अप्रूव्ड टेम्पलेट नाम" />
+              </div>
+              <div class="form-full notice-badge" style="background:#fffbeb;color:#78350f;border-left-color:#f59e0b;font-size:12.5px;margin-bottom:0;">
+                <strong>📵 Call नहीं, केवल SMS चाहिए?</strong> भारत में TRAI DLT नियम के कारण जब 2Factor.in पर अप्रूव्ड SMS टेम्पलेट न हो या <code>2factor.in/CP/otp_account_list.php</code> (<em>SMS OTP → Settings</em>) में Voice Fallback चालू हो, तो 2Factor अपने-आप कॉल कर देता है। केवल SMS के लिए: (1) 2Factor में <strong>SMS OTP → OTP Templates</strong> में टेम्पलेट अप्रूव करके उसका नाम ऊपर डालें और Voice Fallback बंद करें, या (2) शुद्ध SMS के लिए <strong>Fast2SMS</strong> (₹100 रिचार्ज के साथ Quick/OTP SMS) चुनें।
+              </div>
               <div style="display:flex;align-items:center;gap:8px;">
                 <input id="adm-otp-req-signup" type="checkbox" style="width:20px;height:20px;" ${cfg.requireOtpOnSignup !== false ? 'checked' : ''} />
                 <label for="adm-otp-req-signup" style="margin:0;">नए खाते (Sign Up) पर OTP अनिवार्य</label>
@@ -4368,6 +4375,7 @@
                 provider: $('adm-otp-provider').value,
                 fast2smsApiKey: $('adm-otp-f2s-key').value.trim(),
                 twofactorApiKey: $('adm-otp-2f-key').value.trim(),
+                twofactorTemplateName: $('adm-otp-2f-tpl').value.trim(),
                 requireOtpOnSignup: $('adm-otp-req-signup').checked,
                 requireOtpOnSignin: $('adm-otp-req-signin').checked
               })

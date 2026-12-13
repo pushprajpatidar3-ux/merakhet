@@ -105,6 +105,12 @@ async function handleOtpRoutes(req, res, { urlPath }) {
     if (body.twofactorApiKey !== undefined && String(body.twofactorApiKey).trim() !== '') {
       db.otpConfig.twofactorApiKey = cleanText(body.twofactorApiKey, 180);
     }
+    if (body.twofactorTemplateName !== undefined) {
+      db.otpConfig.twofactorTemplateName = String(body.twofactorTemplateName || '')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 40);
+    }
     if (body.clearTwofactorApiKey === true) db.otpConfig.twofactorApiKey = '';
     delete db.otpConfig.phoneEmailClientId;
     if (typeof body.requireOtpOnSignup === 'boolean') db.otpConfig.requireOtpOnSignup = body.requireOtpOnSignup;
