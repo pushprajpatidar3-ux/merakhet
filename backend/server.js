@@ -12,7 +12,7 @@ const path = require('path');
   }
 })();
 
-const { ipApiHits, ipAuthHits, getClientIp, resolveSafeStaticPath, isAllowedCsrfRequest, checkRateLimit, applySecurityHeaders, sendJson } = require('./security');
+const { ipApiHits, ipAuthHits, getClientIp, resolveSafeStaticPath, isAllowedCsrfRequest, checkRateLimit, applySecurityHeaders, sendCompressed, sendStaticFile, sendJson } = require('./security');
 const { startBackgroundWatchers } = require('./services');
 const { handlePublicRoutes } = require('./routes/public');
 const { handleAuthRoutes } = require('./routes/auth');
@@ -80,12 +80,10 @@ const server = http.createServer(async (req, res) => {
       if (await handler(req, res, ctx)) return;
     }
 
+    const isVersioned = String(req.url || '').includes('?v=');
     if (urlPath === '/india-locations.js' && req.method === 'GET') {
-      res.writeHead(200, {
-        'Content-Type': 'application/javascript; charset=utf-8',
-        'Cache-Control': 'public, max-age=3600'
-      });
-      return res.end(INDIA_LOCATIONS_SCRIPT);
+      const locCache = isVersioned ? 'public, max-age=31536000, immutable' : 'public, max-age=86400';
+      return sendCompressed(req, res, 200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': locCache }, INDIA_LOCATIONS_SCRIPT);
     }
 
     const resolved = resolveSafeStaticPath(urlPath, FRONTEND_DIR);
@@ -95,9 +93,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (fs.existsSync(resolved.filePath) && fs.statSync(resolved.filePath).isFile()) {
       const ext = path.extname(resolved.filePath).toLowerCase();
-      const cacheHdr = /\.(html|js|css)$/i.test(ext) ? 'no-cache, must-revalidate' : 'public, max-age=3600';
-      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream', 'Cache-Control': cacheHdr });
-      return fs.createReadStream(resolved.filePath).pipe(res);
+      const cacheHdr = isVersioned && /\.(js|css)$/i.test(ext)
+        ? 'public, max-age=31536000, immutable'
+        : /\.(html|js|css)$/i.test(ext) ? 'no-cache, must-revalidate' : 'public, max-age=86400';
+      return sendStaticFile(req, res, resolved.filePath, MIME_TYPES[ext] || 'application/octet-stream', cacheHdr);
     }
 
     res.writeHead(404);

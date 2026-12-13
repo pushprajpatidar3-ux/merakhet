@@ -388,6 +388,14 @@ async function testAuthHttpFlows() {
       assert(!String(v.rateNote || '').includes('आधार'), `Unexpected Aadhaar label in rateNote: ${v.rateNote}`);
     }
 
+    // 10. Gzip compression, immutable static caching & zero stale pre-login ticker prices
+    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261213d`);
+    assert.strictEqual(locRes.status, 200);
+    assert(String(locRes.headers.get('cache-control') || '').includes('immutable'));
+    const homeHtml = await (await fetch(`${baseUrl}/`)).text();
+    assert(!homeHtml.includes('₹2,560'), 'Static HTML must not show stale hardcoded wheat rate');
+    assert(homeHtml.includes('20261213d'));
+
     console.log('PASSWORD_HTTP_TESTS_OK');
   } finally {
     child.kill();

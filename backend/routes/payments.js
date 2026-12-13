@@ -1,5 +1,5 @@
 const { loadDb, saveDb, getEffectivePaymentConfig, isPaymentGatewayReady } = require('../../database/db');
-const { sanitizeUser, cleanText, sendJson, readRawBody, readBody } = require('../security');
+const { sanitizeUser, isAiSubscriptionActive, cleanText, sendJson, readRawBody, readBody } = require('../security');
 const {
   SUBSCRIPTION_AMOUNT_INR,
   SUBSCRIPTION_AMOUNT_PAISE,
@@ -18,7 +18,7 @@ async function handlePaymentRoutes(req, res, { urlPath }) {
     const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
     if (!auth) return true;
     const { db, user } = auth;
-    if (user.aiSubscribed) {
+    if (isAiSubscriptionActive(user)) {
       return sendJson(res, 200, { ok: true, alreadySubscribed: true, user: sanitizeUser(user), receipt: user.subscriptionPayment }), true;
     }
     const cfg = getEffectivePaymentConfig(db);
@@ -75,7 +75,7 @@ async function handlePaymentRoutes(req, res, { urlPath }) {
     if (!orderRecord || orderRecord.userId !== user.id) {
       return sendJson(res, 403, { error: 'यह पेमेंट ऑर्डर आपके खाते से संबंधित नहीं है।' }), true;
     }
-    if (orderRecord.status === 'paid' && user.aiSubscribed) {
+    if (orderRecord.status === 'paid' && isAiSubscriptionActive(user)) {
       return sendJson(res, 200, { ok: true, user: sanitizeUser(user), receipt: user.subscriptionPayment }), true;
     }
     const cfg = getEffectivePaymentConfig(db);
@@ -104,7 +104,7 @@ async function handlePaymentRoutes(req, res, { urlPath }) {
     if (!orderRecord || orderRecord.userId !== user.id) {
       return sendJson(res, 403, { error: 'यह पेमेंट ऑर्डर आपके खाते से संबंधित नहीं है।' }), true;
     }
-    if (orderRecord.status === 'paid' && user.aiSubscribed) {
+    if (orderRecord.status === 'paid' && isAiSubscriptionActive(user)) {
       return sendJson(res, 200, { ok: true, user: sanitizeUser(user), receipt: user.subscriptionPayment }), true;
     }
     const cfg = getEffectivePaymentConfig(db);
@@ -124,7 +124,7 @@ async function handlePaymentRoutes(req, res, { urlPath }) {
     const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
     if (!auth) return true;
     const { db, user } = auth;
-    if (user.aiSubscribed) {
+    if (isAiSubscriptionActive(user)) {
       return sendJson(res, 200, { ok: true, paid: true, user: sanitizeUser(user), receipt: user.subscriptionPayment }), true;
     }
     const body = await readBody(req);

@@ -1,5 +1,11 @@
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
+
+const AI_SUBSCRIPTION_DAYS = 30;
+const AI_SUBSCRIPTION_MS = AI_SUBSCRIPTION_DAYS * 24 * 60 * 60 * 1000;
+const staticAssetCache = new Map();
 
 const RUNTIME_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 const SESSION_COOKIE_NAME = 'mk_session';
@@ -386,6 +392,37 @@ function applySecurityHeaders(res, req = null) {
   );
 }
 
+function sendCompressed(req, res, status, headers, payload) {
+  const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload || ''), 'utf8');
+  const accept = req && req.headers ? String(req.headers['accept-encoding'] || '') : '';
+  if (/\bgzip\b/i.test(accept) && buf.length >= 1024) {
+    const gz = zlib.gzipSync(buf, { level: 6 });
+    res.writeHead(status, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+    return res.end(gz);
+  }
+  res.writeHead(status, headers);
+  return res.end(buf);
+}
+
+function sendStaticFile(req, res, filePath, mimeType, cacheControl) {
+  const stat = fs.statSync(filePath);
+  let cached = staticAssetCache.get(filePath);
+  if (!cached || cached.mtimeMs !== stat.mtimeMs) {
+    const raw = fs.readFileSync(filePath);
+    const gz = /\.(html|js|css|json|svg)$/i.test(filePath) && raw.length >= 1024 ? zlib.gzipSync(raw, { level: 6 }) : null;
+    cached = { mtimeMs: stat.mtimeMs, raw, gz };
+    staticAssetCache.set(filePath, cached);
+  }
+  const headers = { 'Content-Type': mimeType, 'Cache-Control': cacheControl };
+  const accept = req && req.headers ? String(req.headers['accept-encoding'] || '') : '';
+  if (cached.gz && /\bgzip\b/i.test(accept)) {
+    res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+    return res.end(cached.gz);
+  }
+  res.writeHead(200, headers);
+  return res.end(cached.raw);
+}
+
 function sendJson(res, status, data, options = {}) {
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
@@ -397,8 +434,7 @@ function sendJson(res, status, data, options = {}) {
     headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private';
     headers.Pragma = 'no-cache';
   }
-  res.writeHead(status, headers);
-  res.end(JSON.stringify(data));
+  return sendCompressed(res && res.req, res, status, headers, JSON.stringify(data));
 }
 
 function parseCookies(req) {
@@ -630,6 +666,27 @@ function verifyPassword(raw, storedHash) {
   }
 }
 
+function getAiSubscriptionExpiryIso(user) {
+  if (!user) return '';
+  if (user.aiSubscriptionExpiresAt) {
+    const ts = Date.parse(user.aiSubscriptionExpiresAt);
+    if (Number.isFinite(ts)) return new Date(ts).toISOString();
+  }
+  const paidAt = user.subscribedAt || (user.subscriptionPayment && user.subscriptionPayment.paidAt);
+  if (paidAt) {
+    const ts = Date.parse(paidAt);
+    if (Number.isFinite(ts)) return new Date(ts + AI_SUBSCRIPTION_MS).toISOString();
+  }
+  return '';
+}
+
+function isAiSubscriptionActive(user, nowMs = Date.now()) {
+  if (!user || !user.aiSubscribed) return false;
+  const expIso = getAiSubscriptionExpiryIso(user);
+  if (!expIso) return true;
+  return nowMs < Date.parse(expIso);
+}
+
 function maskPhoneNumber(raw) {
   const clean = String(raw || '').replace(/[\s-]/g, '').trim();
   if (!/^\d{6,12}$/.test(clean)) return 'गोपनीय';
@@ -648,6 +705,14 @@ function sanitizeUser(user) {
   safeUser.hidePhonePublicly = safeUser.role === 'kissan'
     ? safeUser.hidePhonePublicly !== false
     : Boolean(safeUser.hidePhonePublicly);
+  const activeSub = isAiSubscriptionActive(user);
+  const expIso = getAiSubscriptionExpiryIso(user);
+  safeUser.aiSubscribed = activeSub;
+  safeUser.aiSubscriptionExpiresAt = expIso || null;
+  safeUser.aiSubscriptionDaysLeft = activeSub
+    ? (expIso ? Math.max(1, Math.ceil((Date.parse(expIso) - Date.now()) / (24 * 60 * 60 * 1000))) : AI_SUBSCRIPTION_DAYS)
+    : 0;
+  safeUser.aiSubscriptionExpired = Boolean((user.subscribedAt || user.aiSubscriptionExpiresAt) && !activeSub);
   if (!safeUser.verificationStatus) {
     if (safeUser.role === 'admin' || safeUser.verifiedByAdmin === true) {
       safeUser.verificationStatus = 'VERIFIED';
@@ -662,6 +727,10 @@ function sanitizeUser(user) {
 
 module.exports = {
   SESSION_COOKIE_NAME,
+  AI_SUBSCRIPTION_DAYS,
+  AI_SUBSCRIPTION_MS,
+  getAiSubscriptionExpiryIso,
+  isAiSubscriptionActive,
   ipApiHits,
   ipAuthHits,
   ipOtpHits,
@@ -691,6 +760,8 @@ module.exports = {
   verifyHuman,
   isSecureRequest,
   applySecurityHeaders,
+  sendCompressed,
+  sendStaticFile,
   sendJson,
   parseCookies,
   setSessionCookie,

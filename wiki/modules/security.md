@@ -3,7 +3,7 @@
 > Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Sources: [`backend/security.js`](../../backend/security.js), [`backend/otp.js`](../../backend/otp.js) • Related: `[[invariants]]` • `[[server]]` • `[[auth-and-roles]]` • `[[security-audit]]`
 
 ## 1. Role in Dependency DAG
-`backend/security.js` is the **L0 leaf module** — imports ONLY Node built-ins (`crypto`, `path`).
+`backend/security.js` is the **L0 leaf module** — imports ONLY Node built-ins (`crypto`, `fs`, `path`, `zlib`).
 
 ## 2. Core Controls
 - **Passwords & Admin PIN (`hashPassword`, `verifyPassword`, `isValidPassword`, `isValidLoginPassword`, `isWeakPassword`, `isWeakAdminPin`):**
@@ -24,8 +24,9 @@
   - `isValidIndianPhone` enforces `^[6-9]\d{9}$`, blocks identical 6+ runs (`(\d)\1{5,}`), alternating pair digits (`9898989898`), 6-digit sequential runs (`0123456789`, `9876543210`), and dummy patterns in `BLOCKED_FAKE_PHONES` (`9000000001`, etc.).
   - [`backend/otp.js`](../../backend/otp.js) provides **Direct In-Website SMS OTP** via **Fast2SMS** (`route: 'q'`, `flash: 0`) & **2Factor.in** (`AUTOGEN` `/SMS/+91{phone}/AUTOGEN` + `/SMS/VERIFY/{sid}/{otp}`) REST APIs (`sendDirectSmsOtp`, `createOtpChallengeToken`, `verifyOtpChallengeAndIssueProof`, `verifyDirectOtpChallenge`, `verifyOtpProofToken`) with zero external website popups. Both passwordless signup/signin AND `otpConfig.liveReady` modes fail closed with `HTTP 403` without a valid single-use `otpProofToken`.
   - `cleanText(val, maxLen)` strips ASCII control characters and `<` / `>`; `hasDisallowedChars`, `isValidFiniteAmount`, `isValidStrictName` & `sanitizeStrictName` enforce strict Unicode allowlists (`\p{L}\p{M}\p{N}`) and bounded numeric ranges across names, villages, crops, trader fields, and admin prices (`HTTP 400`).
-  - `sanitizeUser(user)` omits `passwordHash`, `tehsil`, `pincode`, `aadhaarMasked`, and retired payout/commission fields while attaching explicit `verificationStatus`, `phoneMasked` (`maskPhoneNumber`), and `hidePhonePublicly` (`true` by default for `kissan` accounts for women's & farmer phone privacy).
-- **HTTP, HSTS, Cache & CSP Headers (`applySecurityHeaders`, `sendJson`):**
+  - `sanitizeUser(user)` omits `passwordHash`, `tehsil`, `pincode`, `aadhaarMasked`, and retired payout/commission fields while attaching explicit `verificationStatus`, `phoneMasked` (`maskPhoneNumber`), `hidePhonePublicly` (`true` by default for `kissan` accounts), and 1-month subscription status (`isAiSubscriptionActive`, `aiSubscribed`, `aiSubscriptionExpiresAt`, `aiSubscriptionDaysLeft`, `aiSubscriptionExpired`).
+- **HTTP, Gzip Compression, HSTS, Cache & CSP Headers (`applySecurityHeaders`, `sendCompressed`, `sendStaticFile`, `sendJson`):**
+  - Compresses JSON and static payloads `>= 1024` bytes via `zlib.gzipSync` (`Content-Encoding: gzip`) with in-memory static RAM caching (`staticAssetCache`) when clients support `Accept-Encoding: gzip`.
   - Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: geolocation=(self), camera=(self), microphone=()`, `Strict-Transport-Security` on HTTPS, and `Cache-Control: no-store` on API JSON responses.
   - `Content-Security-Policy` allows `'self'`, plus official Cloudflare Turnstile (`challenges.cloudflare.com`), Razorpay, and Cashfree domains required for bot verification, checkout frames, and QR images.
 - **Body Parsing & Anti-Prototype-Pollution (`readRawBody`, `readBody`):**

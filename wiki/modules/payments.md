@@ -3,7 +3,7 @@
 > Linked from [`wiki/index.md`](../index.md) (`[[index]]`) • Sources: [`backend/payments.js`](../../backend/payments.js), [`backend/routes/payments.js`](../../backend/routes/payments.js) • Related: `[[subscription-and-crop-doctor]]` • `[[database]]`
 
 ## 1. Constants & Gateway Modes
-- **Subscription Price:** Fixed server-side `SUBSCRIPTION_AMOUNT_INR = 1` (`SUBSCRIPTION_AMOUNT_PAISE = 100`). Clients cannot supply custom prices.
+- **Subscription Price & Validity:** Fixed server-side `SUBSCRIPTION_AMOUNT_INR = 1` (`SUBSCRIPTION_AMOUNT_PAISE = 100`) and `SUBSCRIPTION_VALIDITY_DAYS = 30` (`1` month). `recordPaidSubscription` stamps `aiSubscriptionExpiresAt` (+30 days, extending active unexpired plans) and expiry is enforced across `isAiSubscriptionActive`, `auditAndRepairWebsiteDb`, `/api/ai/analyze-crop` (`402` expired error), and renewal orders. Clients cannot supply custom prices or validity.
 - **Cashfree API Version:** `'2025-01-01'` targeting `https://api.cashfree.com/pg` (production) or `https://sandbox.cashfree.com/pg` (sandbox).
 - **No Demo Bypass:** `/api/subscription/activate` permanently returns `HTTP 410 Gone`. If neither Razorpay nor Cashfree credentials are configured, `/api/payments/create-order` returns `503 GATEWAY_NOT_CONFIGURED`.
 

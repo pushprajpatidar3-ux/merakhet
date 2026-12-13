@@ -112,12 +112,20 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     const db = await loadDb();
     const siteAudit = auditAndRepairWebsiteDb(db);
     const user = getSessionUser(req, db);
+    const hasSeededRates = Object.keys((db.customPrices && db.customPrices.mandi) || {}).length >= 15;
+    const aiSyncPromise = syncAiPricesIfNeeded(db);
+    const aiSyncTask = hasSeededRates
+      ? Promise.race([aiSyncPromise, new Promise(r => setTimeout(() => r({ dirty: false, deferred: true }), 900))])
+      : aiSyncPromise;
     const [aiSync, liveWeather, liveSchemes] = await Promise.all([
-      syncAiPricesIfNeeded(db),
+      aiSyncTask,
       fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
       fetchLiveGovtSchemes(false)
     ]);
-    if (siteAudit.dbDirty || aiSync.dirty) await saveDb(db);
+    if (aiSync && aiSync.deferred) {
+      aiSyncPromise.then(s => (s && s.dirty ? saveDb(db) : null)).catch(() => {});
+    }
+    if (siteAudit.dbDirty || (aiSync && aiSync.dirty)) await saveDb(db);
     const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {
       customMandiPrices: db.customPrices && db.customPrices.mandi,
       limit: 24
@@ -248,6 +256,7 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     const db = await loadDb({ maxAgeMs: 4000 });
     const siteAudit = auditAndRepairWebsiteDb(db);
     if (siteAudit.dbDirty) await saveDb(db);
+    syncAiPricesIfNeeded(db).then(s => (s && s.dirty ? saveDb(db) : null)).catch(() => {});
     const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {
       customMandiPrices: db.customPrices && db.customPrices.mandi,
       limit: 24

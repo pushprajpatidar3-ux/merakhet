@@ -1,6 +1,6 @@
 const { saveDb, getEffectiveAiConfig, isAiVisionReady, applyCustomMandiPrices, applyCustomProductPrices } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
-const { sanitizeUser, maskPhoneNumber, cleanText, hasDisallowedChars, isValidFiniteAmount, isValidStrictName, sanitizeStrictName, sendJson, readBody } = require('../security');
+const { sanitizeUser, isAiSubscriptionActive, maskPhoneNumber, cleanText, hasDisallowedChars, isValidFiniteAmount, isValidStrictName, sanitizeStrictName, sendJson, readBody } = require('../security');
 const { STATIC_CATALOG, fetchLiveWeather, fetchLiveGovtSchemes, marketState, buildChatbotReply } = require('../services');
 const { analyzeCropPhotoWithAi, answerFarmerChatWithAi } = require('../ai-vision');
 const { formatFarmerAddress, parseCropsBuying, parseStockedCategories, parseSellerType, buildTraderDirectoryItem, sanitizeListingForViewer, canViewFarmerListings, filterActiveTraders, requireRole } = require('./helpers');
@@ -270,7 +270,20 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     const auth = await requireRole(req, res, 'kissan', 'कृपया किसान खाते से लॉगिन करें।');
     if (!auth) return true;
     const { db, user } = auth;
-    if (!user.aiSubscribed) return sendJson(res, 402, { error: 'कृपया पहले Razorpay या Cashfree से ₹1 का सब्सक्रिप्शन पूरा करें।' }), true;
+    if (!isAiSubscriptionActive(user)) {
+      const wasSubscribed = Boolean(user.subscribedAt || user.aiSubscriptionExpiresAt);
+      if (user.aiSubscribed) {
+        user.aiSubscribed = false;
+        user.aiSubscriptionExpiredAt = user.aiSubscriptionExpiredAt || new Date().toISOString();
+        await saveDb(db);
+      }
+      return sendJson(res, 402, {
+        expired: wasSubscribed,
+        error: wasSubscribed
+          ? '⏰ आपका 1 महीने (30 दिन) का ₹1 AI डॉक्टर सब्सक्रिप्शन समाप्त हो गया है। कृपया ₹1 से नवीनीकरण (Renew) करें।'
+          : 'कृपया पहले Razorpay या Cashfree से ₹1 (1 महीना वैधता) का सब्सक्रिप्शन पूरा करें।'
+      }), true;
+    }
     const body = await readBody(req);
     const result = await analyzeCropPhotoWithAi({
       cfg: getEffectiveAiConfig(db),

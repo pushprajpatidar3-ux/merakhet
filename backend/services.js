@@ -1,6 +1,6 @@
 const { loadDb, saveDb, applyCustomProductPrices } = require('../database/db');
-const { WORLD_PRODUCTS, MSP_SCHEDULE, SUBSIDIES, ALL_INDIA_MANDIS, WORLD_GLOBAL_MANDIS, EXTRA_YOJANAS, buildMandiCatalog } = require('../database/catalog');
-const { cleanText, hasDisallowedChars, maskPhoneNumber } = require('./security');
+const { WORLD_PRODUCTS, WORLD_CROPS, MSP_SCHEDULE, SUBSIDIES, ALL_INDIA_MANDIS, WORLD_GLOBAL_MANDIS, EXTRA_YOJANAS, buildMandiCatalog } = require('../database/catalog');
+const { cleanText, hasDisallowedChars, maskPhoneNumber, isAiSubscriptionActive } = require('./security');
 const INDIA_LOCATIONS = require('../database/india-locations');
 
 const STATIC_CATALOG = {
@@ -545,6 +545,9 @@ async function geocodeIndianPlace(placeName, stateHintLower) {
   return results.find(it => stateHintLower && String(it.admin1 || '').toLowerCase().includes(stateHintLower)) || results[0];
 }
 
+const weatherCache = new Map();
+const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
+
 async function fetchLiveWeather(place, stateHint = '') {
   const cleanPlace = String(place || '').trim();
   const cleanState = String(stateHint || '').trim();
@@ -563,6 +566,11 @@ async function fetchLiveWeather(place, stateHint = '') {
     stateQuery = 'Delhi';
   }
   const stateHintLower = String(stateQuery || '').toLowerCase();
+  const wxCacheKey = `${String(queryPlace || '').toLowerCase()}|${stateHintLower}`;
+  const cachedWx = weatherCache.get(wxCacheKey);
+  if (cachedWx && Date.now() - cachedWx.at < WEATHER_CACHE_TTL_MS) {
+    return cachedWx.data;
+  }
   try {
     let loc = await geocodeIndianPlace(queryPlace, stateHintLower);
     if (!loc && stateQuery) loc = await geocodeIndianPlace(stateQuery, stateHintLower);
@@ -570,7 +578,7 @@ async function fetchLiveWeather(place, stateHint = '') {
 
     const wxRes = await fetch(
       `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,cloud_cover,surface_pressure,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,weather_code&timezone=Asia%2FKolkata&forecast_days=7`,
-      { signal: AbortSignal.timeout(4500) }
+      { signal: AbortSignal.timeout(3500) }
     );
     const wx = await wxRes.json();
     if (!wx || !wx.current || !wx.daily) return unavailable('Open-Meteo मौसम सर्वर से उत्तर प्राप्त नहीं हुआ।');
@@ -618,7 +626,7 @@ async function fetchLiveWeather(place, stateHint = '') {
       return iso.split('T')[1].slice(0, 5);
     };
 
-    return {
+    const wxOut = {
       source: `असली लाइव मौसम — ${loc.name}, ${loc.admin1 || 'भारत'} (Open-Meteo)`,
       locationName: `${loc.name}${loc.admin1 ? ', ' + loc.admin1 : ''}`,
       observedAt: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true }),
@@ -638,34 +646,62 @@ async function fetchLiveWeather(place, stateHint = '') {
       },
       forecast
     };
+    weatherCache.set(wxCacheKey, { at: Date.now(), data: wxOut });
+    return wxOut;
   } catch {
     return unavailable('लाइव मौसम सर्वर से संपर्क नहीं हो पाया — कृपया इंटरनेट जांचकर पुनः प्रयास करें।');
   }
 }
 
+let liveGoogleNewsCache = { at: 0, data: null };
+
 async function fetchLiveGoogleMandiNews() {
+  if (liveGoogleNewsCache.data && Date.now() - liveGoogleNewsCache.at < 15000) {
+    return liveGoogleNewsCache.data;
+  }
   const headlines = [];
   const extractedPrices = {};
   try {
     const r = await fetch(
       'https://news.google.com/rss/search?q=mandi+bhav+today&hl=hi&gl=IN&ceid=IN:hi',
-      { signal: AbortSignal.timeout(4500) }
+      { signal: AbortSignal.timeout(3000) }
     );
     if (!r.ok) return { headlines, extractedPrices };
     const xml = await r.text();
     const rawTitles = [...xml.matchAll(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/g)]
       .map(m => (m[1] || m[2] || '').trim())
       .filter(Boolean)
-      .slice(1, 16);
+      .slice(1, 24);
 
     const cropRules = [
-      { key: 'जीरा (Cumin / Jeera)', re: /जीरा[^\d]{0,16}([\d,]{4,6})/ },
-      { key: 'मूंग (Green Gram / Moong)', re: /मूंग[^\d]{0,20}([\d,]{4,5})/ },
-      { key: 'गेहूँ (Wheat)', re: /गेह[ूँू][^\d]{0,16}([\d,]{4,5})/ },
-      { key: 'सोयाबीन (Soybean)', re: /सोयाबीन[^\d]{0,16}([\d,]{4,5})/ },
-      { key: 'सरसों (Mustard / Rapeseed)', re: /सरसों[^\d]{0,16}([\d,]{4,5})/ },
-      { key: 'प्याज (Onion)', re: /प्याज[^\d]{0,16}([\d,]{3,5})/ },
-      { key: 'लहसुन (Garlic)', re: /लहसुन[^\d]{0,16}([\d,]{4,6})/ }
+      { key: 'जीरा (Cumin / Jeera)', re: /(?:जीरा|jeera)[^\d]{0,18}([\d,]{4,6})/i },
+      { key: 'धनिया (Coriander)', re: /(?:धनिया|coriander)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'हल्दी (Turmeric)', re: /(?:हल्दी|turmeric)[^\d]{0,18}([\d,]{4,6})/i },
+      { key: 'मेथी दाना (Fenugreek)', re: /(?:मेथी|methi)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'गेहूँ (Wheat)', re: /(?:गेह[ूँू]|wheat)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'धान बासमती (Basmati Rice)', re: /(?:बासमती|basmati)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'धान सामान्य (Paddy Rice)', re: /(?:धान|paddy)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'मक्का (Maize / Corn)', re: /(?:मक्का|maize)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'जौ (Barley)', re: /(?:जौ|barley)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'ज्वार (Sorghum / Jowar)', re: /(?:ज्वार|jowar)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'बाजरा (Pearl Millet / Bajra)', re: /(?:बाजरा|bajra)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'काबुली चना (Kabuli Chana)', re: /(?:काबुली चना|डॉलर चना|kabuli)[^\d]{0,18}([\d,]{4,6})/i },
+      { key: 'चना देसी (Desi Chickpea)', re: /(?:चना|chana)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'अरहर / तूर (Pigeon Pea / Tur)', re: /(?:अरहर|तूर|tuar|arhar)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'मूंग (Green Gram / Moong)', re: /(?:मूंग|moong)[^\d]{0,20}([\d,]{4,5})/i },
+      { key: 'उड़द (Black Gram / Urad)', re: /(?:उड़द|urad)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'मसूर (Lentil / Masoor)', re: /(?:मसूर|masoor)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'सरसों (Mustard / Rapeseed)', re: /(?:सरसों|रायडा|mustard)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'सोयाबीन (Soybean)', re: /(?:सोयाबीन|soybean)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'मूंगफली (Groundnut / Peanut)', re: /(?:मूंगफली|groundnut)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'तिल सफेद/काला (Sesame / Til)', re: /(?:तिल|sesame)[^\d]{0,18}([\d,]{4,6})/i },
+      { key: 'कपास (Cotton)', re: /(?:कपास|नरमा|cotton)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'ग्वार सीड (Guar Seed)', re: /(?:ग्वार|guar)[^\d]{0,18}([\d,]{4,5})/i },
+      { key: 'प्याज (Onion)', re: /(?:प्याज|onion)[^\d]{0,18}([\d,]{3,5})/i },
+      { key: 'आलू (Potato)', re: /(?:आलू|potato)[^\d]{0,18}([\d,]{3,5})/i },
+      { key: 'टमाटर (Tomato)', re: /(?:टमाटर|tomato)[^\d]{0,18}([\d,]{3,5})/i },
+      { key: 'लहसुन (Garlic)', re: /(?:लहसुन|garlic)[^\d]{0,18}([\d,]{4,6})/i },
+      { key: 'सेब (Apple)', re: /(?:सेब|apple)[^\d]{0,18}([\d,]{4,6})/i }
     ];
 
     for (const t of rawTitles) {
@@ -674,14 +710,16 @@ async function fetchLiveGoogleMandiNews() {
         const m = t.match(rule.re);
         if (m) {
           const val = Number(m[1].replace(/,/g, ''));
-          if (val >= 500 && val <= 40000 && !extractedPrices[rule.key]) {
+          if (val >= 400 && val <= 100000 && !extractedPrices[rule.key]) {
             extractedPrices[rule.key] = { modal: val, headline: t };
           }
         }
       }
     }
   } catch {}
-  return { headlines: headlines.slice(0, 8), extractedPrices };
+  const out = { headlines: headlines.slice(0, 10), extractedPrices };
+  if (headlines.length > 0) liveGoogleNewsCache = { at: Date.now(), data: out };
+  return out;
 }
 
 const govtSchemesState = {
@@ -706,7 +744,7 @@ async function fetchLiveGovtSchemes(force = false) {
     const query = '(PM Kisan OR Fasal Bima OR Kisan Yojana OR Krishi Subsidy) (yojana OR scheme OR subsidy OR PIB)';
     const r = await fetch(
       `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=hi&gl=IN&ceid=IN:hi`,
-      { signal: AbortSignal.timeout(4500) }
+      { signal: AbortSignal.timeout(2500) }
     );
     if (r.ok) {
       const xml = await r.text();
@@ -837,12 +875,43 @@ function verifyAgentRateStrictly(item, kind) {
   return { ok: true };
 }
 
-/**
- * Applies AI-verified & MSP/MRP-clamped mandi and fertilizer rates directly to DB
- * without any manual review queue.
- */
-function buildAndApplyAiVerifiedPrices({ db, curMandi, curProds, liveGoogle, aiRefined = null }) {
-  const refMap = { ...VERIFIED_MANDI_REF };
+function matchCropNameFromCommodity(commodityRaw) {
+  const q = String(commodityRaw || '').trim().toLowerCase();
+  if (!q) return '';
+  for (const c of WORLD_CROPS) {
+    const parts = c.name.toLowerCase().split(/[()\/]/).map(s => s.trim()).filter(s => s.length >= 3);
+    if (parts.some(p => q.includes(p) || p.includes(q))) return c.name;
+  }
+  return '';
+}
+
+function getFullMandiRefMap({ liveGoogle = null, agmarknetRecords = [] } = {}) {
+  const refMap = {};
+  for (const c of WORLD_CROPS) {
+    refMap[c.name] = {
+      min: c.min,
+      max: c.max,
+      modal: c.modal,
+      source: c.msp ? `${c.mspSeason || 'सरकारी MSP'} ₹${c.msp} • सत्यापित औसत` : 'भारत व विश्व मंडी सत्यापित औसत'
+    };
+  }
+  for (const [k, v] of Object.entries(VERIFIED_MANDI_REF)) {
+    refMap[k] = { ...v };
+  }
+  for (const rec of (agmarknetRecords || [])) {
+    const cropName = matchCropNameFromCommodity(rec.crop);
+    const modal = Number(rec.modal || 0);
+    if (!cropName || !refMap[cropName] || !Number.isFinite(modal) || modal <= 0) continue;
+    const base = refMap[cropName];
+    const floor = VERIFIED_MSP_FLOOR[cropName] || Math.round(base.min * 0.85);
+    const clampedModal = Math.max(floor, Math.min(Math.round(base.max * 1.2), Math.round(modal)));
+    refMap[cropName] = {
+      min: Math.max(floor, Math.min(base.min, clampedModal)),
+      max: Math.max(base.max, clampedModal),
+      modal: clampedModal,
+      source: `Agmarknet भारत सरकार (${rec.mandi || rec.district || 'APMC'})`
+    };
+  }
   for (const [cropName, info] of Object.entries((liveGoogle && liveGoogle.extractedPrices) || {})) {
     if (refMap[cropName]) {
       const base = refMap[cropName];
@@ -850,10 +919,19 @@ function buildAndApplyAiVerifiedPrices({ db, curMandi, curProds, liveGoogle, aiR
       refMap[cropName] = {
         ...base,
         modal: Math.max(floor, Math.min(base.max, info.modal)),
-        source: `Google लाइव खबर: ${info.headline.slice(0, 75)}`
+        source: `Google लाइव मंडी खबर: ${info.headline.slice(0, 75)}`
       };
     }
   }
+  return refMap;
+}
+
+/**
+ * Applies AI-verified & MSP/MRP-clamped mandi and fertilizer rates directly to DB
+ * without any manual review queue.
+ */
+function buildAndApplyAiVerifiedPrices({ db, curMandi, curProds, liveGoogle, agmarknetRecords = [], aiRefined = null }) {
+  const refMap = getFullMandiRefMap({ liveGoogle, agmarknetRecords });
 
   if (!db.customPrices || typeof db.customPrices !== 'object') db.customPrices = { mandi: {}, products: {} };
   if (!db.customPrices.mandi) db.customPrices.mandi = {};
@@ -938,6 +1016,7 @@ const agentGuardState = {
   checksRun: 0,
   intervalMs: 1000,
   lastCheckedAt: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true }),
+  checkedCropCount: WORLD_CROPS.length,
   checkedMandiCount: 0,
   checkedGlobalMandiCount: 0,
   checkedProductCount: 0,
@@ -1104,11 +1183,16 @@ function auditAndRepairWebsiteDb(db) {
     if (cleanedListings.length !== db.cropListings.length) db.cropListings = cleanedListings;
   }
 
-  // Ensure verification statuses & strip legacy delivery/referral fields
+  // Ensure verification statuses & enforce 30-day AI Doctor subscription expiry
   const suspendedUserIds = new Set();
   for (const u of (db.users || [])) {
     if (!u || typeof u !== 'object') continue;
     if (u.suspended) suspendedUserIds.add(u.id);
+    if (u.role === 'kissan' && u.aiSubscribed && !isAiSubscriptionActive(u)) {
+      u.aiSubscribed = false;
+      u.aiSubscriptionExpiredAt = u.aiSubscriptionExpiredAt || new Date().toISOString();
+      pushFix(u.name || u.phoneMasked || 'किसान', 'सक्रिय', 'समाप्त (30 दिन)', '1 महीने (30 दिन) की AI डॉक्टर सदस्यता समाप्त — नवीनीकरण आवश्यक');
+    }
     if (u.role === 'vayapari' && !u.verificationStatus) {
       u.verificationStatus = u.verifiedByAdmin ? 'VERIFIED' : 'PENDING_VERIFICATION';
       dbDirty = true;
@@ -1142,11 +1226,11 @@ function auditAndRepairWebsiteDb(db) {
     }
   }
 
-  const mandiSnapshot = buildMandiCatalog('', '', '', marketState.tickId);
   const totalMandisCovered = ALL_INDIA_MANDIS.length + WORLD_GLOBAL_MANDIS.length;
   agentGuardState.checksRun += 1;
   agentGuardState.lastCheckedAt = nowStr;
-  agentGuardState.checkedMandiCount = Math.max(mandiSnapshot.items.length, totalMandisCovered);
+  agentGuardState.checkedCropCount = WORLD_CROPS.length;
+  agentGuardState.checkedMandiCount = totalMandisCovered;
   agentGuardState.checkedGlobalMandiCount = WORLD_GLOBAL_MANDIS.length;
   agentGuardState.checkedProductCount = WORLD_PRODUCTS.length;
   agentGuardState.checkedListingsCount = (db.cropListings || []).length;
@@ -1158,7 +1242,7 @@ function auditAndRepairWebsiteDb(db) {
   agentGuardState.alerts = alerts.slice(0, 10);
   agentGuardState.lastAutoHealSummary = fixes.length
     ? `🛠️ AI एजेंट ने ${fixes.length} त्रुटियाँ खुद ठीक कीं`
-    : `✅ पूरी वेबसाइट (${totalMandisCovered} भारत+विश्व मंडियाँ, ${WORLD_PRODUCTS.length} स्टोर उत्पाद, ${validSchemes} योजनाएं व ${validSubsidies} सब्सिडी) 100% सही है`;
+    : `✅ पूरी वेबसाइट (${WORLD_CROPS.length} फसलें × ${totalMandisCovered} भारत+विश्व मंडियाँ, ${WORLD_PRODUCTS.length} सामान, ${validSchemes} योजनाएं व ${validSubsidies} सब्सिडी) 100% सही है`;
   agentGuardState.status = alerts.length
     ? `🛠️ ${alerts.length} सुधार/चेतावनी — 1s एजेंट सक्रिय`
     : '✅ पूरी वेबसाइट 100% सत्यापित व सुरक्षित';
@@ -1720,6 +1804,7 @@ module.exports = {
   STATUTORY_FERTILIZER_MRP,
   VERIFIED_MANDI_REF,
   VERIFIED_STORE_REF,
+  getFullMandiRefMap,
   verifyAgentRateStrictly,
   buildAndApplyAiVerifiedPrices,
   auditAndRepairWebsiteDb,

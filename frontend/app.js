@@ -1363,13 +1363,13 @@
     const shieldEl = $('live-agent-shield');
     if (shieldEl && res.agentGuard) {
       const g = res.agentGuard;
-      shieldEl.innerHTML = `🛡️ <strong>लाइव 1-सेकंड AI सुरक्षा व सही-भाव जांच (#${escapeHtml(g.checksRun)} • ${escapeHtml(g.lastCheckedAt || '')}):</strong> ${escapeHtml(g.lastAutoHealSummary || g.status)} • <strong>कवर:</strong> ${escapeHtml(g.checkedMandiCount)} मंडी (भारत+विश्व) • ${escapeHtml(g.checkedProductCount)} सामान • ${escapeHtml(g.checkedSchemesCount || 32)} योजना + ${escapeHtml(g.checkedSubsidiesCount || 24)} सब्सिडी`;
+      shieldEl.innerHTML = `🛡️ <strong>लाइव 1-सेकंड AI सुरक्षा व सही-भाव जांच (#${escapeHtml(g.checksRun)} • ${escapeHtml(g.lastCheckedAt || '')}):</strong> ${escapeHtml(g.lastAutoHealSummary || g.status)} • <strong>कवर:</strong> ${escapeHtml(g.checkedCropCount || 79)} फसलें × ${escapeHtml(g.checkedMandiCount)} मंडी (भारत+विश्व) • ${escapeHtml(g.checkedProductCount)} सामान • ${escapeHtml(g.checkedSchemesCount || 32)} योजना + ${escapeHtml(g.checkedSubsidiesCount || 24)} सब्सिडी`;
     }
 
     const agLive = $('ag-guard-live');
     if (agLive && res.agentGuard) {
       const g = res.agentGuard;
-      agLive.innerHTML = `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${escapeHtml(g.status)} • <strong>कुल जांच:</strong> #${escapeHtml(g.checksRun)} • <strong>समय:</strong> ${escapeHtml(g.lastCheckedAt)} • <strong>जांचा गया डेटा:</strong> ${escapeHtml(g.checkedMandiCount)} मंडी (${escapeHtml(g.checkedGlobalMandiCount || 26)} विश्व) + ${escapeHtml(g.checkedProductCount)} स्टोर + ${escapeHtml(g.checkedSchemesCount || 32)} योजना + ${escapeHtml(g.checkedSubsidiesCount || 24)} सब्सिडी${g.alerts && g.alerts.length ? '<div style="color:#b91c1c;margin-top:6px;">⚠️ ' + g.alerts.map(a => escapeHtml(a)).join(' | ') + '</div>' : ''}`;
+      agLive.innerHTML = `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${escapeHtml(g.status)} • <strong>कुल जांच:</strong> #${escapeHtml(g.checksRun)} • <strong>समय:</strong> ${escapeHtml(g.lastCheckedAt)} • <strong>जांचा गया डेटा:</strong> ${escapeHtml(g.checkedCropCount || 79)} फसलें × ${escapeHtml(g.checkedMandiCount)} मंडी (${escapeHtml(g.checkedGlobalMandiCount || 26)} विश्व) + ${escapeHtml(g.checkedProductCount)} स्टोर + ${escapeHtml(g.checkedSchemesCount || 32)} योजना + ${escapeHtml(g.checkedSubsidiesCount || 24)} सब्सिडी${g.alerts && g.alerts.length ? '<div style="color:#b91c1c;margin-top:6px;">⚠️ ' + g.alerts.map(a => escapeHtml(a)).join(' | ') + '</div>' : ''}`;
     }
 
     if ((forceViewRefresh || pricesChanged) && state.user && state.user.role === 'kissan') {
@@ -1523,7 +1523,7 @@
       <div class="home-split">
         <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:center;">
           <div>
-            <span class="badge">${u.aiSubscribed ? '✅ ' + escapeHtml(T('aiActiveBadge')) : '🌾 ' + escapeHtml(T('farmerAccount'))}</span>
+            <span class="badge">${u.aiSubscribed ? '✅ ' + escapeHtml(T('aiActiveBadge')) + (u.aiSubscriptionDaysLeft ? ` (${escapeHtml(u.aiSubscriptionDaysLeft)} दिन शेष)` : '') : '🌾 ' + escapeHtml(T('farmerAccount'))}</span>
             <h2 style="color:var(--forest);font-size:24px;margin-top:8px;">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)} ${escapeHtml(T('ji'))}</h2>
             <p style="color:var(--muted);font-size:14px;margin-top:4px;">
               📍 ${formatUserAddress(u, true)}
@@ -1559,21 +1559,21 @@
 
       <div class="promo-grid">
         <button class="promo-card home-jump" data-view="mandi">
-          <img src="/images/mandi.jpg" alt="Mandi" />
+          <img src="/images/mandi.jpg" alt="Mandi" loading="lazy" decoding="async" />
           <div class="promo-overlay">
             <h3>📊 ${T('mandi')}</h3>
             <p>${T('mandiSub')}</p>
           </div>
         </button>
         <button class="promo-card home-jump" data-view="store">
-          <img src="/images/store.jpg" alt="Store" />
+          <img src="/images/store.jpg" alt="Store" loading="lazy" decoding="async" />
           <div class="promo-overlay">
             <h3>🛒 ${T('store')}</h3>
             <p>${T('storeSub')}</p>
           </div>
         </button>
         <button class="promo-card home-jump" data-view="ai-doctor">
-          <img src="/images/doctor.jpg" alt="AI Crop Doctor" />
+          <img src="/images/doctor.jpg" alt="AI Crop Doctor" loading="lazy" decoding="async" />
           <div class="promo-overlay">
             <h3>📸 ${T('aiDoctor')}</h3>
             <p>${T('aiDoctorSub')}</p>
@@ -2381,7 +2381,11 @@
             <strong>🏪 खाता व सुविधा स्थिति</strong>
             <div style="font-size:13px;color:var(--muted);margin-top:6px;">
               ${u.role === 'kissan'
-                ? (u.aiSubscribed ? '✅ AI फसल व मिट्टी डॉक्टर (₹1) सक्रिय है' : '📸 AI डॉक्टर अनलॉक करने के लिए ₹1 सदस्यता लें')
+                ? (u.aiSubscribed
+                    ? `✅ AI फसल व मिट्टी डॉक्टर (₹1 / 1 महीना) सक्रिय — ${escapeHtml(u.aiSubscriptionDaysLeft || 30)} दिन शेष`
+                    : (u.aiSubscriptionExpired
+                        ? '⏰ 1 महीने (30 दिन) का ₹1 AI डॉक्टर प्लान समाप्त — ₹1 में नवीनीकरण करें'
+                        : '📸 AI डॉक्टर (1 महीना वैधता) अनलॉक करने के लिए ₹1 सदस्यता लें'))
                 : (u.verifiedByAdmin ? '✅ Admin द्वारा सत्यापित खाता' : '⏳ Admin सत्यापन लंबित')}
             </div>
           </div>
@@ -3195,6 +3199,11 @@
 
   function renderAiDoctorView(root) {
     const subscribed = !!state.user.aiSubscribed;
+    const wasExpired = !!state.user.aiSubscriptionExpired;
+    const daysLeft = Number(state.user.aiSubscriptionDaysLeft || 0);
+    const expDateStr = state.user.aiSubscriptionExpiresAt
+      ? new Date(state.user.aiSubscriptionExpiresAt).toLocaleDateString('hi-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      : '';
     const payCfg = (state.overview && state.overview.paymentConfig) || {};
     const aiCfg = (state.overview && state.overview.aiConfig) || {};
     const pendingOrd = state.overview && state.overview.pendingPaymentOrder;
@@ -3211,14 +3220,20 @@
         ${backHeader('📸 ' + T('aiTitle'))}
         ${!subscribed ? `
           <div class="card" style="background:#fffbeb;border:2px solid var(--gold);max-width:580px;margin:0 auto;">
+            ${wasExpired ? `
+              <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:10px;padding:10px 12px;margin-bottom:12px;color:#991b1b;font-size:13px;font-weight:700;">
+                ⏰ आपका पिछला 1 महीने (30 दिन) का ₹1 AI डॉक्टर प्लान समाप्त हो चुका है — कृपया नीचे ₹1 देकर फिर से 1 महीने के लिए चालू करें!
+              </div>
+            ` : ''}
             <div style="text-align:center;">
               <div style="font-size:48px;">🤖🌾</div>
               <h3 style="margin:8px 0;font-size:22px;">${T('aiLockedTitle')}</h3>
               <p style="color:var(--muted);margin-bottom:10px;">${T('aiLockedDesc')}</p>
+              <div style="margin-bottom:12px;"><span class="badge" style="background:#dcfce7;color:#14532d;">🗓️ वैधता: 1 महीना (30 दिन) • ₹1 मात्र</span></div>
             </div>
             ${payCfg.liveReady ? `
               <div class="notice-badge" style="font-size:13px;">
-                🔒 <strong>सुरक्षित ऑनलाइन पेमेंट (${escapeHtml(providerLabel)}):</strong> ₹1 का भुगतान PhonePe, Google Pay, Paytm, BHIM UPI, QR कोड या क्रेडिट/डेबिट कार्ड से करें।
+                🔒 <strong>सुरक्षित ऑनलाइन पेमेंट (${escapeHtml(providerLabel)}):</strong> ₹1 (1 महीने की वैधता) का भुगतान PhonePe, Google Pay, Paytm, BHIM UPI, QR कोड या क्रेडिट/डेबिट कार्ड से करें।
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0 14px;">
                 <span class="badge">📱 PhonePe / GPay / Paytm</span>
@@ -3227,7 +3242,7 @@
                 <span class="badge">🏦 नेट बैंकिंग</span>
               </div>
               <button type="button" id="btn-pay-gateway" class="btn btn-gold btn-block" style="font-size:17px;padding:13px;">
-                🔒 ₹1 भुगतान करें (${escapeHtml(providerLabel)} UPI / कार्ड)
+                🔒 ₹1 भुगतान करें — 1 महीना वैध (${escapeHtml(providerLabel)})
               </button>
               <button type="button" id="btn-sync-payment" class="btn btn-outline btn-block ${pendingOrd ? '' : 'hidden'}" style="margin-top:10px;">
                 🔄 पिछला भुगतान स्थिति जांचें ${pendingOrd ? `(${escapeHtml(pendingOrd.orderId)})` : ''}
@@ -3247,7 +3262,7 @@
             `}
           </div>
         ` : `
-          <div class="notice-badge">✅ ${T('aiUnlockedNote')} ${receiptBadge}</div>
+          <div class="notice-badge">✅ ${T('aiUnlockedNote')} • 🗓️ शेष वैधता: <strong>${escapeHtml(daysLeft || 30)} दिन</strong>${expDateStr ? ` (${escapeHtml(expDateStr)} तक)` : ''} ${receiptBadge}</div>
           ${!aiCfg.liveReady ? `
             <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:12px;margin-bottom:12px;color:#7f1d1d;font-size:13px;">
               ⚠️ <strong>असली AI विज़न सेवा (Gemini / OpenAI) अभी सेट नहीं है:</strong> सिस्टम एडमिन द्वारा AI विज़न कुंजी सक्रिय किए जाने के बाद असली फोटो देखकर रोग पहचाना जा सकेगा।
@@ -3523,6 +3538,13 @@
           </div>
         `;
       } catch (err) {
+        if (err && err.status === 402 && state.user) {
+          state.user.aiSubscribed = false;
+          state.user.aiSubscriptionExpired = Boolean(err.data && err.data.expired);
+          renderAiDoctorView(root);
+          showToast('❌ ' + err.message, 6000);
+          return;
+        }
         const isNotCrop = err.data && err.data.notCropPhoto;
         $('ai-result').innerHTML = `
           <div style="background:#fef2f2;border:2px solid #ef4444;border-radius:12px;padding:14px;color:#7f1d1d;">

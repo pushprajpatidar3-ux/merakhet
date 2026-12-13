@@ -2,6 +2,8 @@ const crypto = require('crypto');
 
 const SUBSCRIPTION_AMOUNT_INR = 1;
 const SUBSCRIPTION_AMOUNT_PAISE = SUBSCRIPTION_AMOUNT_INR * 100;
+const SUBSCRIPTION_VALIDITY_DAYS = 30;
+const SUBSCRIPTION_VALIDITY_MS = SUBSCRIPTION_VALIDITY_DAYS * 24 * 60 * 60 * 1000;
 const CASHFREE_API_VERSION = '2025-01-01';
 
 function timingSafeEqualStr(a, b) {
@@ -343,13 +345,18 @@ async function verifyCashfreeOrderWithServer({ cfg, orderId, fetchFn = fetch }) 
 }
 
 function recordPaidSubscription({ db, user, orderRecord, verified }) {
-  const paidAt = new Date().toISOString();
+  const nowMs = Date.now();
+  const paidAt = new Date(nowMs).toISOString();
+  const prevExpMs = user.aiSubscribed && user.aiSubscriptionExpiresAt ? Date.parse(user.aiSubscriptionExpiresAt) : 0;
+  const baseMs = Number.isFinite(prevExpMs) && prevExpMs > nowMs ? prevExpMs : nowMs;
+  const validUntil = new Date(baseMs + SUBSCRIPTION_VALIDITY_MS).toISOString();
   if (orderRecord) {
     orderRecord.status = 'paid';
     orderRecord.paymentId = verified.paymentId;
     orderRecord.method = verified.method;
     orderRecord.maskedDetail = verified.maskedDetail;
     orderRecord.paidAt = paidAt;
+    orderRecord.validUntil = validUntil;
   }
   user.aiSubscribed = true;
   user.subscriptionAmount = SUBSCRIPTION_AMOUNT_INR;
@@ -360,9 +367,13 @@ function recordPaidSubscription({ db, user, orderRecord, verified }) {
     method: verified.method,
     maskedDetail: verified.maskedDetail,
     amount: SUBSCRIPTION_AMOUNT_INR,
-    paidAt
+    validityDays: SUBSCRIPTION_VALIDITY_DAYS,
+    paidAt,
+    validUntil
   };
   user.subscribedAt = paidAt;
+  user.aiSubscriptionExpiresAt = validUntil;
+  delete user.aiSubscriptionExpiredAt;
   return user.subscriptionPayment;
 }
 
@@ -409,6 +420,8 @@ async function testPaymentGatewayConnection({ cfg, fetchFn = fetch }) {
 module.exports = {
   SUBSCRIPTION_AMOUNT_INR,
   SUBSCRIPTION_AMOUNT_PAISE,
+  SUBSCRIPTION_VALIDITY_DAYS,
+  SUBSCRIPTION_VALIDITY_MS,
   CASHFREE_API_VERSION,
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,

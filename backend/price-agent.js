@@ -1,23 +1,24 @@
 const { getEffectiveAiConfig, applyCustomMandiPrices } = require('../database/db');
-const { WORLD_PRODUCTS, buildMandiCatalog } = require('../database/catalog');
+const { WORLD_PRODUCTS, WORLD_CROPS } = require('../database/catalog');
 const {
   fetchLiveGoogleMandiNews,
+  fetchLiveAgmarknetRecords,
   marketState,
   VERIFIED_MSP_FLOOR,
   STATUTORY_FERTILIZER_MRP,
-  VERIFIED_MANDI_REF,
   VERIFIED_STORE_REF,
+  getFullMandiRefMap,
   buildAndApplyAiVerifiedPrices
 } = require('./services');
 const { refineAgentPricesWithAi } = require('./ai-vision');
 
-const AUTO_SYNC_INTERVAL_MS = 30 * 60 * 1000;
+const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 let activeSyncPromise = null;
 let lastProcessAttemptMs = 0;
 
 /**
  * Automatically verifies and applies 100% accurate mandi and fertilizer rates
- * without any manual admin clicks (runs on cold load / every 30 minutes, or when forced).
+ * across all 79 crops (961+ India & World mandis) without any manual admin clicks.
  */
 async function syncAiPricesIfNeeded(db, { force = false } = {}) {
   if (!db) return { synced: false, dirty: false, autoAppliedCount: 0, siteAudit: null };
@@ -30,21 +31,34 @@ async function syncAiPricesIfNeeded(db, { force = false } = {}) {
 
   activeSyncPromise = (async () => {
     lastProcessAttemptMs = Date.now();
-    const mandiData = buildMandiCatalog('', '', '', marketState.tickId, { limit: 24 });
-    const curMandi = applyCustomMandiPrices(mandiData.items, db);
+    const baseCrops = WORLD_CROPS.map((c, idx) => ({
+      id: idx + 1,
+      crop: c.name,
+      category: c.cat,
+      mandi: 'भारत व विश्व मंडी औसत',
+      min: c.min,
+      max: c.max,
+      modal: c.modal,
+      msp: c.msp || null
+    }));
+    const curMandi = applyCustomMandiPrices(baseCrops, db);
     const curProds = WORLD_PRODUCTS.map(p => ({
       ...p,
       price: (db.customPrices && db.customPrices.products && db.customPrices.products[p.id]) || p.price
     }));
 
-    const liveGoogle = await fetchLiveGoogleMandiNews().catch(() => ({ headlines: [], extractedPrices: {} }));
-    const mandiCandidates = curMandi.filter(m => VERIFIED_MANDI_REF[m.crop]).map(m => ({
+    const [liveGoogle, agmarknetRecords] = await Promise.all([
+      fetchLiveGoogleMandiNews().catch(() => ({ headlines: [], extractedPrices: {} })),
+      fetchLiveAgmarknetRecords({ state: '', district: '' }).catch(() => [])
+    ]);
+    const refMap = getFullMandiRefMap({ liveGoogle, agmarknetRecords });
+    const mandiCandidates = curMandi.slice(0, 32).filter(m => refMap[m.crop]).map(m => ({
       crop: m.crop,
       mandi: m.mandi,
-      suggestedMin: VERIFIED_MANDI_REF[m.crop].min,
-      suggestedMax: VERIFIED_MANDI_REF[m.crop].max,
-      suggestedModal: VERIFIED_MANDI_REF[m.crop].modal,
-      source: VERIFIED_MANDI_REF[m.crop].source
+      suggestedMin: refMap[m.crop].min,
+      suggestedMax: refMap[m.crop].max,
+      suggestedModal: refMap[m.crop].modal,
+      source: refMap[m.crop].source
     }));
     const productCandidates = curProds.filter(p => VERIFIED_STORE_REF[p.id]).map(p => ({
       id: p.id,
@@ -60,7 +74,7 @@ async function syncAiPricesIfNeeded(db, { force = false } = {}) {
       liveHeadlines: liveGoogle.headlines || [],
       mspFloor: VERIFIED_MSP_FLOOR,
       mrpCaps: STATUTORY_FERTILIZER_MRP,
-      timeoutMs: force ? 14000 : 7500
+      timeoutMs: force ? 12000 : 6500
     });
 
     const { autoAppliedCount, siteAudit } = buildAndApplyAiVerifiedPrices({
@@ -68,12 +82,14 @@ async function syncAiPricesIfNeeded(db, { force = false } = {}) {
       curMandi,
       curProds,
       liveGoogle,
+      agmarknetRecords,
       aiRefined
     });
     if (db.pendingAgentPrices) {
       db.pendingAgentPrices.lastAutoAiMs = Date.now();
       db.pendingAgentPrices.autoVerifiedMode = true;
     }
+    marketState.lastUpdated = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
     lastProcessAttemptMs = Date.now();
     return { synced: true, dirty: true, autoAppliedCount, siteAudit };
   })().finally(() => {

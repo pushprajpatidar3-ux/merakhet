@@ -5,8 +5,8 @@ const WORKSPACE = path.resolve(__dirname, '..');
 
 const { parseAndValidateCropImage, analyzeCropPhotoWithAi, answerFarmerChatWithAi, refineAgentPricesWithAi } = require(path.join(WORKSPACE, 'backend', 'ai-vision'));
 const { DEFAULT_DB, loadDb } = require(path.join(WORKSPACE, 'database', 'db'));
-const { fetchLiveWeather, STATIC_CATALOG, VERIFIED_MSP_FLOOR, STATUTORY_FERTILIZER_MRP, buildAndApplyAiVerifiedPrices } = require(path.join(WORKSPACE, 'backend', 'services'));
-const { buildMandiCatalog } = require(path.join(WORKSPACE, 'database', 'catalog'));
+const { fetchLiveWeather, fetchLiveGoogleMandiNews, STATIC_CATALOG, VERIFIED_MSP_FLOOR, STATUTORY_FERTILIZER_MRP, buildAndApplyAiVerifiedPrices, agentGuardState } = require(path.join(WORKSPACE, 'backend', 'services'));
+const { WORLD_CROPS, WORLD_PRODUCTS, buildMandiCatalog } = require(path.join(WORKSPACE, 'database', 'catalog'));
 
 function makeJpegDataUrl(marker) {
   const hdr = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
@@ -201,6 +201,53 @@ async function run() {
   assert.strictEqual(simDb.pendingAgentPrices.mandi.length, 0);
   assert.strictEqual(simDb.pendingAgentPrices.products.length, 0);
   assert.strictEqual(simDb.agentAutoApply, true);
+
+  // 8c. All 79 WORLD_CROPS verified cleanly + Weather positive cache + Google RSS parsing
+  const allCropsRes = buildAndApplyAiVerifiedPrices({
+    db: { customPrices: { mandi: {}, products: {} }, agentAuditLog: [] },
+    curMandi: WORLD_CROPS.map((c, idx) => ({ id: idx + 1, crop: c.name, mandi: 'भारत व विश्व मंडी', min: c.min, max: c.max, modal: c.modal })),
+    curProds: WORLD_PRODUCTS.slice(0, 10),
+    liveGoogle: { headlines: ['खेत ताजा मंडी भाव: तुअर 8600, जौ 2380'], extractedPrices: {} },
+    agmarknetRecords: [{ crop: 'Barley', mandi: 'Jaipur', modal: 2380 }]
+  });
+  assert.strictEqual(WORLD_CROPS.length, 79);
+  assert(allCropsRes.autoAppliedCount >= 79, 'All 79 WORLD_CROPS must be validated & applied by AI agent');
+  assert.strictEqual(agentGuardState.checkedCropCount, 79);
+
+  let rssMocked = false;
+  const origF2 = global.fetch;
+  try {
+    global.fetch = async url => {
+      if (String(url).includes('news.google.com')) {
+        rssMocked = true;
+        return {
+          ok: true,
+          text: async () => '<rss><channel><title>Feed</title><item><title><![CDATA[आज मंडी भाव: चना 6120 रुपये क्विंटल, धनिया 7850]]></title></item></channel></rss>'
+        };
+      }
+      if (String(url).includes('geocoding-api')) {
+        return { ok: true, json: async () => ({ results: [{ name: 'Jaipur', admin1: 'Rajasthan', country_code: 'IN', latitude: 26.9, longitude: 75.8 }] }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          current: { temperature_2m: 28, apparent_temperature: 28, relative_humidity_2m: 45, precipitation: 0, cloud_cover: 10, surface_pressure: 1012, wind_speed_10m: 8, weather_code: 0 },
+          daily: { time: ['2026-12-13'], temperature_2m_max: [31], temperature_2m_min: [15], precipitation_probability_max: [5], precipitation_sum: [0], sunrise: ['2026-12-13T07:05'], sunset: ['2026-12-13T17:38'], weather_code: [0] }
+        })
+      };
+    };
+    const newsOut = await fetchLiveGoogleMandiNews();
+    assert.strictEqual(rssMocked, true);
+    assert.strictEqual(newsOut.extractedPrices['चना देसी (Desi Chickpea)'].modal, 6120);
+    assert.strictEqual(newsOut.extractedPrices['धनिया (Coriander)'].modal, 7850);
+    const w1 = await fetchLiveWeather('Jaipur', 'Rajasthan');
+    assert.strictEqual(w1.today.temp, '28°C');
+    global.fetch = async () => { throw new Error('Should hit weather cache'); };
+    const w2 = await fetchLiveWeather('Jaipur', 'Rajasthan');
+    assert.strictEqual(w2.today.temp, '28°C');
+  } finally {
+    global.fetch = origF2;
+  }
 
   // 9. Verify normalizeDbShape revokes legacy MKDEMO/MKPAY but keeps real Razorpay payment
   const fs = require('fs');

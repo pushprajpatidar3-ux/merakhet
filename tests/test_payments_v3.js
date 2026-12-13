@@ -14,8 +14,11 @@ const {
   verifyCashfreeWebhookSignature,
   verifyRazorpayPaymentWithServer,
   syncRazorpayOrderFromServer,
-  verifyCashfreeOrderWithServer
+  verifyCashfreeOrderWithServer,
+  recordPaidSubscription,
+  SUBSCRIPTION_VALIDITY_DAYS
 } = require(path.join(WORKSPACE, 'backend', 'payments'));
+const { isAiSubscriptionActive, sanitizeUser } = require(path.join(WORKSPACE, 'backend', 'security'));
 
 async function getSolvedChallenge(baseUrl) {
   const r = await fetch(`${baseUrl}/api/security/challenge`);
@@ -90,6 +93,25 @@ async function runUnitTests() {
   });
   assert.strictEqual(cfPending.ok, false);
   assert.strictEqual(cfPending.status, 402);
+
+  // 1-month (30-day) subscription validity & automatic expiry check
+  const testUser = { id: 'u-sub-unit', role: 'kissan', phone: '9826500881', aiSubscribed: false };
+  const receipt = recordPaidSubscription({
+    db: {},
+    user: testUser,
+    orderRecord: null,
+    verified: { gateway: 'Razorpay', orderId: 'ord_1', paymentId: 'pay_1', method: 'Razorpay UPI', maskedDetail: 'ok@sbi' }
+  });
+  assert.strictEqual(SUBSCRIPTION_VALIDITY_DAYS, 30);
+  assert.strictEqual(receipt.validityDays, 30);
+  assert.strictEqual(isAiSubscriptionActive(testUser), true);
+  assert.strictEqual(sanitizeUser(testUser).aiSubscriptionDaysLeft, 30);
+  testUser.aiSubscriptionExpiresAt = new Date(Date.now() - 60000).toISOString();
+  assert.strictEqual(isAiSubscriptionActive(testUser), false);
+  const expiredSafe = sanitizeUser(testUser);
+  assert.strictEqual(expiredSafe.aiSubscribed, false);
+  assert.strictEqual(expiredSafe.aiSubscriptionExpired, true);
+  assert.strictEqual(expiredSafe.aiSubscriptionDaysLeft, 0);
 
   console.log('PAYMENTS_UNIT_TESTS_OK');
 }
@@ -291,6 +313,8 @@ async function runHttpTests() {
     const cfVerify = await postJson('/api/payments/cashfree/verify', { orderId: cfOrd.data.orderId }, k2Token);
     assert.strictEqual(cfVerify.status, 200);
     assert.strictEqual(cfVerify.data.user.aiSubscribed, true);
+    assert.strictEqual(cfVerify.data.user.aiSubscriptionDaysLeft, 30);
+    assert.strictEqual(cfVerify.data.receipt.validityDays, 30);
     assert.strictEqual(cfVerify.data.receipt.gateway, 'Cashfree');
     assert.strictEqual(cfVerify.data.receipt.maskedDetail, 'ramesh@ybl');
 
