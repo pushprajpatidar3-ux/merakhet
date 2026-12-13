@@ -368,6 +368,77 @@ async function testHttpSecurityFlows() {
 
     const vOvAfter = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: vCookie } })).json();
     assert(vOvAfter.cropListings.length >= 1, 'Verified trader must view farmer crop listings');
+    for (const lst of vOvAfter.cropListings) {
+      assert(!('phone' in lst), 'Crop listings must NEVER expose farmer raw mobile numbers to traders');
+      assert(String(lst.phoneMasked || '').includes('******'), 'Crop listings must expose masked phone only');
+    }
+
+    // Women & Farmer Phone Privacy Shield end-to-end verification
+    ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.9' });
+    const fGirl = await postJson('/api/auth/kissan-login', {
+      name: 'सुनीता किसान', phone: '9826500412', password: 'sunita@99',
+      state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
+    }, { 'x-forwarded-for': '10.10.0.9' });
+    assert.strictEqual(fGirl.status, 200);
+    assert.strictEqual(fGirl.data.user.hidePhonePublicly, true, 'Farmer accounts must enable phone privacy shield by default');
+    const fGirlCookie = String(fGirl.headers.get('set-cookie') || '').split(';')[0];
+
+    const girlCropRes = await postJson('/api/crops/sell', { crop: 'सोयाबीन', quantityQuintal: 15, expectedPrice: 5800 }, { Cookie: fGirlCookie });
+    assert.strictEqual(girlCropRes.status, 200);
+    assert(!('phone' in girlCropRes.data.listing));
+
+    // Another male farmer cannot scrape female farmer's raw phone from overview
+    ch = await getSolvedChallenge(baseUrl, { 'x-forwarded-for': '10.10.0.10' });
+    const fStranger = await postJson('/api/auth/kissan-login', {
+      name: 'रमेश जांच', phone: '9826500413', password: 'ramesh@99',
+      state: 'Madhya Pradesh', district: 'Indore', village: 'Sanwer', ...ch
+    }, { 'x-forwarded-for': '10.10.0.10' });
+    const fStrangerCookie = String(fStranger.headers.get('set-cookie') || '').split(';')[0];
+    const strangerOv = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: fStrangerCookie } })).json();
+    for (const lst of strangerOv.cropListings || []) {
+      assert(!('phone' in lst) && !JSON.stringify(lst).includes('9826500412'), 'Stranger farmer must never receive raw mobile digits of another farmer');
+    }
+
+    // Trader sends private buy offer without seeing farmer phone; farmer receives offer & hides own phone in request
+    const inqRes = await postJson('/api/crops/inquire', {
+      listingId: girlCropRes.data.listing.id,
+      offeredPrice: 5900,
+      note: 'सही तौल व तुरंत भुगतान'
+    }, { Cookie: vCookie });
+    assert.strictEqual(inqRes.status, 200);
+
+    const girlReqRes = await postJson('/api/vayapari/request', {
+      vayapariId: vGood.data.user.id,
+      crop: 'सोयाबीन - 15 क्विंटल',
+      quantityQuintal: 15
+    }, { Cookie: fGirlCookie });
+    assert.strictEqual(girlReqRes.status, 200);
+    assert.strictEqual(girlReqRes.data.request.farmerPhoneHidden, true);
+
+    const vOvWithReq = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: vCookie } })).json();
+    const maskedReq = vOvWithReq.vayapariRequests.find(r => r.id === girlReqRes.data.request.id);
+    assert(maskedReq && maskedReq.farmerPhone === '' && maskedReq.farmerPhoneMasked === '98******12', 'Trader must receive masked farmer phone when privacy shield is on');
+
+    const replyRes = await postJson('/api/vayapari/request-reply', {
+      requestId: girlReqRes.data.request.id,
+      note: 'हम ₹5,925/क्विंटल पर खरीदने के लिए तैयार हैं'
+    }, { Cookie: vCookie });
+    assert.strictEqual(replyRes.status, 200);
+
+    const girlOv = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: fGirlCookie } })).json();
+    const myLst = girlOv.cropListings.find(l => l.id === girlCropRes.data.listing.id);
+    assert(myLst && myLst.offers.length === 1 && myLst.offers[0].offeredPrice === 5900, 'Farmer owner must receive private buyer offer in-app');
+    const myReq = girlOv.vayapariRequests.find(r => r.id === girlReqRes.data.request.id);
+    assert(myReq && myReq.replies.length === 1, 'Farmer owner must receive trader reply in-app');
+
+    // Trader enabling hidePhonePublicly hides her raw number in directory & chatbot
+    const vapHideRes = await postJson('/api/account/update', { hidePhonePublicly: true }, { Cookie: vCookie });
+    assert.strictEqual(vapHideRes.status, 200);
+    const strangerOv2 = await (await fetch(`${baseUrl}/api/data/overview`, { headers: { Cookie: fStrangerCookie } })).json();
+    const maskedTrader = strangerOv2.vayapariDirectory.find(v => v.id === vGood.data.user.id);
+    assert(maskedTrader && maskedTrader.phone === '' && maskedTrader.phoneMasked === '98******04' && maskedTrader.hidePhonePublicly === true, 'Private trader raw phone must be hidden in directory');
+    const chatCheck = await postJson('/api/chat/ask', { question: 'सक्रिय व्यापारी बताओ' }, { Cookie: fStrangerCookie });
+    assert(!chatCheck.data.reply.includes('9826500404'), 'Chatbot must mask private trader phone numbers');
 
     // Admin brute-force lock after 5 wrong PINs (distinct IP from prior checks)
     for (let i = 0; i < 5; i += 1) {

@@ -1,9 +1,9 @@
 const { saveDb, getEffectiveAiConfig, isAiVisionReady, applyCustomMandiPrices, applyCustomProductPrices } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
-const { sanitizeUser, cleanText, hasDisallowedChars, isValidFiniteAmount, isValidStrictName, sanitizeStrictName, sendJson, readBody } = require('../security');
+const { sanitizeUser, maskPhoneNumber, cleanText, hasDisallowedChars, isValidFiniteAmount, isValidStrictName, sanitizeStrictName, sendJson, readBody } = require('../security');
 const { STATIC_CATALOG, fetchLiveWeather, fetchLiveGovtSchemes, marketState, buildChatbotReply } = require('../services');
 const { analyzeCropPhotoWithAi, answerFarmerChatWithAi } = require('../ai-vision');
-const { formatFarmerAddress, parseCropsBuying, parseStockedCategories, parseSellerType, buildTraderDirectoryItem, canViewFarmerListings, filterActiveTraders, requireRole } = require('./helpers');
+const { formatFarmerAddress, parseCropsBuying, parseStockedCategories, parseSellerType, buildTraderDirectoryItem, sanitizeListingForViewer, canViewFarmerListings, filterActiveTraders, requireRole } = require('./helpers');
 
 async function handleFarmerRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/vayapari/profile' && req.method === 'POST') {
@@ -36,6 +36,7 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     user.rateNote = cleanText(body.rateNote || 'सत्यापित दुकान/व्यापारी', 140);
     user.timings = cleanText(body.timings || 'सुबह 8 से शाम 7 बजे', 80);
     user.isActive = body.isActive !== false;
+    if (typeof body.hidePhonePublicly === 'boolean') user.hidePhonePublicly = body.hidePhonePublicly;
 
     const dirIdx = db.vayapariDirectory.findIndex(v => v.id === user.id || v.phone === user.phone);
     const dirItem = buildTraderDirectoryItem(user);
@@ -63,8 +64,11 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : new Date().toISOString().slice(0, 10);
     const listing = {
       id: 'lst-' + Date.now(),
+      farmerId: user.id,
       farmerName: user.name,
       phone: user.phone,
+      phoneMasked: maskPhoneNumber(user.phone),
+      privacyProtected: user.hidePhonePublicly !== false,
       village: user.village,
       district: user.district,
       state: user.state,
@@ -72,12 +76,46 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
       quantityQuintal: qty,
       expectedPrice: price,
       harvestDate: safeDate,
+      offers: [],
       status: 'बिक्री के लिए उपलब्ध',
       createdAt: new Date().toISOString()
     };
     db.cropListings.unshift(listing);
     await saveDb(db);
-    return sendJson(res, 200, { ok: true, listing }), true;
+    return sendJson(res, 200, { ok: true, listing: sanitizeListingForViewer(listing, user) }), true;
+  }
+
+  if (urlPath === '/api/crops/inquire' && req.method === 'POST') {
+    const auth = await requireRole(req, res, '', 'कृपया पहले लॉगिन करें।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    if (user.role !== 'admin' && (user.role !== 'vayapari' || user.verifiedByAdmin !== true)) {
+      return sendJson(res, 403, { error: 'केवल Admin सत्यापित व्यापारी ही किसान फसल पर खरीद प्रस्ताव भेज सकते हैं।' }), true;
+    }
+    const body = await readBody(req);
+    const listing = (db.cropListings || []).find(l => l && !l.hidden && l.id === cleanText(body.listingId, 60));
+    if (!listing) return sendJson(res, 404, { error: 'यह फसल लिस्टिंग उपलब्ध नहीं है।' }), true;
+    const offeredPrice = Number(body.offeredPrice || listing.expectedPrice || 0);
+    if (!isValidFiniteAmount(offeredPrice, 1, 1000000)) {
+      return sendJson(res, 400, { error: 'कृपया सही खरीद भाव (₹/क्विंटल) भरें।' }), true;
+    }
+    const note = cleanText(body.note || '', 240);
+    if (hasDisallowedChars(note)) return sendJson(res, 400, { error: 'संदेश में अमान्य चिह्न न डालें।' }), true;
+    if (!Array.isArray(listing.offers)) listing.offers = [];
+    listing.offers.unshift({
+      id: 'off-' + Date.now(),
+      buyerId: user.id,
+      buyerName: user.name,
+      buyerLocation: formatFarmerAddress(user),
+      buyerPhone: user.hidePhonePublicly ? '' : user.phone,
+      buyerPhoneMasked: maskPhoneNumber(user.phone),
+      offeredPrice,
+      note: note || 'सीधा खरीद प्रस्ताव — यदि भाव पसंद आए तो संपर्क करें।',
+      createdAt: new Date().toISOString()
+    });
+    listing.offers = listing.offers.slice(0, 30);
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, message: '✅ सुरक्षित खरीद प्रस्ताव किसान के खाते में भेज दिया गया है (किसान का नंबर गोपनीय रखा गया है)।' }), true;
   }
 
   if (urlPath === '/api/vayapari/request' && req.method === 'POST') {
@@ -95,22 +133,50 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
     }
     const rawQty = Number(body.quantityQuintal || 1);
     const qty = isValidFiniteAmount(rawQty, 1, 100000) ? Math.round(rawQty * 100) / 100 : 1;
+    const hidePhone = typeof body.hidePhone === 'boolean' ? body.hidePhone : (user.hidePhonePublicly !== false);
     const reqItem = {
       id: 'vreq-' + Date.now(),
+      farmerId: user.id,
       vayapariId: trader.id,
       vayapariName: trader.name,
-      vayapariPhone: trader.phone,
+      vayapariPhone: trader.hidePhonePublicly ? '' : trader.phone,
+      vayapariPhoneMasked: trader.phoneMasked || maskPhoneNumber(trader.phone),
       farmerName: user.name,
-      farmerPhone: user.phone,
+      farmerPhone: hidePhone ? '' : user.phone,
+      farmerPhoneOwner: user.phone,
+      farmerPhoneMasked: maskPhoneNumber(user.phone),
+      farmerPhoneHidden: hidePhone,
       farmerAddress: formatFarmerAddress(user),
       crop: sanitizeStrictName(body.crop, 100),
       quantityQuintal: qty,
-      status: 'व्यापारी को अनुरोध भेजा गया',
+      replies: [],
+      status: hidePhone ? 'सुरक्षित गोपनीय अनुरोध भेजा गया' : 'व्यापारी को अनुरोध भेजा गया',
       createdAt: new Date().toISOString()
     };
     db.vayapariRequests.unshift(reqItem);
     await saveDb(db);
     return sendJson(res, 200, { ok: true, request: reqItem }), true;
+  }
+
+  if (urlPath === '/api/vayapari/request-reply' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'vayapari', 'केवल व्यापारी ही अनुरोध का जवाब भेज सकते हैं।');
+    if (!auth) return true;
+    const { db, user } = auth;
+    const body = await readBody(req);
+    const reqItem = (db.vayapariRequests || []).find(r => r && !r.hidden && r.id === cleanText(body.requestId, 60) && (r.vayapariId === user.id || r.vayapariPhone === user.phone));
+    if (!reqItem) return sendJson(res, 404, { error: 'यह अनुरोध नहीं मिला।' }), true;
+    const note = cleanText(body.note || '', 240);
+    if (!note || hasDisallowedChars(note)) return sendJson(res, 400, { error: 'कृपया सही जवाब / भाव संदेश लिखें।' }), true;
+    if (!Array.isArray(reqItem.replies)) reqItem.replies = [];
+    reqItem.replies.unshift({
+      from: user.name,
+      note,
+      buyerPhone: user.hidePhonePublicly ? '' : user.phone,
+      createdAt: new Date().toISOString()
+    });
+    reqItem.status = `व्यापारी जवाब: ${note.slice(0, 60)}`;
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, message: '✅ आपका सुरक्षित जवाब किसान के खाते में भेज दिया गया है।' }), true;
   }
 
   if (urlPath === '/api/subsidy/apply' && req.method === 'POST') {
@@ -165,7 +231,13 @@ async function handleFarmerRoutes(req, res, { urlPath }) {
         liveContext: {
           weather: liveWeather && !liveWeather.unavailable ? liveWeather : null,
           topMandiRates: mandiItems.slice(0, 10).map(i => ({ crop: i.crop, modal: i.modal, mandi: i.mandi, state: i.state })),
-          activeTraders: realTraders.slice(0, 8).map(v => ({ name: v.name, phone: v.phone, village: v.village, district: v.district, crops: v.cropsBuying })),
+          activeTraders: realTraders.slice(0, 8).map(v => ({
+            name: v.name,
+            phone: v.hidePhonePublicly ? `${maskPhoneNumber(v.phone)} (गोपनीय)` : v.phone,
+            village: v.village,
+            district: v.district,
+            crops: v.cropsBuying
+          })),
           cropListingsCount: canViewFarmerListings(user) ? (db.cropListings || []).length : 0,
           yojanasCount: STATIC_CATALOG.yojanas.length,
           latestSchemeNews: (liveSchemes.updates || []).slice(0, 4).map(u => u.title)

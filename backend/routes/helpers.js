@@ -4,6 +4,7 @@ const {
   otpFailures,
   getClientIp,
   isValidIndianPhone,
+  maskPhoneNumber,
   isValidPassword,
   isWeakPassword,
   isValidStrictName,
@@ -79,6 +80,8 @@ function buildTraderDirectoryItem(user) {
     id: user.id,
     name: user.name,
     phone: user.phone,
+    phoneMasked: maskPhoneNumber(user.phone),
+    hidePhonePublicly: Boolean(user.hidePhonePublicly),
     sellerType: parseSellerType(user.sellerType),
     village: user.village || 'मुख्य मंडी',
     district: user.district || '',
@@ -92,6 +95,46 @@ function buildTraderDirectoryItem(user) {
     verifiedByAdmin: isVerified,
     verificationStatus: isVerified ? 'VERIFIED' : 'PENDING_VERIFICATION'
   };
+}
+
+function sanitizeListingForViewer(listing, viewerUser) {
+  if (!listing || typeof listing !== 'object') return null;
+  const { phone, farmerId, ...rest } = listing;
+  const isAdmin = Boolean(viewerUser && viewerUser.role === 'admin');
+  const isOwner = Boolean(viewerUser && ((farmerId && farmerId === viewerUser.id) || (phone && phone === viewerUser.phone)));
+  const out = {
+    ...rest,
+    phoneMasked: listing.phoneMasked || maskPhoneNumber(phone),
+    privacyProtected: true,
+    isOwner
+  };
+  if (isAdmin) out.phone = phone;
+  out.offers = (isOwner || isAdmin) && Array.isArray(listing.offers) ? listing.offers : [];
+  return out;
+}
+
+function sanitizeTraderForViewer(v, viewerUser) {
+  if (!v || typeof v !== 'object') return null;
+  const isAdmin = Boolean(viewerUser && viewerUser.role === 'admin');
+  const hidePhone = Boolean(v.hidePhonePublicly) && !isAdmin;
+  return {
+    ...v,
+    phone: hidePhone ? '' : v.phone,
+    phoneMasked: v.phoneMasked || maskPhoneNumber(v.phone),
+    hidePhonePublicly: Boolean(v.hidePhonePublicly)
+  };
+}
+
+function sanitizeRequestForViewer(r, viewerUser) {
+  if (!r || typeof r !== 'object') return null;
+  const { farmerPhoneOwner, ...rest } = r;
+  const isAdmin = Boolean(viewerUser && viewerUser.role === 'admin');
+  const masked = r.farmerPhoneMasked || maskPhoneNumber(farmerPhoneOwner || r.farmerPhone);
+  const out = { ...rest, farmerPhoneMasked: masked };
+  if (!isAdmin && viewerUser && viewerUser.role === 'vayapari' && r.farmerPhoneHidden) {
+    out.farmerPhone = '';
+  }
+  return out;
 }
 
 function getRequestOrigin(req) {
@@ -250,6 +293,9 @@ module.exports = {
   parseStockedCategories,
   parseSellerType,
   buildTraderDirectoryItem,
+  sanitizeListingForViewer,
+  sanitizeTraderForViewer,
+  sanitizeRequestForViewer,
   getRequestOrigin,
   checkPasswordLock,
   recordPasswordFailure,

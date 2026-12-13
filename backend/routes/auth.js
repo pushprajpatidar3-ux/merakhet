@@ -146,6 +146,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     user.village = sanitizeStrictName(village, 60);
     user.district = sanitizeStrictName(district, 60);
     user.state = sanitizeStrictName(state, 60);
+    user.hidePhonePublicly = body.hidePhonePublicly !== false;
     delete user.tehsil;
     delete user.pincode;
 
@@ -244,6 +245,7 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     }
     if (timings) user.timings = cleanText(timings, 80);
     if (typeof user.isActive !== 'boolean') user.isActive = true;
+    if (typeof body.hidePhonePublicly === 'boolean') user.hidePhonePublicly = body.hidePhonePublicly;
     if (typeof user.verifiedByAdmin !== 'boolean') user.verifiedByAdmin = false;
     user.verificationStatus = user.verifiedByAdmin ? 'VERIFIED' : 'PENDING_VERIFICATION';
     delete user.aadhaarMasked;
@@ -284,6 +286,13 @@ async function handleAuthRoutes(req, res, { urlPath }) {
     if (body.village) user.village = sanitizeStrictName(body.village, 60);
     if (body.district) user.district = sanitizeStrictName(body.district, 60);
     if (body.state) user.state = sanitizeStrictName(body.state, 60);
+    if (typeof body.hidePhonePublicly === 'boolean') {
+      user.hidePhonePublicly = body.hidePhonePublicly;
+      if (user.role === 'vayapari' && Array.isArray(db.vayapariDirectory)) {
+        const dir = db.vayapariDirectory.find(v => v && (v.id === user.id || v.phone === user.phone));
+        if (dir) dir.hidePhonePublicly = Boolean(user.hidePhonePublicly);
+      }
+    }
     delete user.tehsil;
     delete user.pincode;
     await saveDb(db);

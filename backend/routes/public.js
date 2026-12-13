@@ -24,7 +24,13 @@ const {
   runOneSecondRateGuard
 } = require('../services');
 const { syncAiPricesIfNeeded } = require('../price-agent');
-const { canViewFarmerListings, filterActiveTraders } = require('./helpers');
+const {
+  canViewFarmerListings,
+  filterActiveTraders,
+  sanitizeListingForViewer,
+  sanitizeTraderForViewer,
+  sanitizeRequestForViewer
+} = require('./helpers');
 
 let lastManualMarketRefreshMs = 0;
 
@@ -122,17 +128,21 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
           .map(v => {
             const owner = (db.users || []).find(u => u.id === v.id || (u.phone === v.phone && u.role === 'vayapari'));
             const isVerified = owner ? owner.verifiedByAdmin === true : !!v.verifiedByAdmin;
-            return {
+            const hidePhonePublicly = owner ? Boolean(owner.hidePhonePublicly) : Boolean(v.hidePhonePublicly);
+            return sanitizeTraderForViewer({
               ...v,
+              hidePhonePublicly,
               verifiedByAdmin: isVerified,
               verificationStatus: isVerified ? 'VERIFIED' : 'PENDING_VERIFICATION',
               rateNote: String(v.rateNote || '').replace(/\s*\(आधार वेरिफाइड\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
-            };
+            }, user);
           })
       : [];
 
     const activeListings = (db.cropListings || []).filter(l => l && !l.hidden);
-    const visibleCropListings = canViewFarmerListings(user) ? activeListings : [];
+    const visibleCropListings = canViewFarmerListings(user)
+      ? activeListings.map(l => sanitizeListingForViewer(l, user))
+      : [];
 
     const publicFeedbacks = (db.feedbacks || []).filter(f => f && !f.hidden).map(f => ({
       id: f.id,
@@ -156,9 +166,13 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       if (user.role === 'admin') {
         scopedReqs = db.vayapariRequests || [];
       } else if (user.role === 'vayapari') {
-        scopedReqs = (db.vayapariRequests || []).filter(r => r && !r.hidden && (r.vayapariId === user.id || r.vayapariPhone === user.phone));
+        scopedReqs = (db.vayapariRequests || [])
+          .filter(r => r && !r.hidden && (r.vayapariId === user.id || r.vayapariPhone === user.phone))
+          .map(r => sanitizeRequestForViewer(r, user));
       } else {
-        scopedReqs = (db.vayapariRequests || []).filter(r => r && !r.hidden && r.farmerPhone === user.phone);
+        scopedReqs = (db.vayapariRequests || [])
+          .filter(r => r && !r.hidden && (r.farmerId === user.id || r.farmerPhoneOwner === user.phone || r.farmerPhone === user.phone))
+          .map(r => sanitizeRequestForViewer(r, user));
       }
     }
 

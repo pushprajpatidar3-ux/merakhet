@@ -630,6 +630,12 @@ function verifyPassword(raw, storedHash) {
   }
 }
 
+function maskPhoneNumber(raw) {
+  const clean = String(raw || '').replace(/[\s-]/g, '').trim();
+  if (!/^\d{6,12}$/.test(clean)) return 'गोपनीय';
+  return `${clean.slice(0, 2)}******${clean.slice(-2)}`;
+}
+
 function sanitizeUser(user) {
   if (!user || typeof user !== 'object') return null;
   const {
@@ -638,6 +644,10 @@ function sanitizeUser(user) {
     deliveryCommissionEarned, deliveredOrdersCount, merchantEarningsEarned, payoutPaidAmount, upiId,
     ...safeUser
   } = user;
+  safeUser.phoneMasked = maskPhoneNumber(safeUser.phone);
+  safeUser.hidePhonePublicly = safeUser.role === 'kissan'
+    ? safeUser.hidePhonePublicly !== false
+    : Boolean(safeUser.hidePhonePublicly);
   if (!safeUser.verificationStatus) {
     if (safeUser.role === 'admin' || safeUser.verifiedByAdmin === true) {
       safeUser.verificationStatus = 'VERIFIED';
@@ -661,6 +671,7 @@ module.exports = {
   isAllowedCsrfRequest,
   checkRateLimit,
   isValidIndianPhone,
+  maskPhoneNumber,
   isValidAadhaar,
   isValidPassword,
   isValidLoginPassword,

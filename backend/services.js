@@ -1,6 +1,6 @@
 const { loadDb, saveDb, applyCustomProductPrices } = require('../database/db');
 const { WORLD_PRODUCTS, MSP_SCHEDULE, SUBSIDIES, ALL_INDIA_MANDIS, WORLD_GLOBAL_MANDIS, EXTRA_YOJANAS, buildMandiCatalog } = require('../database/catalog');
-const { cleanText, hasDisallowedChars } = require('./security');
+const { cleanText, hasDisallowedChars, maskPhoneNumber } = require('./security');
 const INDIA_LOCATIONS = require('../database/india-locations');
 
 const STATIC_CATALOG = {
@@ -1237,9 +1237,10 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
     }
     return (
       `🏪 **अभी सक्रिय वास्तविक व्यापारी (${visibleTraders.length}):**\n` +
-      visibleTraders.slice(0, 5).map(v =>
-        `• **${v.name}** (${v.village}${v.district ? ', ' + v.district : ''}) — 📱 ${v.phone}\n  खरीद: ${(v.cropsBuying || []).join(', ') || 'स्थानीय फसलें'}`
-      ).join('\n')
+      visibleTraders.slice(0, 5).map(v => {
+        const contactTxt = v.hidePhonePublicly ? `🔒 नंबर गोपनीय (${v.phoneMasked || maskPhoneNumber(v.phone)})` : `📱 ${v.phone}`;
+        return `• **${v.name}** (${v.village}${v.district ? ', ' + v.district : ''}) — ${contactTxt}\n  खरीद: ${(v.cropsBuying || []).join(', ') || 'स्थानीय फसलें'}`;
+      }).join('\n')
     );
   }
 
@@ -1261,10 +1262,10 @@ function buildChatbotReply(rawQuestion, user, ctx = {}) {
 
   // 4. User Personal Account Activity (Trader Requests)
   if (/मेरा|आवेदन|खाता|अनुरोध|status|मेरे/.test(q)) {
-    const myReqs = (db.vayapariRequests || []).filter(r => r.farmerPhone === user.phone || r.vayapariPhone === user.phone);
+    const myReqs = (db.vayapariRequests || []).filter(r => r.farmerId === user.id || r.farmerPhoneOwner === user.phone || r.farmerPhone === user.phone || r.vayapariPhone === user.phone);
     return (
       `📋 **आपका लाइव खाता सारांश (${user.name}):**\n` +
-      `📱 **मोबाइल:** ${user.phone} • 📍 **पता:** ${[user.village, user.district, user.state].filter(Boolean).join(', ') || '-'}\n` +
+      `🔒 **मोबाइल सुरक्षा:** ${maskPhoneNumber(user.phone)} (${user.hidePhonePublicly !== false ? 'सुरक्षित गोपनीय' : 'सक्रिय'}) • 📍 **पता:** ${[user.village, user.district, user.state].filter(Boolean).join(', ') || '-'}\n` +
       `🤝 **व्यापारी अनुरोध (${myReqs.length}):** ${myReqs.length ? myReqs.slice(0, 3).map(r => `${r.crop} (${r.status})`).join(', ') : 'कोई लंबित अनुरोध नहीं'}`
     );
   }
@@ -1587,10 +1588,13 @@ function findNearbyStoreLocations(db, { productId = '', q = '', category = '', s
       ? (priceAssessment.zone === 'fair_verified' ? 20 : priceAssessment.zone === 'suspicious_low' ? -15 : priceAssessment.zone === 'overpriced' ? -30 : 0)
       : 0;
     const score = (sameVillage ? 100 : sameDistrict ? 60 : sameState ? 20 : 5) + (matchesProduct ? 25 : 0) + fairBonus;
+    const hidePhone = owner ? Boolean(owner.hidePhonePublicly) : Boolean(v.hidePhonePublicly);
     verifiedShops.push({
       id: v.id,
       name: v.name,
-      phone: v.phone,
+      phone: hidePhone ? '' : v.phone,
+      phoneMasked: maskPhoneNumber(v.phone),
+      hidePhonePublicly: hidePhone,
       village: v.village || '',
       district: v.district || '',
       state: v.state || '',

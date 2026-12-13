@@ -1028,6 +1028,7 @@
         village: loc.village,
         district: loc.district,
         state: loc.state,
+        hidePhonePublicly: $('k-hide-phone') ? $('k-hide-phone').checked : true,
         website_hp: $('k-hp').value
       };
       if (!(await ensureOtpReadyForSubmit(phone, { prefix: 'k' }))) return;
@@ -1074,6 +1075,7 @@
         district: vLoc.district,
         village: vLoc.village,
         address: $('v-address').value.trim(),
+        hidePhonePublicly: $('v-hide-phone') ? $('v-hide-phone').checked : false,
         website_hp: $('v-hp').value
       };
       if (!(await ensureOtpReadyForSubmit(phone, { prefix: 'v' }))) return;
@@ -2314,12 +2316,14 @@
   function renderAccountView(root) {
     const u = state.user;
     const T = k => window.t(k, state.lang);
-    const mySellReqs = (state.overview.vayapariRequests || []).filter(r => r && r.farmerPhone === u.phone);
+    const mySellReqs = (state.overview.vayapariRequests || []).filter(r => r && (r.farmerId === u.id || r.farmerPhone === u.phone || r.farmerPhoneMasked === u.phoneMasked));
+    const myListings = (state.overview.cropListings || []).filter(l => l && l.isOwner);
+    const hidePhoneOn = u.role === 'kissan' ? (u.hidePhonePublicly !== false) : Boolean(u.hidePhonePublicly);
     root.innerHTML = `
       <div class="card">
         ${backHeader('👤 ' + T('accountTitle'))}
         <div class="notice-badge">
-          📱 ${escapeHtml(u.phone || 'Admin')} • ${escapeHtml(String(u.role || '').toUpperCase())} ${u.aiSubscribed ? '• ✅ ' + escapeHtml(T('aiActiveBadge')) : ''}
+          📱 ${escapeHtml(u.phone || 'Admin')} • ${escapeHtml(String(u.role || '').toUpperCase())} ${u.aiSubscribed ? '• ✅ ' + escapeHtml(T('aiActiveBadge')) : ''} • ${hidePhoneOn ? '🛡️ नंबर गोपनीयता चालू (दूसरों को नहीं दिखेगा)' : '📞 संपर्क नंबर साझा'}
         </div>
         <form id="account-form" class="form-grid" style="margin-bottom:18px;">
           <div class="form-full">
@@ -2339,6 +2343,10 @@
             <select id="acc-village-select" ${u.role === 'kissan' ? 'required' : ''}></select>
             <input id="acc-village" class="hidden" type="text" placeholder="अपने गाँव का नाम लिखें" style="margin-top:8px;" />
           </div>
+          <div class="form-full" style="display:flex;align-items:center;gap:8px;background:#ecfdf5;padding:10px 12px;border-radius:10px;border:1px solid #86efac;">
+            <input id="acc-hide-phone" type="checkbox" style="width:20px;height:20px;flex-shrink:0;" ${hidePhoneOn ? 'checked' : ''} />
+            <label for="acc-hide-phone" style="margin:0;font-size:13px;color:#14532d;cursor:pointer;">🛡️ <strong>महिला व नंबर गोपनीयता सुरक्षा:</strong> मेरा असली मोबाइल नंबर किसी अन्य किसान, व्यापारी या दुकान को न दिखे (${escapeHtml(u.phoneMasked || 'सुरक्षित')})</label>
+          </div>
           <div class="form-full" style="display:flex;gap:10px;flex-wrap:wrap;">
             <button type="submit" class="btn btn-primary" style="flex:1;">💾 ${T('saveProfileBtn')}</button>
             <button type="button" id="acc-logout-btn" class="btn btn-danger" style="flex:1;">🚪 ${T('switchLogoutBtn')}</button>
@@ -2349,11 +2357,24 @@
           <div class="item-card">
             <strong>📋 मेरे फसल बिक्री अनुरोध (${mySellReqs.length})</strong>
             <div style="font-size:13px;color:var(--muted);">
-              ${mySellReqs.length ? mySellReqs.slice(0, 4).map(r => `
+              ${mySellReqs.length ? mySellReqs.slice(0, 6).map(r => `
                 <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #cbd5e1;">
-                  <strong>${escapeHtml(r.crop)}</strong>${r.vayapariName ? ` → ${escapeHtml(r.vayapariName)}` : ''}
+                  <strong>${escapeHtml(r.crop)}</strong>${r.vayapariName ? ` → ${escapeHtml(r.vayapariName)}` : ''} ${r.farmerPhoneHidden ? '<span class="badge" style="background:#dcfce7;color:#14532d;">🔒 नंबर छुपा</span>' : ''}
+                  <div style="font-size:12px;color:var(--forest);">${escapeHtml(r.status || '')}</div>
+                  ${(r.replies && r.replies.length) ? r.replies.slice(0, 2).map(rp => `<div style="margin-top:4px;padding:4px 8px;background:#f0fdf4;border-radius:6px;font-size:12px;">💬 <strong>${escapeHtml(rp.from)}:</strong> ${escapeHtml(rp.note)}${rp.buyerPhone ? ` • 📞 ${escapeHtml(rp.buyerPhone)}` : ''}</div>`).join('') : ''}
                 </div>
               `).join('') : 'अभी कोई फसल बिक्री अनुरोध नहीं।'}
+            </div>
+          </div>
+          <div class="item-card">
+            <strong>📩 मेरी फसलों पर आए खरीद प्रस्ताव (${myListings.reduce((a, l) => a + ((l.offers && l.offers.length) || 0), 0)})</strong>
+            <div style="font-size:13px;color:var(--muted);margin-top:6px;">
+              ${myListings.some(l => l.offers && l.offers.length) ? myListings.filter(l => l.offers && l.offers.length).map(l => `
+                <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #cbd5e1;">
+                  <strong>🌾 ${escapeHtml(l.crop)}</strong>
+                  ${l.offers.slice(0, 3).map(o => `<div style="margin-top:4px;padding:5px 8px;background:#fefce8;border-radius:6px;font-size:12px;color:#713f12;">🏪 <strong>${escapeHtml(o.buyerName)}</strong> (${escapeHtml(o.buyerLocation || '')}) — <strong>₹${escapeHtml(o.offeredPrice)}/क्विंटल</strong><br/>💬 ${escapeHtml(o.note)}${o.buyerPhone ? ` • <a href="tel:${escapeHtml(safeTel(o.buyerPhone))}">📞 ${escapeHtml(o.buyerPhone)}</a>` : ''}</div>`).join('')}
+                </div>
+              `).join('') : 'अभी कोई खरीद प्रस्ताव नहीं — व्यापारी बिना आपका नंबर देखे सीधे यहाँ अपना भाव भेज सकते हैं।'}
             </div>
           </div>
           <div class="item-card">
@@ -2390,11 +2411,12 @@
             name: $('acc-name').value.trim(),
             village: loc.village,
             district: loc.district,
-            state: loc.state
+            state: loc.state,
+            hidePhonePublicly: $('acc-hide-phone') ? $('acc-hide-phone').checked : hidePhoneOn
           })
         });
         state.user = res.user;
-        showToast('✅ प्रोफ़ाइल अपडेट हो गई!');
+        showToast('✅ प्रोफ़ाइल व गोपनीयता सुरक्षा अपडेट हो गई!');
         refreshOverviewSilently();
       } catch (err) {
         showToast('❌ ' + err.message);
@@ -2693,6 +2715,7 @@
           <div class="price-big">₹${escapeHtml(l.expectedPrice)} <span style="font-size:13px;">${escapeHtml(T('perQuintal'))}</span></div>
           <div>${escapeHtml(T('qtyShort'))}: <strong>${escapeHtml(l.quantityQuintal)} ${escapeHtml(T('quintalsWord'))}</strong></div>
           <div style="font-size:13px;color:var(--muted);">👨‍🌾 ${escapeHtml(l.farmerName)} • 📍 ${escapeHtml(l.village)}, ${escapeHtml(l.district)}</div>
+          <div style="font-size:12px;color:#15803d;">🔒 मोबाइल नंबर सुरक्षित (${escapeHtml(l.phoneMasked || 'गोपनीय')})${l.isOwner && l.offers && l.offers.length ? ` • 📩 <strong>${escapeHtml(l.offers.length)} खरीद प्रस्ताव (👤 मेरा खाता में देखें)</strong>` : ''}</div>
         </div>
       `).join('') || '<p style="color:var(--muted);">अभी कोई सक्रिय फसल लिस्टिंग नहीं है — ऊपर फॉर्म से अपनी फसल दर्ज करें।</p>';
     };
@@ -2901,7 +2924,10 @@
                     <div style="font-size:12px;color:var(--forest);">📦 उपलब्ध: ${escapeHtml([...(s.stockedCategories || []), ...(s.cropsBuying || [])].slice(0, 6).join(', '))}</div>
                   ` : ''}
                   ${s.rateNote ? `<div style="font-size:12px;color:var(--muted);">💬 ${escapeHtml(s.rateNote)}</div>` : ''}
-                  <a href="tel:${escapeHtml(safeTel(s.phone))}" class="btn btn-gold btn-sm">📞 दुकान पर कॉल करें (${escapeHtml(s.phone)})</a>
+                  ${(!s.hidePhonePublicly && s.phone)
+                    ? `<a href="tel:${escapeHtml(safeTel(s.phone))}" class="btn btn-gold btn-sm">📞 दुकान पर कॉल करें (${escapeHtml(s.phone)})</a>`
+                    : `<div class="badge" style="background:#f0fdf4;color:#14532d;">🔒 दुकान नंबर गोपनीय (${escapeHtml(s.phoneMasked || 'सुरक्षित')}) — ऐप से सुरक्षित संपर्क करें</div>
+                       <button type="button" class="btn btn-gold btn-sm btn-shop-safe-inq" data-id="${escapeHtml(s.id)}" data-name="${escapeHtml(s.name)}">📩 सुरक्षित पूछताछ भेजें</button>`}
                 </div>
               `).join('')}
             </div>
@@ -2935,6 +2961,26 @@
             loadNearbyShops('');
           });
         }
+        box.querySelectorAll('.btn-shop-safe-inq').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const msg = prompt(`${btn.dataset.name} से किस सामान/खाद-दवाई की उपलब्धता पूछनी है?`, res.selectedProduct ? res.selectedProduct.name : 'खाद-दवाई पूछताछ');
+            if (!msg) return;
+            try {
+              await api('/api/vayapari/request', {
+                method: 'POST',
+                body: JSON.stringify({
+                  vayapariId: btn.dataset.id,
+                  crop: msg,
+                  quantityQuintal: 1,
+                  hidePhone: true
+                })
+              });
+              showToast('✅ सुरक्षित गोपनीय पूछताछ भेजी गई — आपका मोबाइल नंबर छुपा रखा गया है!', 5500);
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            }
+          });
+        });
       } catch (err) {
         box.innerHTML = `<p style="color:#b91c1c;">❌ ${escapeHtml(err.message)}</p>`;
       }
@@ -3098,13 +3144,15 @@
             <strong style="font-size:18px;color:var(--green-dark);">🏪 ${escapeHtml(v.name)}</strong>
             <span class="badge">${v.verifiedByAdmin ? '✅ एडमिन सत्यापित व्यापारी' : '⏳ सत्यापन लंबित व्यापारी'}</span>
           </div>
-          <div>📱 ${escapeHtml(T('mobileLbl'))}: <strong>${escapeHtml(v.phone)}</strong></div>
+          <div>${(!v.hidePhonePublicly && v.phone)
+            ? `📱 ${escapeHtml(T('mobileLbl'))}: <strong>${escapeHtml(v.phone)}</strong>`
+            : `🔒 गोपनीय संपर्क: <strong>${escapeHtml(v.phoneMasked || 'सुरक्षित')}</strong> (ऐप द्वारा सुरक्षित)`}</div>
           <div>🏘️ ${escapeHtml(T('villageLbl'))}: <strong>${escapeHtml(v.village)}</strong> ${v.district ? `(${escapeHtml(v.district)}${v.state ? ', ' + escapeHtml(D(v.state)) : ''})` : (v.state ? `(${escapeHtml(D(v.state))})` : '')}</div>
           <div style="font-size:14px;">📍 ${escapeHtml(v.address)}</div>
           <div style="font-size:13px;"><span class="badge">${escapeHtml(T('buyingLbl'))}: ${escapeHtml((v.cropsBuying || []).map(D).join(', '))}</span></div>
           <div style="font-size:13px;color:var(--muted);">${escapeHtml(D(v.rateNote || ''))}${v.timings ? ` • 🕒 ${escapeHtml(v.timings)}` : ''}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-            <a href="tel:${escapeHtml(safeTel(v.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 ${escapeHtml(T('callNow'))}</a>
+            ${(!v.hidePhonePublicly && v.phone) ? `<a href="tel:${escapeHtml(safeTel(v.phone))}" class="btn btn-gold btn-sm" style="flex:1;">📞 ${escapeHtml(T('callNow'))}</a>` : ''}
             <button class="btn btn-primary btn-sm req-vayapari-btn" data-id="${escapeHtml(v.id)}" style="flex:1;">🚜 ${escapeHtml(T('sellFromHomeBtn'))}</button>
           </div>
         </div>
@@ -3115,18 +3163,24 @@
           const v = traders.find(x => x.id === btn.dataset.id);
           const crop = prompt(`${v.name} को कौन सी फसल बेचनी है?`, 'गेहूँ - 20 क्विंटल');
           if (!crop) return;
+          const hidePhone = state.user.hidePhonePublicly !== false;
           try {
             await api('/api/vayapari/request', {
               method: 'POST',
               body: JSON.stringify({
                 vayapariId: v.id,
                 vayapariName: v.name,
-                vayapariPhone: v.phone,
                 crop,
-                quantityQuintal: 20
+                quantityQuintal: 20,
+                hidePhone
               })
             });
-            showToast(`✅ ${v.name} को आपका अनुरोध भेज दिया गया है! वे जल्द कॉल करेंगे।`, 6000);
+            showToast(
+              hidePhone
+                ? `🔒 ${v.name} को सुरक्षित अनुरोध भेज दिया गया (आपका मोबाइल नंबर छुपा रखा गया है — जवाब "👤 मेरा खाता" में दिखेगा)।`
+                : `✅ ${v.name} को आपका अनुरोध भेज दिया गया है! वे जल्द कॉल करेंगे।`,
+              6000
+            );
           } catch (err) {
             showToast('❌ ' + err.message);
           }
@@ -4443,6 +4497,10 @@
             <input id="vp-active" type="checkbox" style="width:22px;height:22px;" ${u.isActive !== false ? 'checked' : ''} />
             <label for="vp-active" style="margin:0;cursor:pointer;">🟢 नज़दीकी किसानों को मेरी दुकान व संपर्क की जानकारी दिखाएं</label>
           </div>
+          <div class="form-full" style="display:flex;align-items:center;gap:8px;background:#fefce8;padding:10px 12px;border-radius:10px;border:1px solid #fde68a;">
+            <input id="vp-hide-phone" type="checkbox" style="width:20px;height:20px;" ${u.hidePhonePublicly ? 'checked' : ''} />
+            <label for="vp-hide-phone" style="margin:0;font-size:13px;color:#713f12;cursor:pointer;">🔒 <strong>महिला / निजी गोपनीयता मोड:</strong> मेरा मोबाइल नंबर किसानों को न दिखाएं (केवल ऐप में सुरक्षित पूछताछ आए)</label>
+          </div>
           <div class="form-full">
             <button type="submit" id="btn-save-vap" class="btn btn-primary btn-block">💾 मेरा विवरण सेव / अपडेट करें</button>
           </div>
@@ -4455,9 +4513,11 @@
           ${reqs.length ? reqs.map(r => `
             <div class="item-card">
               <strong>🌾 ${escapeHtml(r.crop)}</strong>
-              <div>👨‍🌾 किसान: ${escapeHtml(r.farmerName)} (${escapeHtml(r.farmerPhone)})</div>
+              <div>👨‍🌾 किसान: ${escapeHtml(r.farmerName)} (${escapeHtml(r.farmerPhoneHidden || !r.farmerPhone ? `🔒 गोपनीय: ${r.farmerPhoneMasked || 'सुरक्षित'}` : r.farmerPhone)})</div>
               <div style="font-size:13px;">📍 ${escapeHtml(r.farmerAddress)}</div>
-              <a href="tel:${escapeHtml(safeTel(r.farmerPhone))}" class="btn btn-gold btn-sm">📞 किसान को कॉल करें</a>
+              ${(!r.farmerPhoneHidden && r.farmerPhone)
+                ? `<a href="tel:${escapeHtml(safeTel(r.farmerPhone))}" class="btn btn-gold btn-sm">📞 किसान को कॉल करें</a>`
+                : `<button type="button" class="btn btn-primary btn-sm btn-reply-req" data-id="${escapeHtml(r.id)}" data-name="${escapeHtml(r.farmerName)}">💬 ऐप में भाव / जवाब भेजें</button>`}
             </div>
           `).join('') : '<p style="color:var(--muted);">अभी आपके लिए कोई किसान अनुरोध नहीं आया है।</p>'}
         </div>
@@ -4471,7 +4531,8 @@
               <strong>${escapeHtml(l.crop)} — ${escapeHtml(l.quantityQuintal)} क्विंटल</strong>
               <div class="price-big">₹${escapeHtml(l.expectedPrice)}/क्विंटल</div>
               <div>👨‍🌾 ${escapeHtml(l.farmerName)} • 📍 ${escapeHtml(l.village)}, ${escapeHtml(l.district)}</div>
-              <a href="tel:${escapeHtml(safeTel(l.phone))}" class="btn btn-primary btn-sm">📞 संपर्क करें (${escapeHtml(l.phone)})</a>
+              <div style="font-size:12px;color:#15803d;">🔒 मोबाइल नंबर सुरक्षित (${escapeHtml(l.phoneMasked || 'गोपनीय')})</div>
+              <button type="button" class="btn btn-primary btn-sm btn-inquire-listing" data-id="${escapeHtml(l.id)}" data-crop="${escapeHtml(l.crop)}" data-price="${escapeHtml(l.expectedPrice)}">📩 सुरक्षित खरीद प्रस्ताव भेजें</button>
             </div>
           `).join('') : '<p style="color:var(--muted);">अभी किसी किसान ने फसल लिस्ट नहीं की है।</p>'}
         </div>
@@ -4516,7 +4577,8 @@
             cropsBuying: $('vp-crops').value.trim(),
             stockedCategories,
             rateNote: $('vp-rate-note').value.trim(),
-            isActive: $('vp-active').checked
+            isActive: $('vp-active').checked,
+            hidePhonePublicly: $('vp-hide-phone') ? $('vp-hide-phone').checked : false
           })
         });
         state.user = res.user;
@@ -4528,6 +4590,45 @@
       } finally {
         if ($('btn-save-vap')) $('btn-save-vap').disabled = false;
       }
+    });
+
+    $('vayapari-dashboard').querySelectorAll('.btn-reply-req').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const note = prompt(`${btn.dataset.name} के अनुरोध के लिए अपना खरीद भाव या संदेश लिखें:`, 'हम सही MSP/मंडी भाव पर लेने को तैयार हैं');
+        if (!note) return;
+        try {
+          const res = await api('/api/vayapari/request-reply', {
+            method: 'POST',
+            body: JSON.stringify({ requestId: btn.dataset.id, note })
+          });
+          showToast(res.message || '✅ सुरक्षित जवाब भेज दिया गया!', 5000);
+          await refreshOverviewSilently();
+          renderVayapariPortal();
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        }
+      });
+    });
+
+    $('vayapari-dashboard').querySelectorAll('.btn-inquire-listing').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const offeredPrice = prompt(`${btn.dataset.crop} के लिए आपका खरीद भाव (₹/क्विंटल):`, btn.dataset.price || '2600');
+        if (!offeredPrice) return;
+        const note = prompt('किसान के लिए संक्षिप्त संदेश लिखें (आपका भाव व समय):', 'नकद / तुरंत भुगतान के साथ मंडी भाव पर खरीद');
+        try {
+          const res = await api('/api/crops/inquire', {
+            method: 'POST',
+            body: JSON.stringify({
+              listingId: btn.dataset.id,
+              offeredPrice: Number(offeredPrice),
+              note: note || ''
+            })
+          });
+          showToast(res.message || '✅ सुरक्षित प्रस्ताव किसान के खाते में भेज दिया गया!', 5500);
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        }
+      });
     });
   }
 
