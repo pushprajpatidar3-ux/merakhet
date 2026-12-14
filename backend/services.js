@@ -1789,8 +1789,29 @@ function findNearbyStoreLocations(db, { productId = '', q = '', category = '', s
   };
 }
 
+const DEFAULT_ANDROID_PACKAGE = 'store.merakhet.app';
+const DEFAULT_ANDROID_SHA256 = 'DD:AC:72:40:47:5E:1E:36:58:BD:9A:E5:1B:E6:A8:26:7C:D1:23:B3:8A:C0:1F:7C:01:67:98:6E:DB:BF:DA:9A';
+
+function getAssetLinksPayload() {
+  const pkg = String(process.env.ANDROID_APP_ID || DEFAULT_ANDROID_PACKAGE).trim() || DEFAULT_ANDROID_PACKAGE;
+  const raw = String(process.env.ANDROID_SHA256_FINGERPRINTS || '').trim();
+  const extra = raw
+    ? raw.split(',').map(s => s.trim().toUpperCase()).filter(s => /^[0-9A-F:]{32,120}$/.test(s))
+    : [];
+  const fingerprints = [...new Set([DEFAULT_ANDROID_SHA256, ...extra])];
+  return [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: {
+      namespace: 'android_app',
+      package_name: pkg,
+      sha256_cert_fingerprints: fingerprints
+    }
+  }];
+}
+
 module.exports = {
   STATIC_CATALOG,
+  getAssetLinksPayload,
   fetchLiveWeather,
   fetchLiveGoogleMandiNews,
   fetchLiveGovtSchemes,

@@ -1,0 +1,70 @@
+{
+  "id": "/",
+  "name": "मेरा खेत (MeraKhet) - किसान का डिजिटल साथी",
+  "short_name": "मेरा खेत",
+  "description": "भारतीय किसानों का डिजिटल साथी — 961+ मंडी भाव, लाइव मौसम, 32+ सरकारी योजनाएं व सब्सिडी, नज़दीकी खाद-दवाई दुकान व ₹1 AI फसल डॉक्टर।",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "lang": "hi",
+  "dir": "ltr",
+  "theme_color": "#124727",
+  "background_color": "#124727",
+  "categories": ["agriculture", "productivity", "business", "utilities"],
+  "icons": [
+    {
+      "src": "/images/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/images/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/images/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "ताज़ा मंडी भाव",
+      "short_name": "मंडी भाव",
+      "url": "/#mandi",
+      "icons": [{ "src": "/images/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "AI फसल डॉक्टर (₹1)",
+      "short_name": "AI डॉक्टर",
+      "url": "/#ai-doctor",
+      "icons": [{ "src": "/images/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "नज़दीकी खाद-दवाई दुकान",
+      "short_name": "दुकान खोजें",
+      "url": "/#store",
+      "icons": [{ "src": "/images/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/images/hero-farm.jpg",
+      "sizes": "1200x630",
+      "type": "image/jpeg",
+      "label": "मेरा खेत होम व किसान डैशबोर्ड"
+    },
+    {
+      "src": "/images/mandi.jpg",
+      "sizes": "800x600",
+      "type": "image/jpeg",
+      "label": "भारत व विश्व 961+ मंडी भाव"
+    }
+  ]
+}

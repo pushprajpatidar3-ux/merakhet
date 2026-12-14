@@ -13,6 +13,7 @@ const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../../database
 const { cleanText, createChallenge, sendJson } = require('../security');
 const {
   STATIC_CATALOG,
+  getAssetLinksPayload,
   fetchLiveWeather,
   fetchLiveGovtSchemes,
   fetchDistrictVillages,
@@ -37,6 +38,10 @@ let lastManualMarketRefreshMs = 0;
 async function handlePublicRoutes(req, res, { urlPath, port }) {
   if (urlPath === '/api/health' && req.method === 'GET') {
     return sendJson(res, 200, { ok: true, service: 'MeraKhet' }), true;
+  }
+
+  if (urlPath === '/.well-known/assetlinks.json' && req.method === 'GET') {
+    return sendJson(res, 200, getAssetLinksPayload(), { noStore: false }), true;
   }
 
   if (urlPath === '/api/security/challenge' && req.method === 'GET') {

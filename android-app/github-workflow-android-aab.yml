@@ -1,0 +1,48 @@
+name: Build MeraKhet Android Play Store AAB
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-aab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Decode optional Release Keystore
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        shell: bash
+        run: |
+          mkdir -p android-app/keystore
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android-app/keystore/merakhet-upload-key.jks
+
+      - name: Build Android App Bundle (.aab) and APK
+        working-directory: android-app
+        env:
+          ANDROID_KEYSTORE_PATH: ./keystore/merakhet-upload-key.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle bundleRelease assembleRelease --no-daemon
+
+      - name: Upload Play Store AAB & APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeraKhet-PlayStore-Build
+          path: |
+            android-app/app/build/outputs/bundle/release/*.aab
+            android-app/app/build/outputs/apk/release/*.apk

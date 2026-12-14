@@ -43,7 +43,8 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
-  '.ico': 'image/x-icon'
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json; charset=utf-8'
 };
 
 const ROUTE_HANDLERS = [
@@ -95,7 +96,7 @@ const server = http.createServer(async (req, res) => {
       const ext = path.extname(resolved.filePath).toLowerCase();
       const cacheHdr = isVersioned && /\.(js|css)$/i.test(ext)
         ? 'public, max-age=31536000, immutable'
-        : /\.(html|js|css)$/i.test(ext) ? 'no-cache, must-revalidate' : 'public, max-age=86400';
+        : /\.(html|js|css|webmanifest)$/i.test(ext) ? 'no-cache, must-revalidate' : 'public, max-age=86400';
       return sendStaticFile(req, res, resolved.filePath, MIME_TYPES[ext] || 'application/octet-stream', cacheHdr);
     }
 

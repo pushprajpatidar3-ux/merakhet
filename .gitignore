@@ -4,5 +4,11 @@ data/db.json
 rough/
 .env
 *.log
+*.jks
+*.keystore
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/keystore/
 .DS_Store
 Thumbs.db

@@ -401,17 +401,32 @@ async function testAuthHttpFlows() {
       assert(!String(v.rateNote || '').includes('आधार'), `Unexpected Aadhaar label in rateNote: ${v.rateNote}`);
     }
 
-    // 10. Gzip compression, immutable static caching & zero stale pre-login ticker prices
-    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261213g`);
+    // 10. Gzip compression, immutable static caching, zero stale ticker & Play Store PWA/TWA readiness
+    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261213h`);
     assert.strictEqual(locRes.status, 200);
     assert(String(locRes.headers.get('cache-control') || '').includes('immutable'));
     const homeRes = await fetch(`${baseUrl}/`);
-    assert(String(homeRes.headers.get('content-security-policy') || '').includes('media-src'));
+    const cspHdr = String(homeRes.headers.get('content-security-policy') || '');
+    assert(cspHdr.includes('media-src') && cspHdr.includes('manifest-src') && cspHdr.includes('worker-src'));
     const homeHtml = await homeRes.text();
     assert(!homeHtml.includes('₹2,560'), 'Static HTML must not show stale hardcoded wheat rate');
-    assert(homeHtml.includes('20261213g'));
-    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261213g`)).text();
-    assert(appJsText.includes('createImageBitmap') && appJsText.includes('getUserMedia') && appJsText.includes('document.hidden'));
+    assert(homeHtml.includes('20261213h') && homeHtml.includes('/manifest.webmanifest'));
+    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261213h`)).text();
+    assert(appJsText.includes('createImageBitmap') && appJsText.includes('getUserMedia') && appJsText.includes('serviceWorker'));
+
+    const mfRes = await fetch(`${baseUrl}/manifest.webmanifest`);
+    assert.strictEqual(mfRes.status, 200);
+    const mf = await mfRes.json();
+    assert.strictEqual(mf.display, 'standalone');
+    assert(Array.isArray(mf.icons) && mf.icons.length >= 3);
+    assert.strictEqual((await fetch(`${baseUrl}/sw.js`)).status, 200);
+    assert.strictEqual((await fetch(`${baseUrl}/privacy-policy.html`)).status, 200);
+    assert.strictEqual((await fetch(`${baseUrl}/images/icon-192.png`)).status, 200);
+    assert.strictEqual((await fetch(`${baseUrl}/images/icon-512.png`)).status, 200);
+    const alRes = await fetch(`${baseUrl}/.well-known/assetlinks.json`);
+    assert.strictEqual(alRes.status, 200);
+    const al = await alRes.json();
+    assert.strictEqual(al[0].target.package_name, 'store.merakhet.app');
 
     console.log('PASSWORD_HTTP_TESTS_OK');
   } finally {

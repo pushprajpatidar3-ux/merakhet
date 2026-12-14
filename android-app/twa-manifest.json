@@ -1,0 +1,60 @@
+{
+  "packageId": "store.merakhet.app",
+  "host": "www.mera-khet.store",
+  "name": "मेरा खेत (MeraKhet)",
+  "launcherName": "मेरा खेत",
+  "display": "standalone",
+  "themeColor": "#124727",
+  "themeColorDark": "#0F3D21",
+  "navigationColor": "#124727",
+  "navigationColorDark": "#0F3D21",
+  "navigationDividerColor": "#124727",
+  "backgroundColor": "#124727",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://www.mera-khet.store/images/icon-512.png",
+  "maskableIconUrl": "https://www.mera-khet.store/images/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./keystore/merakhet-upload-key.jks",
+    "alias": "merakhet-upload"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "ताज़ा मंडी भाव",
+      "shortName": "मंडी भाव",
+      "url": "/#mandi",
+      "chosenIconUrl": "https://www.mera-khet.store/images/icon-192.png"
+    },
+    {
+      "name": "AI फसल डॉक्टर (₹1)",
+      "shortName": "AI डॉक्टर",
+      "url": "/#ai-doctor",
+      "chosenIconUrl": "https://www.mera-khet.store/images/icon-192.png"
+    }
+  ],
+  "generatorApp": "merakhet-twa",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": "true",
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://www.mera-khet.store/",
+  "minSdkVersion": 23,
+  "orientation": "portrait",
+  "fingerprints": [
+    {
+      "name": "merakhet-upload",
+      "value": "DD:AC:72:40:47:5E:1E:36:58:BD:9A:E5:1B:E6:A8:26:7C:D1:23:B3:8A:C0:1F:7C:01:67:98:6E:DB:BF:DA:9A"
+    }
+  ],
+  "additionalTrustedOrigins": [
+    "https://mera-khet.store"
+  ],
+  "webManifestUrl": "https://www.mera-khet.store/manifest.webmanifest"
+}

@@ -388,7 +388,7 @@ function applySecurityHeaders(res, req = null) {
   }
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data: blob: https://cdn.razorpay.com https://checkout.razorpay.com https://cashfree.com https://*.cashfree.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' https://challenges.cloudflare.com https://checkout.razorpay.com https://sdk.cashfree.com; frame-src 'self' https://challenges.cloudflare.com https://api.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com https://sandbox.cashfree.com https://api.cashfree.com; connect-src 'self' https://challenges.cloudflare.com https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com; form-action 'self' https://api.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com; frame-ancestors 'none';"
+    "default-src 'self'; img-src 'self' data: blob: https://cdn.razorpay.com https://checkout.razorpay.com https://cashfree.com https://*.cashfree.com; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' https://challenges.cloudflare.com https://checkout.razorpay.com https://sdk.cashfree.com; frame-src 'self' https://challenges.cloudflare.com https://api.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com https://sandbox.cashfree.com https://api.cashfree.com; connect-src 'self' https://challenges.cloudflare.com https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com; form-action 'self' https://api.razorpay.com https://api.cashfree.com https://sandbox.cashfree.com https://payments.cashfree.com https://payments-test.cashfree.com; frame-ancestors 'none';"
   );
 }
 
@@ -409,7 +409,7 @@ function sendStaticFile(req, res, filePath, mimeType, cacheControl) {
   let cached = staticAssetCache.get(filePath);
   if (!cached || cached.mtimeMs !== stat.mtimeMs) {
     const raw = fs.readFileSync(filePath);
-    const gz = /\.(html|js|css|json|svg)$/i.test(filePath) && raw.length >= 1024 ? zlib.gzipSync(raw, { level: 6 }) : null;
+    const gz = /\.(html|js|css|json|svg|webmanifest)$/i.test(filePath) && raw.length >= 1024 ? zlib.gzipSync(raw, { level: 6 }) : null;
     cached = { mtimeMs: stat.mtimeMs, raw, gz };
     staticAssetCache.set(filePath, cached);
   }
