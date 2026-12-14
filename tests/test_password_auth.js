@@ -402,7 +402,7 @@ async function testAuthHttpFlows() {
     }
 
     // 10. Gzip compression, immutable static caching, zero stale ticker & Play Store PWA/TWA readiness
-    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261213h`);
+    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261214a`);
     assert.strictEqual(locRes.status, 200);
     assert(String(locRes.headers.get('cache-control') || '').includes('immutable'));
     const homeRes = await fetch(`${baseUrl}/`);
@@ -410,9 +410,17 @@ async function testAuthHttpFlows() {
     assert(cspHdr.includes('media-src') && cspHdr.includes('manifest-src') && cspHdr.includes('worker-src'));
     const homeHtml = await homeRes.text();
     assert(!homeHtml.includes('₹2,560'), 'Static HTML must not show stale hardcoded wheat rate');
-    assert(homeHtml.includes('20261213h') && homeHtml.includes('/manifest.webmanifest'));
-    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261213h`)).text();
+    assert(homeHtml.includes('20261214a') && homeHtml.includes('/manifest.webmanifest'));
+    assert(
+      homeHtml.includes('install-app-card')
+      && homeHtml.includes('btn-install-app')
+      && homeHtml.includes('hdr-install-app')
+      && homeHtml.includes('nav-install-app'),
+      'Front-screen Install App card and header/drawer buttons must render'
+    );
+    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261214a`)).text();
     assert(appJsText.includes('createImageBitmap') && appJsText.includes('getUserMedia') && appJsText.includes('serviceWorker'));
+    assert(appJsText.includes('beforeinstallprompt') && appJsText.includes('triggerPwaInstall'));
 
     const mfRes = await fetch(`${baseUrl}/manifest.webmanifest`);
     assert.strictEqual(mfRes.status, 200);

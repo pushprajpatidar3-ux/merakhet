@@ -1,4 +1,4 @@
-const CACHE_NAME = 'merakhet-shell-v20261213h';
+const CACHE_NAME = 'merakhet-shell-v20261214a';
 const CORE_SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',

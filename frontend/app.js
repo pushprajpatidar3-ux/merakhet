@@ -4958,8 +4958,132 @@
     btn.addEventListener('click', () => askChatbot(btn.dataset.q));
   });
 
+  let deferredInstallPrompt = null;
+
+  function isStandaloneApp() {
+    try {
+      return Boolean(
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || window.navigator.standalone === true
+        || (document.referrer && document.referrer.startsWith('android-app://'))
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function isIosBrowser() {
+    const ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function renderInstallHelp(helpEl) {
+    if (!helpEl) return;
+    helpEl.textContent = '';
+    const title = document.createElement('strong');
+    const br1 = document.createElement('br');
+    const step1 = document.createElement('div');
+    const step2 = document.createElement('div');
+    if (isIosBrowser()) {
+      title.textContent = '📱 iPhone / iPad (Safari) में ऐप जोड़ें:';
+      step1.textContent = '1) Safari में नीचे (या ऊपर) दिख रहे Share (⬆️) बटन पर टैप करें।';
+      step2.textContent = '2) "Add to Home Screen" चुनें और ऊपर "Add" दबाएं — ऐप आइकन जुड़ जाएगा।';
+    } else {
+      title.textContent = '📱 Android Chrome में 1-क्लिक पॉप-अप न खुले तो ऐसे जोड़ें:';
+      step1.textContent = '1) Chrome के ऊपर दाईं ओर ⋮ (तीन डॉट) दबाएं।';
+      step2.textContent = '2) "Install app" या "Add to Home screen" चुनकर Install दबाएं।';
+    }
+    helpEl.appendChild(title);
+    helpEl.appendChild(br1);
+    helpEl.appendChild(step1);
+    helpEl.appendChild(step2);
+  }
+
+  function syncInstallUiVisibility() {
+    const installed = isStandaloneApp();
+    let dismissed = false;
+    try {
+      dismissed = sessionStorage.getItem('mk_hide_install_card') === '1';
+    } catch {}
+    const hdrBtn = $('hdr-install-app');
+    const navBtn = $('nav-install-app');
+    const card = $('install-app-card');
+    const badge = $('install-ready-badge');
+    if (hdrBtn) hdrBtn.classList.toggle('hidden', installed);
+    if (navBtn) navBtn.classList.toggle('hidden', installed);
+    if (card) card.classList.toggle('hidden', installed || dismissed);
+    if (badge) badge.classList.toggle('hidden', !deferredInstallPrompt || installed);
+  }
+
+  async function triggerPwaInstall() {
+    if (typeof toggleDrawer === 'function') toggleDrawer(false);
+    if (isStandaloneApp()) {
+      syncInstallUiVisibility();
+      showToast('✅ मेरा खेत ऐप पहले से इंस्टॉल है!');
+      return;
+    }
+    const card = $('install-app-card');
+    const helpEl = $('install-app-help');
+    if (deferredInstallPrompt) {
+      try {
+        await deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        if (choice && choice.outcome === 'accepted') {
+          try { sessionStorage.setItem('mk_hide_install_card', '1'); } catch {}
+          if (helpEl) helpEl.classList.add('hidden');
+          syncInstallUiVisibility();
+          showToast('✅ मेरा खेत ऐप आपके मोबाइल में इंस्टॉल हो रहा है!', 5000);
+          return;
+        }
+      } catch {}
+    }
+    try { sessionStorage.removeItem('mk_hide_install_card'); } catch {}
+    if (card) card.classList.remove('hidden');
+    if (helpEl) {
+      renderInstallHelp(helpEl);
+      helpEl.classList.remove('hidden');
+    }
+    if (card && typeof card.scrollIntoView === 'function') {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    showToast('📲 इंस्टॉल करने के लिए नीचे दिए 2 छोटे स्टेप देखें।', 4800);
+    syncInstallUiVisibility();
+  }
+
+  function setupInstallUi() {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      syncInstallUiVisibility();
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      try { sessionStorage.setItem('mk_hide_install_card', '1'); } catch {}
+      const helpEl = $('install-app-help');
+      if (helpEl) helpEl.classList.add('hidden');
+      syncInstallUiVisibility();
+      showToast('✅ मेरा खेत ऐप सफलतापूर्वक इंस्टॉल हो गया!', 5000);
+    });
+    const hdrBtn = $('hdr-install-app');
+    const ctaBtn = $('btn-install-app');
+    const navBtn = $('nav-install-app');
+    const closeBtn = $('btn-install-dismiss');
+    if (hdrBtn) hdrBtn.addEventListener('click', triggerPwaInstall);
+    if (ctaBtn) ctaBtn.addEventListener('click', triggerPwaInstall);
+    if (navBtn) navBtn.addEventListener('click', triggerPwaInstall);
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => {
+        try { sessionStorage.setItem('mk_hide_install_card', '1'); } catch {}
+        syncInstallUiVisibility();
+      });
+    }
+    syncInstallUiVisibility();
+  }
+
   async function boot() {
     localStorage.removeItem('mk_token');
+    setupInstallUi();
     applyWebsiteSettings();
     initLanguages();
     syncAdminRoute();
