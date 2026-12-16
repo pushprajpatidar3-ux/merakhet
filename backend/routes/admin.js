@@ -4,12 +4,14 @@ const {
   getPublicPaymentStatus,
   getEffectiveAiConfig,
   getPublicAiStatus,
+  getEffectiveDataGovKey,
+  getPublicDataGovStatus,
   applyCustomMandiPrices,
   applyCustomProductPrices
 } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
 const { sanitizeUser, isWeakAdminPin, hashPassword, sendJson, readBody, cleanText } = require('../security');
-const { marketState, auditAndRepairWebsiteDb, agentGuardState } = require('../services');
+const { marketState, auditAndRepairWebsiteDb, agentGuardState, fetchLiveAgmarknetRecords } = require('../services');
 const { syncAiPricesIfNeeded } = require('../price-agent');
 const { testPaymentGatewayConnection } = require('../payments');
 const { testAiVisionConnection } = require('../ai-vision');
@@ -96,6 +98,8 @@ async function handleAdminRoutes(req, res, { urlPath }) {
       ok: true,
       autoAppliedCount,
       aiModelUsed: (db.pendingAgentPrices && db.pendingAgentPrices.aiModelUsed) || '',
+      liveFeedStatus: (db.pendingAgentPrices && db.pendingAgentPrices.liveStatus) || marketState.liveStatus,
+      dataGovConfig: getPublicDataGovStatus(db),
       siteAudit,
       agentGuard: agentGuardState,
       pendingAgentPrices: db.pendingAgentPrices,
@@ -152,9 +156,46 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     const { db } = auth;
     const m = validateMandiPriceInput(await readBody(req));
     if (!m) return sendJson(res, 400, { error: 'कृपया सही फसल और भाव (₹) डालें।' }), true;
-    db.customPrices.mandi[m.crop] = { min: m.min, max: m.max, modal: m.modal };
+    db.customPrices.mandi[m.crop] = { min: m.min, max: m.max, modal: m.modal, ownerManual: true, updatedAt: new Date().toISOString() };
     await saveDb(db);
     return sendJson(res, 200, { ok: true, crop: m.crop, prices: db.customPrices.mandi[m.crop] }), true;
+  }
+
+  if (urlPath === '/api/admin/data-gov-config' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक ही लाइव मंडी API सेट कर सकते हैं।');
+    if (!auth) return true;
+    const { db } = auth;
+    const body = await readBody(req);
+    if (body.clearDataGovKey === true) db.dataGovApiKey = '';
+    else if (typeof body.dataGovApiKey === 'string' && body.dataGovApiKey.trim()) {
+      db.dataGovApiKey = cleanText(body.dataGovApiKey, 120);
+    }
+    if (body.resetManualMandiOverrides === true && db.customPrices && db.customPrices.mandi) {
+      for (const [k, v] of Object.entries(db.customPrices.mandi)) {
+        if (v && v.ownerManual) delete db.customPrices.mandi[k];
+      }
+    }
+    const syncOut = await syncAiPricesIfNeeded(db, { force: true });
+    await saveDb(db);
+    let sampleCount = 0;
+    const keyNow = getEffectiveDataGovKey(db);
+    if (body.testConnection === true && keyNow) {
+      const recs = await fetchLiveAgmarknetRecords({ apiKey: keyNow, limit: 10 });
+      sampleCount = recs.length;
+    }
+    const catalogNow = buildMandiCatalog('', '', '', marketState.tickId, {
+      customMandiPrices: db.customPrices && db.customPrices.mandi,
+      limit: 24
+    });
+    return sendJson(res, 200, {
+      ok: true,
+      dataGovConfig: getPublicDataGovStatus(db),
+      liveFeedStatus: (db.pendingAgentPrices && db.pendingAgentPrices.liveStatus) || marketState.liveStatus,
+      sampleCount,
+      autoAppliedCount: syncOut.autoAppliedCount || 0,
+      mandiBhav: applyCustomMandiPrices(catalogNow.items, db),
+      mandisDirectory: catalogNow.mandis || []
+    }), true;
   }
 
   if (urlPath === '/api/prices/update-product' && req.method === 'POST') {

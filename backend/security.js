@@ -158,6 +158,40 @@ const WEAK_PASSWORDS = new Set([
   'qwertyui', 'abcd1234', 'abc12345', 'merakhet', 'admin123', 'kissan', 'farmer'
 ]);
 
+function getIstDateKey(date = new Date()) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(date);
+  } catch {
+    return new Date(date.getTime() + 19800000).toISOString().slice(0, 10);
+  }
+}
+
+function formatMandiTrendBadge(ov, baseCrop = {}) {
+  const msp = Number(baseCrop && baseCrop.msp);
+  const arrow = ov && ov.trendDir === 'up' ? ' 📈' : (ov && ov.trendDir === 'down' ? ' 📉' : '');
+  const dt = ov && ov.reportedDate ? ` (${ov.reportedDate})` : '';
+  if (ov && typeof ov === 'object') {
+    if (ov.ownerManual === true) return 'मालिक रेट ✓';
+    if (ov.isLive === true) {
+      if (ov.sourceKind === 'agmarknet_mandi') return `🏛️ लाइव मंडी${dt}${arrow}`;
+      if (ov.sourceKind === 'agmarknet') return `🏛️ Agmarknet लाइव${dt}${arrow}`;
+      if (ov.sourceKind === 'global') return `🌐 विश्व लाइव${dt}${arrow}`;
+      if (ov.sourceKind === 'news') return `📰 लाइव मंडी खबर${dt}${arrow}`;
+      if (ov.sourceKind === 'ai') return `🤖 AI + लाइव मंडी${dt}${arrow}`;
+      return `✅ लाइव मंडी भाव${dt}${arrow}`;
+    }
+    if (!ov.sourceKind && !('isLive' in ov) && !('ownerManual' in ov)) {
+      return 'मालिक रेट ✓';
+    }
+  }
+  return Number.isFinite(msp) && msp > 0 ? `MSP ₹${msp} • मानक संदर्भ` : 'मानक संदर्भ रेंज';
+}
+
 function isValidIndianPhone(raw) {
   const phone = String(raw || '').replace(/[\s-]/g, '').trim();
   if (!/^[6-9]\d{9}$/.test(phone)) return false;
@@ -752,6 +786,8 @@ module.exports = {
   sanitizeUser,
   cleanText,
   hasDisallowedChars,
+  getIstDateKey,
+  formatMandiTrendBadge,
   isValidFiniteAmount,
   isValidStrictName,
   sanitizeStrictName,

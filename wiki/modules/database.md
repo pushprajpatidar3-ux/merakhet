@@ -14,17 +14,18 @@ Core collections in `DEFAULT_DB`:
 - `otpConfig` (`provider`: `'none' | 'fast2sms' | 'twofactor'`, `fast2smsApiKey`, `twofactorApiKey`, `requireOtpOnSignup`, `requireOtpOnSignin`) — persisted via Admin `📱 डायरेक्ट OTP सेटअप` (legacy `phone_email` stripped automatically on load); `getEffectiveOtpConfig` & `getPublicOtpStatus` redact private API keys.
 - `stockedCategories` on `dawai_khad` / `both` shops in `vayapariDirectory` for matching farmers to real nearby agricultural shops.
 - Legacy `storeOrders`, `payoutRequests`, `commissionLedger`, `partnerMessages`, `ownerCommissionEarned`, `role === 'delivery'` users/sessions, and referral fields are purged idempotently on load in `normalizeDbShape`.
-- `customPrices` (`mandi`, `products`), `agentAutoApply` (locked `true` for autonomous AI pricing with empty `pendingAgentPrices` queues), `agentAuditLog`, `adminPinHash` (salted `scrypt`, replacing legacy plaintext `adminPin`; `verifyAdminPin` blocks the `'2026'` default in production if `ADMIN_PIN` env var and custom hash are absent)
+- `customPrices` (`mandi` carrying honest `isLive`, `sourceKind`, `reportedDate`, `trendDir`, or `ownerManual`; `products`), `dataGovApiKey` (optional owner-saved `data.gov.in` Agmarknet key), `agentAutoApply` (locked `true` with empty `pendingAgentPrices` queues), `agentAuditLog`, `adminPinHash` (salted `scrypt`, replacing legacy plaintext `adminPin`; `verifyAdminPin` blocks the `'2026'` default in production if `ADMIN_PIN` env var and custom hash are absent)
 - `paymentConfig` (`provider`, Razorpay & Cashfree keys), `paymentOrders`
 - `aiConfig` (`provider`, Gemini & OpenAI keys/models)
 
 Migrations triggered idempotently on load (and persisted once automatically):
 - **`purgedFakeSeedV2`:** Purged pre-seeded fake users/traders/listings (`रामेश्वर पटेल`, fake phone numbers, `lst-101`, empty password hashes) and stripped legacy `tehsil`, `pincode`, `aadhaarMasked`.
 - **`purgedDemoV3`:** Deleted legacy `otps`, `smsConfig`, `n8nWebhookUrl`, `allowDemoCheckout`, and revoked legacy unpaid `MKDEMO-`/`MKPAY-` subscriptions while keeping verified Razorpay and Cashfree subscriptions intact.
+- **`liveMandiSyncV1`:** Purged stale pre-live `customPrices.mandi` entries and reset `lastAutoAiMs` so daily Govt Agmarknet 2.0 live prices populate cleanly on load.
 
 ## 3. Effective Env-First Config & Redaction
-- `getEffectivePaymentConfig(db)` & `getEffectiveAiConfig(db)` prefer Vercel/process `.env` variables first, then Admin-saved DB config.
-- `getPublicPaymentStatus(db)` & `getPublicAiStatus(db)` mask keys (`maskGatewayKey`) and NEVER leak `razorpayKeySecret`, `razorpayWebhookSecret`, `cashfreeSecretKey`, `geminiApiKey`, or `openaiApiKey`.
+- `getEffectivePaymentConfig(db)`, `getEffectiveAiConfig(db)`, & `getEffectiveDataGovKey(db)` prefer Vercel/process `.env` variables first, then Admin-saved DB config.
+- `getPublicPaymentStatus(db)`, `getPublicAiStatus(db)`, & `getPublicDataGovStatus(db)` mask keys (`maskGatewayKey`) and NEVER leak secret keys.
 
 ## 4. Agriculture Catalogs & India+World Mandis (`database/catalog.js`, `database/global-catalog.js`, `database/farm-products.js`, `database/india-locations.js` & `database/india-mandis.js`)
 - `WORLD_CROPS` (`79`, incl. Ramtil/Nigerseed) & `MSP_SCHEDULE` (`22` CCEA 2026–27 Kharif/Commercial + 2027–28 Rabi official MSPs + Sugarcane FRP `₹365/qtl`).

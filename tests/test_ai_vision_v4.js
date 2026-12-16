@@ -4,8 +4,9 @@ const path = require('path');
 const WORKSPACE = path.resolve(__dirname, '..');
 
 const { parseAndValidateCropImage, analyzeCropPhotoWithAi, answerFarmerChatWithAi, refineAgentPricesWithAi } = require(path.join(WORKSPACE, 'backend', 'ai-vision'));
-const { DEFAULT_DB, loadDb } = require(path.join(WORKSPACE, 'database', 'db'));
-const { fetchLiveWeather, fetchLiveGoogleMandiNews, STATIC_CATALOG, VERIFIED_MSP_FLOOR, STATUTORY_FERTILIZER_MRP, buildAndApplyAiVerifiedPrices, agentGuardState } = require(path.join(WORKSPACE, 'backend', 'services'));
+const { formatMandiTrendBadge } = require(path.join(WORKSPACE, 'backend', 'security'));
+const { DEFAULT_DB, loadDb, applyCustomMandiPrices } = require(path.join(WORKSPACE, 'database', 'db'));
+const { fetchLiveWeather, fetchLiveGoogleMandiNews, fetchAgmarknetPublicDashboard, STATIC_CATALOG, VERIFIED_MSP_FLOOR, STATUTORY_FERTILIZER_MRP, buildAndApplyAiVerifiedPrices, auditAndRepairWebsiteDb, agentGuardState } = require(path.join(WORKSPACE, 'backend', 'services'));
 const { WORLD_CROPS, WORLD_PRODUCTS, buildMandiCatalog } = require(path.join(WORKSPACE, 'database', 'catalog'));
 
 function makeJpegDataUrl(marker) {
@@ -202,27 +203,75 @@ async function run() {
   assert.strictEqual(simDb.pendingAgentPrices.products.length, 0);
   assert.strictEqual(simDb.agentAutoApply, true);
 
-  // 8c. All 79 WORLD_CROPS verified cleanly + Weather positive cache + Google RSS parsing
+  // 8c. All 79 WORLD_CROPS verified cleanly + Agmarknet 2.0 real live below-MSP honesty + Weather cache + RSS noise filter
+  const liveDashSim = {
+    byCrop: {
+      'आलू (Potato)': { min: 615, max: 980, modal: 701, reportedDate: '14-12-2026', trendDir: 'down', isLive: true, sourceKind: 'agmarknet', source: 'Agmarknet भारत सरकार (14-12-2026)' },
+      'बाजरा (Pearl Millet / Bajra)': { min: 2300, max: 2850, modal: 2621, reportedDate: '14-12-2026', trendDir: 'down', isLive: true, sourceKind: 'agmarknet', source: 'Agmarknet भारत सरकार (14-12-2026)' }
+    },
+    reportedDate: '14-12-2026',
+    count: 2
+  };
+  const liveDbSim = {
+    customPrices: {
+      mandi: { 'लहसुन (Garlic)': { min: 9000, max: 14000, modal: 11500, ownerManual: true } },
+      products: {}
+    },
+    agentAuditLog: []
+  };
   const allCropsRes = buildAndApplyAiVerifiedPrices({
-    db: { customPrices: { mandi: {}, products: {} }, agentAuditLog: [] },
+    db: liveDbSim,
     curMandi: WORLD_CROPS.map((c, idx) => ({ id: idx + 1, crop: c.name, mandi: 'भारत व विश्व मंडी', min: c.min, max: c.max, modal: c.modal })),
     curProds: WORLD_PRODUCTS.slice(0, 10),
-    liveGoogle: { headlines: ['खेत ताजा मंडी भाव: तुअर 8600, जौ 2380'], extractedPrices: {} },
-    agmarknetRecords: [{ crop: 'Barley', mandi: 'Jaipur', modal: 2380 }]
+    liveGoogle: { headlines: ['नागौर में जीरा अधिकतम 600 रुपए के उछाल पर'], extractedPrices: {} },
+    agmarknetRecords: [{ crop: 'Barley', mandi: 'Jaipur', modal: 2380, arrivalDate: '14-12-2026' }],
+    agmarknetDashboard: liveDashSim
   });
   assert.strictEqual(WORLD_CROPS.length, 79);
-  assert(allCropsRes.autoAppliedCount >= 79, 'All 79 WORLD_CROPS must be validated & applied by AI agent');
+  assert(allCropsRes.autoAppliedCount >= 78, 'All non-manual WORLD_CROPS must be validated cleanly');
   assert.strictEqual(agentGuardState.checkedCropCount, 79);
+  assert.strictEqual(liveDbSim.customPrices.mandi['आलू (Potato)'].modal, 701, 'Real Agmarknet potato price must replace static catalog');
+  assert.strictEqual(liveDbSim.customPrices.mandi['बाजरा (Pearl Millet / Bajra)'].modal, 2621, 'Open-market below-MSP Agmarknet price must NOT be falsely clamped up to MSP');
+  assert.strictEqual(liveDbSim.customPrices.mandi['लहसुन (Garlic)'].modal, 11500, 'Intentional manual override must be preserved');
+  assert(formatMandiTrendBadge(liveDbSim.customPrices.mandi['आलू (Potato)'], {}).includes('Agmarknet लाइव'));
+  assert.strictEqual(formatMandiTrendBadge(liveDbSim.customPrices.mandi['लहसुन (Garlic)'], {}), 'मालिक रेट ✓');
+  assert(formatMandiTrendBadge(liveDbSim.customPrices.mandi['सौंफ (Fennel / Saunf)'], {}).includes('मानक संदर्भ'), 'Unverified crops must not fake live badge');
+  const postAudit = auditAndRepairWebsiteDb(liveDbSim);
+  assert.strictEqual(postAudit.fixedCount, 0);
+  assert.strictEqual(liveDbSim.customPrices.mandi['बाजरा (Pearl Millet / Bajra)'].modal, 2621, '1s guardian must keep live open-market below-MSP rates intact');
+
+  const appliedList = applyCustomMandiPrices([{ crop: 'आलू (Potato)', min: 700, max: 1800, modal: 1370 }], liveDbSim);
+  assert.strictEqual(appliedList[0].modal, 701);
+  assert.strictEqual(appliedList[0].isLive, true);
 
   let rssMocked = false;
+  let agMocked = false;
   const origF2 = global.fetch;
   try {
     global.fetch = async url => {
+      if (String(url).includes('api.agmarknet.gov.in')) {
+        agMocked = true;
+        const dash = String(url).includes('marketwise_price_arrival');
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            data: {
+              records: dash
+                ? [{ cmdt_name: 'Potato', as_on_price: '701.40', one_day_ago_price: '720.00', two_day_ago_price: '740.00', reported_date: '14-12-2026', trend: 'down' }]
+                : [{ cmdt_name: 'Sugarcane', as_on: '430.00', last_five_day: '430.00', one_week_ago: '420.00', reported_date: '14-12-2026', trend: 'up' }]
+            }
+          })
+        };
+      }
       if (String(url).includes('news.google.com')) {
         rssMocked = true;
         return {
           ok: true,
-          text: async () => '<rss><channel><title>Feed</title><item><title><![CDATA[आज मंडी भाव: चना 6120 रुपये क्विंटल, धनिया 7850]]></title></item></channel></rss>'
+          text: async () => '<rss><channel><title>Feed</title>' +
+            '<item><title><![CDATA[आज मंडी भाव: चना 6120 रुपये क्विंटल, धनिया 7850]]></title></item>' +
+            '<item><title><![CDATA[नागौर मंडी में जीरा अधिकतम 600 रुपए के उछाल पर, सोना-चांदी ₹1000 तक चढ़ा]]></title></item>' +
+            '</channel></rss>'
         };
       }
       if (String(url).includes('geocoding-api')) {
@@ -236,10 +285,15 @@ async function run() {
         })
       };
     };
+    const agDash = await fetchAgmarknetPublicDashboard(true);
+    assert.strictEqual(agMocked, true);
+    assert.strictEqual(agDash.byCrop['आलू (Potato)'].modal, 701);
+    assert.strictEqual(agDash.byCrop['गन्ना (Sugarcane)'].modal, 430);
     const newsOut = await fetchLiveGoogleMandiNews();
     assert.strictEqual(rssMocked, true);
     assert.strictEqual(newsOut.extractedPrices['चना देसी (Desi Chickpea)'].modal, 6120);
     assert.strictEqual(newsOut.extractedPrices['धनिया (Coriander)'].modal, 7850);
+    assert(!newsOut.extractedPrices['जीरा (Cumin / Jeera)'], 'Headline price jump ("600 रुपए उछाल") must not be mistaken for Jeera mandi rate');
     const w1 = await fetchLiveWeather('Jaipur', 'Rajasthan');
     assert.strictEqual(w1.today.temp, '28°C');
     global.fetch = async () => { throw new Error('Should hit weather cache'); };

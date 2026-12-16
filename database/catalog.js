@@ -215,6 +215,8 @@ function projectMandiPricesToRows(mandis, maxRows = 150) {
         modal: p.modal,
         msp: p.msp,
         unit: p.unit,
+        isLive: Boolean(p.isLive),
+        reportedDate: p.reportedDate || '',
         trend: p.trend
       });
       if (projected.length >= maxRows) return projected;
@@ -228,6 +230,7 @@ function buildMandiCatalog(query = '', stateFilter = '', categoryFilter = '', ma
   const distFilter = String((options && options.district) || '').trim();
   const tierFilter = String((options && options.tier) || '').trim();
   const customMandiPrices = (options && options.customMandiPrices) || {};
+  const liveGovtRecords = (options && options.liveGovtRecords) || [];
   const mandiLimit = Number((options && options.limit) || 36);
 
   const mandiSearch = searchAllIndiaMandis({
@@ -238,7 +241,8 @@ function buildMandiCatalog(query = '', stateFilter = '', categoryFilter = '', ma
     category: categoryFilter,
     limit: mandiLimit,
     cropsList: WORLD_CROPS,
-    customMandiPrices
+    customMandiPrices,
+    liveGovtRecords
   });
 
   const rows = [];
@@ -270,7 +274,7 @@ function buildMandiCatalog(query = '', stateFilter = '', categoryFilter = '', ma
       modal: crop.modal,
       msp: crop.msp || null,
       unit: '₹/क्विंटल',
-      trend: crop.msp ? `MSP ₹${crop.msp}` : 'आज का भाव'
+      trend: crop.msp ? `MSP ₹${crop.msp} • मानक संदर्भ` : 'मानक संदर्भ रेंज'
     });
   }
 

@@ -1,5 +1,6 @@
 const INDIA_LOCATIONS = require('./india-locations');
 const { WORLD_GLOBAL_MANDIS } = require('./global-catalog');
+const { formatMandiTrendBadge } = require('../backend/security');
 
 // State-wise primary agricultural commodities (exact names matching WORLD_CROPS)
 const STATE_CROP_PROFILES = {
@@ -202,7 +203,41 @@ function buildAllIndiaMandis() {
 
 const ALL_INDIA_MANDIS = buildAllIndiaMandis();
 
-function searchAllIndiaMandis({ query = '', state = '', district = '', tier = '', category = '', limit = 30, cropsList = [], customMandiPrices = {} } = {}) {
+function buildLiveRecordLookup(liveGovtRecords, cropsList) {
+  const byMandiCrop = new Map();
+  const byDistCrop = new Map();
+  if (!Array.isArray(liveGovtRecords) || !liveGovtRecords.length) return { byMandiCrop, byDistCrop };
+
+  const matchCrop = raw => {
+    const q = String(raw || '').trim().toLowerCase();
+    if (!q) return '';
+    for (const c of cropsList) {
+      if (!c || !c.name) continue;
+      const parts = c.name.toLowerCase().split(/[()\/]/).map(s => s.trim()).filter(s => s.length >= 3);
+      if (parts.some(p => q.includes(p) || p.includes(q))) return c.name;
+    }
+    return '';
+  };
+
+  for (const r of liveGovtRecords) {
+    if (!r || !r.modal) continue;
+    const cropName = matchCrop(r.crop);
+    if (!cropName) continue;
+    const recMandi = String(r.mandi || '').trim().toLowerCase();
+    const recDist = String(r.district || '').trim().toLowerCase();
+    if (recMandi) {
+      const k = `${recMandi}::${cropName}`;
+      if (!byMandiCrop.has(k)) byMandiCrop.set(k, r);
+    }
+    if (recDist) {
+      const kd = `${recDist}::${cropName}`;
+      if (!byDistCrop.has(kd)) byDistCrop.set(kd, r);
+    }
+  }
+  return { byMandiCrop, byDistCrop };
+}
+
+function searchAllIndiaMandis({ query = '', state = '', district = '', tier = '', category = '', limit = 30, cropsList = [], customMandiPrices = {}, liveGovtRecords = [] } = {}) {
   const q = String(query || '').trim().toLowerCase();
   const stFilter = String(state || '').trim().toLowerCase();
   const dtFilter = String(district || '').trim().toLowerCase();
@@ -227,6 +262,7 @@ function searchAllIndiaMandis({ query = '', state = '', district = '', tier = ''
   };
 
   const matchedMandis = [];
+  const liveLookup = buildLiveRecordLookup(liveGovtRecords, cropsList);
   for (const m of combinedSource) {
     if (stFilter && m.state.toLowerCase() !== stFilter && m.stateEn.toLowerCase() !== stFilter) continue;
     if (dtFilter && m.district.toLowerCase() !== dtFilter && m.districtEn.toLowerCase() !== dtFilter) continue;
@@ -242,7 +278,41 @@ function searchAllIndiaMandis({ query = '', state = '', district = '', tier = ''
     const cropHits = q ? cropObjs.filter(c => `${c.name} ${c.cat}`.toLowerCase().includes(q)) : cropObjs;
     if (!matchesText(m, cropHits)) continue;
 
+    const distKey = String(m.districtEn || m.district || '').trim().toLowerCase();
     const showCrops = (placeHit ? cropObjs : cropHits).map(c => {
+      let matchedRec = null;
+      if (liveLookup.byDistCrop.has(`${distKey}::${c.name}`)) {
+        matchedRec = liveLookup.byDistCrop.get(`${distKey}::${c.name}`);
+      } else if (m.mandiEn) {
+        const mTok = m.mandiEn.toLowerCase().split(/\s+/)[0];
+        for (const [k, rec] of liveLookup.byMandiCrop.entries()) {
+          if (k.endsWith(`::${c.name}`) && mTok.length >= 3 && k.includes(mTok)) {
+            matchedRec = rec;
+            break;
+          }
+        }
+      }
+      if (matchedRec) {
+        const rModal = Math.round(Number(matchedRec.modal));
+        const rMin = Math.round(Number(matchedRec.min || rModal));
+        const rMax = Math.round(Number(matchedRec.max || rModal));
+        return {
+          crop: c.name,
+          category: c.cat,
+          min: rMin > 0 ? Math.min(rMin, rModal) : rModal,
+          max: rMax > 0 ? Math.max(rMax, rModal) : rModal,
+          modal: rModal,
+          msp: c.msp || null,
+          unit: '₹/क्विंटल',
+          isLive: true,
+          reportedDate: matchedRec.arrivalDate || '',
+          trend: formatMandiTrendBadge({
+            isLive: true,
+            sourceKind: 'agmarknet_mandi',
+            reportedDate: matchedRec.arrivalDate || ''
+          }, c)
+        };
+      }
       const ov = customMandiPrices && customMandiPrices[c.name];
       const min = ov ? Number(ov.min) : c.min;
       const max = ov ? Number(ov.max) : c.max;
@@ -255,7 +325,9 @@ function searchAllIndiaMandis({ query = '', state = '', district = '', tier = ''
         modal,
         msp: c.msp || null,
         unit: '₹/क्विंटल',
-        trend: ov ? 'AI/मालिक अपडेट ✓' : (c.msp ? `MSP ₹${c.msp}` : 'APMC सत्यापित भाव')
+        isLive: Boolean(ov && (ov.isLive || ov.ownerManual)),
+        reportedDate: (ov && ov.reportedDate) || '',
+        trend: formatMandiTrendBadge(ov, c)
       };
     });
 

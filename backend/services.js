@@ -1,6 +1,6 @@
 const { loadDb, saveDb, applyCustomProductPrices } = require('../database/db');
 const { WORLD_PRODUCTS, WORLD_CROPS, MSP_SCHEDULE, SUBSIDIES, ALL_INDIA_MANDIS, WORLD_GLOBAL_MANDIS, EXTRA_YOJANAS, buildMandiCatalog } = require('../database/catalog');
-const { cleanText, hasDisallowedChars, maskPhoneNumber, isAiSubscriptionActive } = require('./security');
+const { cleanText, hasDisallowedChars, maskPhoneNumber, isAiSubscriptionActive, getIstDateKey } = require('./security');
 const INDIA_LOCATIONS = require('../database/india-locations');
 
 const STATIC_CATALOG = {
@@ -710,6 +710,10 @@ async function fetchLiveGoogleMandiNews() {
         const m = t.match(rule.re);
         if (m) {
           const val = Number(m[1].replace(/,/g, ''));
+          const after = t.slice((m.index || 0) + m[0].length, (m.index || 0) + m[0].length + 28);
+          const before = t.slice(Math.max(0, (m.index || 0) - 20), (m.index || 0) + m[0].length);
+          if (/^\s*(?:रुपये?|रुपए|रु\.?)?\s*(?:तक|के)?\s*(?:उछाल|तेजी|गिरावट|मंदी|टूटा|बढ़ा|चढ़ा|कम|अधिक)/i.test(after)) continue;
+          if (/(?:सोना|चांदी|gold|silver|sensex|nifty)/i.test(before)) continue;
           if (val >= 400 && val <= 100000 && !extractedPrices[rule.key]) {
             extractedPrices[rule.key] = { modal: val, headline: t };
           }
@@ -779,7 +783,15 @@ async function fetchLiveGovtSchemes(force = false) {
 // Live Market & 1-Second Rate Guard Agent Watchdog
 const marketState = {
   tickId: 1,
-  lastUpdated: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true })
+  lastUpdated: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true }),
+  liveStatus: {
+    agmarknetReportedDate: '',
+    liveCropsCount: 0,
+    globalFxUsdInr: null,
+    dataGovConfigured: Boolean(process.env.DATA_GOV_API_KEY),
+    lastLiveSyncAt: '',
+    lastAutoAiDateIst: ''
+  }
 };
 
 const VERIFIED_MSP_FLOOR = {
@@ -853,16 +865,159 @@ const VERIFIED_STORE_REF = {
   's-7': { price: 900, source: 'भारत सरकार कपास बीज आदेश अधिकतम MRP ₹900 (BG-II 475g)' }
 };
 
+const AGMARKNET_TO_WORLD_CROP = {
+  wheat: 'गेहूँ (Wheat)',
+  'paddy(common)': 'धान सामान्य (Paddy Rice)',
+  maize: 'मक्का (Maize / Corn)',
+  'barley(jau)': 'जौ (Barley)',
+  'jowar(sorghum)': 'ज्वार (Sorghum / Jowar)',
+  'bajra(pearl millet/cumbu)': 'बाजरा (Pearl Millet / Bajra)',
+  'ragi(finger millet)': 'रागी / मड़ुआ (Finger Millet / Ragi)',
+  'bengal gram(gram)(whole)': 'चना देसी (Desi Chickpea)',
+  'red gram/arhar/tur(whole)': 'अरहर / तूर (Pigeon Pea / Tur)',
+  'green gram(moong)(whole)': 'मूंग (Green Gram / Moong)',
+  'black gram(urd beans)(whole)': 'उड़द (Black Gram / Urad)',
+  'lentil(masur)(whole)': 'मसूर (Lentil / Masoor)',
+  mustard: 'सरसों (Mustard / Rapeseed)',
+  soyabean: 'सोयाबीन (Soybean)',
+  groundnut: 'मूंगफली (Groundnut / Peanut)',
+  'sunflower/sunflower seed': 'सूरजमुखी (Sunflower)',
+  'sesamum(sesame,gingelly,til)': 'तिल सफेद/काला (Sesame / Til)',
+  'niger seed(ramtil)': 'रामतिल (Nigerseed)',
+  safflower: 'कुसुम (Safflower)',
+  cotton: 'कपास (Cotton)',
+  jute: 'जूट / पटसन (Jute)',
+  sugarcane: 'गन्ना (Sugarcane)',
+  onion: 'प्याज (Onion)',
+  potato: 'आलू (Potato)',
+  tomato: 'टमाटर (Tomato)'
+};
+
+let agmarknetPublicCache = { dateKey: '', at: 0, data: null };
+let globalBenchmarkCache = { dateKey: '', at: 0, data: null };
+
+async function fetchAgmarknetPublicDashboard(force = false) {
+  const todayKey = getIstDateKey();
+  if (!force && agmarknetPublicCache.data && agmarknetPublicCache.dateKey === todayKey && Date.now() - agmarknetPublicCache.at < 15 * 60 * 1000) {
+    return agmarknetPublicCache.data;
+  }
+  const hdrs = {
+    Origin: 'https://agmarknet.gov.in',
+    Referer: 'https://agmarknet.gov.in/',
+    Accept: 'application/json, text/plain, */*',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+  };
+  const fetchDash = async dashName => {
+    try {
+      const r = await fetch(`https://api.agmarknet.gov.in/v1/dashboard-default-data/?dashboard=${dashName}`, {
+        headers: hdrs,
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!r.ok) return [];
+      const json = await r.json().catch(() => null);
+      return (json && json.data && Array.isArray(json.data.records)) ? json.data.records : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const [dailyRecs, cummRecs] = await Promise.all([
+    fetchDash('marketwise_price_arrival'),
+    fetchDash('cumm_avg_data_sp')
+  ]);
+
+  const byCrop = {};
+  const extraPoints = {};
+  let latestReportedDate = '';
+
+  for (const rec of cummRecs) {
+    const cmdtKey = String((rec && rec.cmdt_name) || '').trim().toLowerCase();
+    const cropName = AGMARKNET_TO_WORLD_CROP[cmdtKey];
+    if (!cropName) continue;
+    const pts = [rec.as_on, rec.last_five_day, rec.one_week_ago].map(Number).filter(n => Number.isFinite(n) && n > 0);
+    if (!pts.length) continue;
+    extraPoints[cropName] = { pts, asOn: Number(rec.as_on || 0), reportedDate: String(rec.reported_date || '').trim(), trendDir: rec.trend === 'up' || rec.trend === 'down' ? rec.trend : '' };
+    if (!latestReportedDate && rec.reported_date) latestReportedDate = String(rec.reported_date).trim();
+  }
+
+  for (const rec of dailyRecs) {
+    const cmdtKey = String((rec && rec.cmdt_name) || '').trim().toLowerCase();
+    const cropName = AGMARKNET_TO_WORLD_CROP[cmdtKey];
+    if (!cropName) continue;
+    const modal = Math.round(Number(rec.as_on_price || 0));
+    if (!Number.isFinite(modal) || modal <= 0) continue;
+    const dayPts = [rec.as_on_price, rec.one_day_ago_price, rec.two_day_ago_price, ...(extraPoints[cropName]?.pts || [])]
+      .map(n => Math.round(Number(n)))
+      .filter(n => Number.isFinite(n) && n > 0);
+    const min = Math.min(Math.round(modal * 0.88), ...(dayPts.length ? dayPts : [modal]));
+    const max = Math.max(Math.round(modal * 1.12), ...(dayPts.length ? dayPts : [modal]));
+    const dt = String(rec.reported_date || extraPoints[cropName]?.reportedDate || '').trim();
+    if (dt && !latestReportedDate) latestReportedDate = dt;
+    byCrop[cropName] = {
+      min,
+      max,
+      modal,
+      reportedDate: dt,
+      trendDir: rec.trend === 'up' || rec.trend === 'down' ? rec.trend : (extraPoints[cropName]?.trendDir || ''),
+      arrivalMt: rec.as_on_arrival ? Number(rec.as_on_arrival) : null,
+      mspPrice: rec.msp_price ? Math.round(Number(rec.msp_price)) : null,
+      sourceKind: 'agmarknet',
+      isLive: true,
+      source: `Agmarknet भारत सरकार (${dt || 'लाइव'})`
+    };
+  }
+
+  for (const [cropName, info] of Object.entries(extraPoints)) {
+    if (byCrop[cropName] || !Number.isFinite(info.asOn) || info.asOn <= 0) continue;
+    const modal = Math.round(info.asOn);
+    const pts = info.pts.map(n => Math.round(n)).filter(n => n > 0);
+    byCrop[cropName] = {
+      min: Math.min(Math.round(modal * 0.88), ...(pts.length ? pts : [modal])),
+      max: Math.max(Math.round(modal * 1.12), ...(pts.length ? pts : [modal])),
+      modal,
+      reportedDate: info.reportedDate || latestReportedDate,
+      trendDir: info.trendDir || '',
+      arrivalMt: null,
+      mspPrice: null,
+      sourceKind: 'agmarknet',
+      isLive: true,
+      source: `Agmarknet भारत सरकार (${info.reportedDate || latestReportedDate || 'लाइव'})`
+    };
+  }
+
+  const out = { byCrop, reportedDate: latestReportedDate, fetchedAt: new Date().toISOString(), count: Object.keys(byCrop).length };
+  if (out.count > 0) agmarknetPublicCache = { dateKey: todayKey, at: Date.now(), data: out };
+  return out;
+}
+
+async function fetchLiveGlobalCommodityBenchmarks(force = false) {
+  const todayKey = getIstDateKey();
+  if (!force && globalBenchmarkCache.data && globalBenchmarkCache.dateKey === todayKey && Date.now() - globalBenchmarkCache.at < 15 * 60 * 1000) {
+    return globalBenchmarkCache.data;
+  }
+  try {
+    const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/USDINR=X?range=2d&interval=1d', {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(3500)
+    });
+    if (!r.ok) return { usdInr: null };
+    const j = await r.json().catch(() => null);
+    const usdInr = Number(j?.chart?.result?.[0]?.meta?.regularMarketPrice || 0);
+    const out = { usdInr: Number.isFinite(usdInr) && usdInr > 40 ? Number(usdInr.toFixed(2)) : null };
+    if (out.usdInr) globalBenchmarkCache = { dateKey: todayKey, at: Date.now(), data: out };
+    return out;
+  } catch {
+    return { usdInr: null };
+  }
+}
+
 function verifyAgentRateStrictly(item, kind) {
   if (kind === 'mandi') {
     const min = Number(item.suggestedMin);
     const max = Number(item.suggestedMax);
     const modal = Number(item.suggestedModal);
-    if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(modal) || min <= 0 || modal <= 0 || min > modal || modal > max || max > min * 6) {
+    if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(modal) || min <= 0 || modal <= 0 || min > modal || modal > max || max > min * 10) {
       return { ok: false, reason: 'रेंज असंगत (min/modal/max जांचें)' };
-    }
-    if (VERIFIED_MSP_FLOOR[item.crop] && modal < VERIFIED_MSP_FLOOR[item.crop]) {
-      return { ok: false, reason: `MSP ₹${VERIFIED_MSP_FLOOR[item.crop]} से कम होने के कारण रोका गया` };
     }
     return { ok: true };
   }
@@ -878,6 +1033,7 @@ function verifyAgentRateStrictly(item, kind) {
 function matchCropNameFromCommodity(commodityRaw) {
   const q = String(commodityRaw || '').trim().toLowerCase();
   if (!q) return '';
+  if (AGMARKNET_TO_WORLD_CROP[q]) return AGMARKNET_TO_WORLD_CROP[q];
   for (const c of WORLD_CROPS) {
     const parts = c.name.toLowerCase().split(/[()\/]/).map(s => s.trim()).filter(s => s.length >= 3);
     if (parts.some(p => q.includes(p) || p.includes(q))) return c.name;
@@ -885,40 +1041,66 @@ function matchCropNameFromCommodity(commodityRaw) {
   return '';
 }
 
-function getFullMandiRefMap({ liveGoogle = null, agmarknetRecords = [] } = {}) {
+function getFullMandiRefMap({ liveGoogle = null, agmarknetRecords = [], agmarknetDashboard = null } = {}) {
   const refMap = {};
   for (const c of WORLD_CROPS) {
     refMap[c.name] = {
       min: c.min,
       max: c.max,
       modal: c.modal,
-      source: c.msp ? `${c.mspSeason || 'सरकारी MSP'} ₹${c.msp} • सत्यापित औसत` : 'भारत व विश्व मंडी सत्यापित औसत'
+      isLive: false,
+      sourceKind: 'catalog_ref',
+      reportedDate: '',
+      trendDir: '',
+      source: c.msp ? `${c.mspSeason || 'सरकारी MSP'} ₹${c.msp} • मानक संदर्भ` : 'मानक मंडी संदर्भ रेंज'
     };
   }
-  for (const [k, v] of Object.entries(VERIFIED_MANDI_REF)) {
-    refMap[k] = { ...v };
+  for (const [cropName, liveInfo] of Object.entries((agmarknetDashboard && agmarknetDashboard.byCrop) || {})) {
+    if (!refMap[cropName] || !liveInfo || !liveInfo.modal) continue;
+    refMap[cropName] = { ...liveInfo };
   }
+
+  const groupedDataGov = {};
   for (const rec of (agmarknetRecords || [])) {
     const cropName = matchCropNameFromCommodity(rec.crop);
-    const modal = Number(rec.modal || 0);
+    const modal = Math.round(Number(rec.modal || 0));
     if (!cropName || !refMap[cropName] || !Number.isFinite(modal) || modal <= 0) continue;
+    if (!groupedDataGov[cropName]) groupedDataGov[cropName] = { modals: [], mins: [], maxs: [], date: rec.arrivalDate || '', mandi: rec.mandi || rec.district || 'APMC' };
+    groupedDataGov[cropName].modals.push(modal);
+    groupedDataGov[cropName].mins.push(Math.round(Number(rec.min || modal)));
+    groupedDataGov[cropName].maxs.push(Math.round(Number(rec.max || modal)));
+    if (!groupedDataGov[cropName].date && rec.arrivalDate) groupedDataGov[cropName].date = rec.arrivalDate;
+  }
+  for (const [cropName, grp] of Object.entries(groupedDataGov)) {
     const base = refMap[cropName];
-    const floor = VERIFIED_MSP_FLOOR[cropName] || Math.round(base.min * 0.85);
-    const clampedModal = Math.max(floor, Math.min(Math.round(base.max * 1.2), Math.round(modal)));
+    const avgModal = Math.round(grp.modals.reduce((s, n) => s + n, 0) / grp.modals.length);
+    if (avgModal > Math.round(base.max * 2.5) || avgModal < Math.round(base.min * 0.25)) continue;
+    const minVal = Math.min(...grp.mins.filter(n => n > 0), avgModal);
+    const maxVal = Math.max(...grp.maxs.filter(n => n > 0), avgModal);
     refMap[cropName] = {
-      min: Math.max(floor, Math.min(base.min, clampedModal)),
-      max: Math.max(base.max, clampedModal),
-      modal: clampedModal,
-      source: `Agmarknet भारत सरकार (${rec.mandi || rec.district || 'APMC'})`
+      min: minVal,
+      max: maxVal,
+      modal: avgModal,
+      isLive: true,
+      sourceKind: 'agmarknet',
+      reportedDate: grp.date || base.reportedDate || '',
+      trendDir: base.trendDir || '',
+      source: `Agmarknet भारत सरकार (${grp.mandi}${grp.modals.length > 1 ? ` • ${grp.modals.length} मंडियाँ` : ''})`
     };
   }
+
   for (const [cropName, info] of Object.entries((liveGoogle && liveGoogle.extractedPrices) || {})) {
-    if (refMap[cropName]) {
+    if (refMap[cropName] && !refMap[cropName].isLive) {
       const base = refMap[cropName];
-      const floor = VERIFIED_MSP_FLOOR[cropName] || base.min;
+      const clampedModal = Math.max(Math.round(base.min * 0.65), Math.min(Math.round(base.max * 1.25), Math.round(info.modal)));
       refMap[cropName] = {
-        ...base,
-        modal: Math.max(floor, Math.min(base.max, info.modal)),
+        min: Math.min(base.min, clampedModal),
+        max: Math.max(base.max, clampedModal),
+        modal: clampedModal,
+        isLive: true,
+        sourceKind: 'news',
+        reportedDate: getIstDateKey(),
+        trendDir: '',
         source: `Google लाइव मंडी खबर: ${info.headline.slice(0, 75)}`
       };
     }
@@ -930,8 +1112,8 @@ function getFullMandiRefMap({ liveGoogle = null, agmarknetRecords = [] } = {}) {
  * Applies AI-verified & MSP/MRP-clamped mandi and fertilizer rates directly to DB
  * without any manual review queue.
  */
-function buildAndApplyAiVerifiedPrices({ db, curMandi, curProds, liveGoogle, agmarknetRecords = [], aiRefined = null }) {
-  const refMap = getFullMandiRefMap({ liveGoogle, agmarknetRecords });
+function buildAndApplyAiVerifiedPrices({ db, curMandi, curProds, liveGoogle, agmarknetRecords = [], agmarknetDashboard = null, aiRefined = null }) {
+  const refMap = getFullMandiRefMap({ liveGoogle, agmarknetRecords, agmarknetDashboard });
 
   if (!db.customPrices || typeof db.customPrices !== 'object') db.customPrices = { mandi: {}, products: {} };
   if (!db.customPrices.mandi) db.customPrices.mandi = {};
@@ -943,34 +1125,60 @@ function buildAndApplyAiVerifiedPrices({ db, curMandi, curProds, liveGoogle, agm
   let autoAppliedCount = 0;
 
   for (const m of curMandi) {
+    const existing = db.customPrices.mandi[m.crop];
+    if (existing && existing.ownerManual === true) continue;
     const ref = refMap[m.crop];
     if (!ref) continue;
-    const floor = VERIFIED_MSP_FLOOR[m.crop] || 0;
-    const aiRow = aiRefined && aiRefined.ok && aiRefined.mandiMap ? aiRefined.mandiMap[m.crop] : null;
-    const rawModal = Number(aiRow && aiRow.modal);
-    const safeMin = Math.max(floor, Math.round(ref.min));
-    const safeMax = Math.max(safeMin, Math.round(ref.max));
-    const aiClampedModal = Number.isFinite(rawModal) && rawModal > 0
-      ? Math.max(Math.max(floor, Math.round(ref.min * 0.9)), Math.min(Math.round(ref.max * 1.1), Math.round(rawModal)))
-      : Math.max(floor, ref.modal);
-    const finalMin = Math.min(safeMin, aiClampedModal);
-    const finalMax = Math.max(safeMax, aiClampedModal);
-    const candidate = { crop: m.crop, suggestedMin: finalMin, suggestedModal: aiClampedModal, suggestedMax: finalMax };
-    const useVals = verifyAgentRateStrictly(candidate, 'mandi').ok
-      ? { min: finalMin, max: finalMax, modal: aiClampedModal }
-      : { min: Math.max(floor, ref.min), max: Math.max(floor, ref.max), modal: Math.max(floor, ref.modal) };
+
+    let useVals = {
+      min: Math.round(ref.min),
+      max: Math.round(ref.max),
+      modal: Math.round(ref.modal),
+      isLive: Boolean(ref.isLive),
+      sourceKind: ref.sourceKind || 'catalog_ref',
+      reportedDate: ref.reportedDate || '',
+      trendDir: ref.trendDir || '',
+      source: ref.source || ''
+    };
+    let appliedSource = ref.source;
+
+    if (!ref.isLive || ref.sourceKind !== 'agmarknet') {
+      const aiRow = aiRefined && aiRefined.ok && aiRefined.mandiMap ? aiRefined.mandiMap[m.crop] : null;
+      const rawModal = Number(aiRow && aiRow.modal);
+      if (Number.isFinite(rawModal) && rawModal > 0) {
+        const aiClampedModal = Math.max(Math.round(ref.min * 0.7), Math.min(Math.round(ref.max * 1.2), Math.round(rawModal)));
+        const finalMin = Math.min(Math.round(ref.min), aiClampedModal);
+        const finalMax = Math.max(Math.round(ref.max), aiClampedModal);
+        const candidate = { crop: m.crop, suggestedMin: finalMin, suggestedModal: aiClampedModal, suggestedMax: finalMax };
+        if (verifyAgentRateStrictly(candidate, 'mandi').ok) {
+          const aiNote = aiRow && aiRow.note ? ` (${cleanText(aiRow.note, 60)})` : '';
+          useVals = {
+            min: finalMin,
+            max: finalMax,
+            modal: aiClampedModal,
+            isLive: true,
+            sourceKind: 'ai',
+            reportedDate: getIstDateKey(),
+            trendDir: '',
+            source: `🤖 AI (${usedAiModel})${aiNote}`
+          };
+          appliedSource = `${useVals.source} + ${ref.source}`;
+        }
+      }
+    }
 
     db.customPrices.mandi[m.crop] = useVals;
     autoAppliedCount += 1;
-    const aiNote = aiRow && aiRow.note ? ` (${cleanText(aiRow.note, 60)})` : '';
-    db.agentAuditLog.unshift({
-      time: nowStr,
-      item: m.crop,
-      oldRate: `₹${m.modal}`,
-      newRate: `₹${useVals.modal}`,
-      source: usedAiModel ? `🤖 AI (${usedAiModel}) + ${ref.source}${aiNote}` : ref.source,
-      status: '✅ AI द्वारा 100% सही भाव सीधे लागू'
-    });
+    if (useVals.isLive) {
+      db.agentAuditLog.unshift({
+        time: nowStr,
+        item: m.crop,
+        oldRate: `₹${m.modal}`,
+        newRate: `₹${useVals.modal}`,
+        source: appliedSource,
+        status: useVals.sourceKind === 'agmarknet' ? '🏛️ Agmarknet लाइव भाव सीधे लागू' : '✅ लाइव सत्यापित भाव लागू'
+      });
+    }
   }
 
   for (const p of curProds) {
@@ -1126,19 +1334,10 @@ function auditAndRepairWebsiteDb(db) {
     const min = Number(ov && ov.min);
     const max = Number(ov && ov.max);
     const modal = Number(ov && ov.modal);
-    const msp = VERIFIED_MSP_FLOOR[crop];
     if (!ov || !Number.isFinite(modal) || modal <= 0 || !Number.isFinite(min) || !Number.isFinite(max) || min > max || modal < min || modal > max) {
       delete db.customPrices.mandi[crop];
       pushFix(crop, ov && ov.modal ? `₹${ov.modal}` : 'अमान्य', 'कैटलॉग सुरक्षित भाव', 'गलत/अमान्य मंडी भाव हटाया गया');
       alerts.push(`${crop}: गलत/अमान्य भाव हटाया गया (Auto-Fixed)`);
-    } else if (msp && modal < msp) {
-      db.customPrices.mandi[crop] = {
-        min: Math.max(min, msp),
-        max: Math.max(max, msp),
-        modal: msp
-      };
-      pushFix(crop, `₹${modal}`, `₹${msp}`, `सरकारी MSP (₹${msp}) से कम भाव सुधारा गया`);
-      alerts.push(`${crop}: भाव MSP ₹${msp} पर सुधारा गया`);
     }
   }
 
@@ -1524,21 +1723,22 @@ const agmarknetCache = new Map();
  * Fetches live daily APMC mandi arrivals/rates from official Ministry of Agriculture
  * data.gov.in Agmarknet dataset when DATA_GOV_API_KEY is configured.
  */
-async function fetchLiveAgmarknetRecords({ state = '', district = '', market = '' } = {}) {
-  const apiKey = String(process.env.DATA_GOV_API_KEY || '').trim();
-  if (!apiKey) return [];
+async function fetchLiveAgmarknetRecords({ state = '', district = '', market = '', apiKey = '', limit = 0 } = {}) {
+  const keyToUse = String(apiKey || process.env.DATA_GOV_API_KEY || '').trim();
+  if (!keyToUse) return [];
   const names = INDIA_LOCATIONS.findEnglishNames(state, district);
   const stEn = names.stateEn || String(state || '').trim();
   const dtEn = names.districtEn || String(district || '').trim();
-  const key = `${stEn}|${dtEn}|${String(market || '').trim()}`.toLowerCase();
+  const safeLimit = Number(limit) > 0 ? Math.min(500, Number(limit)) : (stEn || dtEn ? 100 : 200);
+  const key = `${stEn}|${dtEn}|${String(market || '').trim()}|${safeLimit}|${keyToUse.slice(-6)}`.toLowerCase();
   const cached = agmarknetCache.get(key);
   if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.records;
 
   try {
     const params = new URLSearchParams({
-      'api-key': apiKey,
+      'api-key': keyToUse,
       format: 'json',
-      limit: '30'
+      limit: String(safeLimit)
     });
     if (stEn) params.set('filters[state]', stEn);
     if (dtEn) params.set('filters[district]', dtEn);
@@ -1560,7 +1760,7 @@ async function fetchLiveAgmarknetRecords({ state = '', district = '', market = '
       unit: '₹/क्विंटल',
       source: 'Agmarknet (भारत सरकार लाइव)'
     })).filter(r => r.crop && r.modal > 0);
-    agmarknetCache.set(key, { records, at: Date.now() });
+    if (records.length > 0) agmarknetCache.set(key, { records, at: Date.now() });
     return records;
   } catch {
     return [];
@@ -1817,6 +2017,8 @@ module.exports = {
   fetchLiveGovtSchemes,
   govtSchemesState,
   fetchDistrictVillages,
+  fetchAgmarknetPublicDashboard,
+  fetchLiveGlobalCommodityBenchmarks,
   fetchLiveAgmarknetRecords,
   findNearbyStoreLocations,
   marketState,

@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { put, get, BlobNotFoundError } = require('@vercel/blob');
-const { signSessionToken, verifySessionToken, verifyPassword, parseCookies, safeEqualStrings } = require('../backend/security');
+const { signSessionToken, verifySessionToken, verifyPassword, parseCookies, safeEqualStrings, formatMandiTrendBadge } = require('../backend/security');
 
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const DB_DIR = __dirname;
@@ -32,6 +32,8 @@ const DEFAULT_DB = {
   feedbacks: [],
   purgedFakeSeedV2: true,
   purgedDemoV3: true,
+  liveMandiSyncV1: true,
+  dataGovApiKey: '',
   hiddenProductIds: [],
   hiddenYojanaIds: [],
   hiddenSubsidyIds: [],
@@ -259,6 +261,18 @@ function normalizeDbShape(parsed) {
     parsed.otpConfig.requireOtpOnSignin = false;
     parsed.passwordAuthActiveV1 = true;
   }
+  if (!parsed.liveMandiSyncV1) {
+    if (!parsed.customPrices || typeof parsed.customPrices !== 'object') {
+      parsed.customPrices = { mandi: {}, products: {} };
+    }
+    parsed.customPrices.mandi = {};
+    if (parsed.pendingAgentPrices && typeof parsed.pendingAgentPrices === 'object') {
+      parsed.pendingAgentPrices.lastAutoAiMs = 0;
+      parsed.pendingAgentPrices.lastAutoAiDateIst = '';
+    }
+    parsed.liveMandiSyncV1 = true;
+  }
+  if (typeof parsed.dataGovApiKey !== 'string') parsed.dataGovApiKey = '';
   return parsed;
 }
 
@@ -405,6 +419,19 @@ function getEffectiveAiConfig(db) {
   };
 }
 
+function getEffectiveDataGovKey(db) {
+  return String(process.env.DATA_GOV_API_KEY || (db && db.dataGovApiKey) || '').trim();
+}
+
+function getPublicDataGovStatus(db) {
+  const key = getEffectiveDataGovKey(db);
+  return {
+    configured: Boolean(key),
+    keyPreview: maskGatewayKey(key),
+    envLocked: Boolean(process.env.DATA_GOV_API_KEY)
+  };
+}
+
 function isAiVisionReady(cfg) {
   if (!cfg) return false;
   if (cfg.provider === 'gemini') return Boolean(cfg.geminiApiKey);
@@ -459,7 +486,19 @@ function loadLocalDb() {
     const parsed = normalizeDbShape(rawParsed);
     memoryDb = parsed;
     if (needsPersist) saveLocalDb(parsed);
-    return parsed;
+    if (!parsed.liveMandiSyncV1) {
+    if (!parsed.customPrices || typeof parsed.customPrices !== 'object') {
+      parsed.customPrices = { mandi: {}, products: {} };
+    }
+    parsed.customPrices.mandi = {};
+    if (parsed.pendingAgentPrices && typeof parsed.pendingAgentPrices === 'object') {
+      parsed.pendingAgentPrices.lastAutoAiMs = 0;
+      parsed.pendingAgentPrices.lastAutoAiDateIst = '';
+    }
+    parsed.liveMandiSyncV1 = true;
+  }
+  if (typeof parsed.dataGovApiKey !== 'string') parsed.dataGovApiKey = '';
+  return parsed;
   } catch {
     if (memoryDb) return memoryDb;
     memoryDb = JSON.parse(JSON.stringify(DEFAULT_DB));
@@ -510,7 +549,19 @@ async function loadDb(options = {}) {
         if (needsPersist) {
           await saveDb(parsed);
         }
-        return parsed;
+        if (!parsed.liveMandiSyncV1) {
+    if (!parsed.customPrices || typeof parsed.customPrices !== 'object') {
+      parsed.customPrices = { mandi: {}, products: {} };
+    }
+    parsed.customPrices.mandi = {};
+    if (parsed.pendingAgentPrices && typeof parsed.pendingAgentPrices === 'object') {
+      parsed.pendingAgentPrices.lastAutoAiMs = 0;
+      parsed.pendingAgentPrices.lastAutoAiDateIst = '';
+    }
+    parsed.liveMandiSyncV1 = true;
+  }
+  if (typeof parsed.dataGovApiKey !== 'string') parsed.dataGovApiKey = '';
+  return parsed;
       }
     } catch (err) {
       if (err instanceof BlobNotFoundError || (err && err.name === 'BlobNotFoundError')) {
@@ -589,7 +640,11 @@ function applyCustomMandiPrices(items, db) {
       min,
       max,
       modal,
-      trend: 'मालिक रेट ✓'
+      isLive: Boolean(ov.isLive || ov.ownerManual),
+      reportedDate: ov.reportedDate || it.reportedDate || '',
+      trendDir: ov.trendDir || '',
+      sourceName: ov.source || it.sourceName || '',
+      trend: formatMandiTrendBadge(ov, it)
     };
   });
 }
@@ -682,6 +737,8 @@ module.exports = {
   getEffectiveOtpConfig,
   getPublicOtpStatus,
   getEffectiveAiConfig,
+  getEffectiveDataGovKey,
+  getPublicDataGovStatus,
   isAiVisionReady,
   getPublicAiStatus,
   applyCustomMandiPrices,

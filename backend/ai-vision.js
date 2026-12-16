@@ -331,9 +331,8 @@ async function refineAgentPricesWithAi({ cfg, mandiCandidates, productCandidates
   }
   const sys = [
     'You are MeraKhet Autonomous Indian Agri-Price Verification AI.',
-    'Review live Hindi Google News mandi headlines, Govt 2026-27 MSP floors, and statutory IFFCO/KRIBHCO fertilizer MRPs.',
-    'Return 100% accurate realistic INR/quintal mandi min/modal/max and INR/bag store prices.',
-    'Never output a modal rate below mspFloor, outside [min, max], or fertilizer price above maxMrp.',
+    'Review live Govt of India Agmarknet figures, live Hindi Google News mandi headlines, and statutory IFFCO/KRIBHCO fertilizer MRPs.',
+    'Return accurate realistic wholesale INR/quintal mandi min/modal/max reflecting actual open-market mandi auctions (do NOT artificially inflate live open-market prices up to mspFloor if market trades below MSP), and never exceed fertilizer maxMrp.',
     'Respond strictly in JSON: {"mandi":[{"crop":string,"min":number,"modal":number,"max":number,"note":string}],"products":[{"id":string,"price":number,"note":string}]}'
   ].join(' ');
   const userPrompt = JSON.stringify({

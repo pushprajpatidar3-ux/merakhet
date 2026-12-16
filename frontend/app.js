@@ -1382,8 +1382,12 @@
     if (!ticker || !state.overview || !state.overview.mandiBhav) return;
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
-    const top = state.overview.mandiBhav.slice(0, 6);
-    const updated = state.overview.marketUpdatedAt || '';
+    const liveOnly = state.overview.mandiBhav.filter(it => it && it.isLive);
+    const top = (liveOnly.length ? liveOnly : state.overview.mandiBhav).slice(0, 6);
+    const lfs = state.overview.liveFeedStatus || {};
+    const updated = lfs.agmarknetReportedDate
+      ? `Agmarknet ${lfs.agmarknetReportedDate}${lfs.lastLiveSyncAt ? ` (${lfs.lastLiveSyncAt})` : ''}`
+      : (state.overview.marketUpdatedAt || '');
     const g = state.overview.agentGuard;
     ticker.innerHTML =
       `<span>📍 ${escapeHtml(T('tickerLabel'))}</span>` +
@@ -1394,7 +1398,7 @@
         )
         .join('') +
       (g ? `<span style="color:#86efac;">🛡️ ${escapeHtml(g.status)} (#${escapeHtml(g.checksRun)})</span>` : '') +
-      (updated ? `<span style="color:#a7f3d0;">🕒 ${escapeHtml(updated)}</span>` : '') +
+      (updated ? `<span style="color:#a7f3d0;">🏛️ ${escapeHtml(updated)}</span>` : '') +
       `<button id="btn-refresh-market" type="button" style="background:#f59e0b;color:#111;border:none;border-radius:6px;padding:2px 8px;font-weight:800;cursor:pointer;font-size:12px;">🔄</button>`;
 
     const btn = $('btn-refresh-market');
@@ -1403,7 +1407,7 @@
         try {
           const res = await api('/api/market/refresh', { method: 'POST', body: '{}' });
           applyMarketSnapshot(res, true);
-          showToast('📊 मंडी भाव लाइव अपडेट हो गए!');
+          showToast('🏛️ भारत सरकार Agmarknet से ताज़ा मंडी भाव अपडेट हो गए!');
         } catch {}
       });
     }
@@ -1418,6 +1422,8 @@
     state.overview.mandiBhav = res.mandiBhav;
     state.overview.marketTick = res.tickId;
     state.overview.marketUpdatedAt = res.lastUpdated;
+    if (res.liveFeedStatus) state.overview.liveFeedStatus = res.liveFeedStatus;
+    if (Array.isArray(res.mandisDirectory)) state.overview.mandisDirectory = res.mandisDirectory;
     if (res.mandiMeta && state.overview.mandiMeta) {
       state.overview.mandiMeta = { ...state.overview.mandiMeta, ...res.mandiMeta };
     }
@@ -1785,6 +1791,10 @@
         </div>
       </div>
       <div class="mk-mandi-subcenters hidden" style="margin-bottom:12px;"></div>
+      <div class="notice-badge mk-mandi-live-banner" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#f0fdf4;border-left-color:#15803d;color:#14532d;">
+        <span class="mk-mandi-live-text">⏳ भारत सरकार Agmarknet लाइव डेटा जांचा जा रहा है...</span>
+        <button type="button" class="btn btn-primary btn-sm mk-mandi-live-refresh">🔄 अभी लाइव भाव लाएं</button>
+      </div>
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary btn-sm mk-mandi-mode-yards">🏛️ मंडी-वार खरीद व भाव</button>
@@ -1802,6 +1812,8 @@
     const tierSel = qEl('.mk-mandi-tier');
     const catSel = qEl('.mk-mandi-category');
     const subBox = qEl('.mk-mandi-subcenters');
+    const liveBannerText = qEl('.mk-mandi-live-text');
+    const liveRefreshBtn = qEl('.mk-mandi-live-refresh');
     const countBadge = qEl('.mk-mandi-count-badge');
     const govtBox = qEl('.mk-mandi-live-govt');
     const cardsBox = qEl('.mk-mandi-cards');
@@ -1872,15 +1884,43 @@
       } catch {}
     };
 
+    const updateLiveFeedBanner = (lfsOverride = null) => {
+      const lfs = lfsOverride || state.overview.liveFeedStatus || {};
+      if (!liveBannerText) return;
+      const dtText = lfs.agmarknetReportedDate
+        ? `🏛️ <strong>भारत सरकार Agmarknet लाइव भाव (${escapeHtml(lfs.agmarknetReportedDate)})</strong>`
+        : '🏛️ <strong>भारत सरकार Agmarknet लाइव मंडी डेटा</strong>';
+      const cntText = lfs.liveCropsCount ? ` • ✅ <strong>${escapeHtml(lfs.liveCropsCount)}</strong> फसलों के वास्तविक दैनिक भाव सक्रिय` : '';
+      const syncText = lfs.lastLiveSyncAt ? ` • 🕒 सिंक: ${escapeHtml(lfs.lastLiveSyncAt)}` : '';
+      const fxText = lfs.globalFxUsdInr ? ` • 💱 USD/INR: ₹${escapeHtml(lfs.globalFxUsdInr)}` : '';
+      const modeHint = lfs.dataGovConfigured
+        ? ' (जिला चुनते ही मंडी-वार APMC रसीदें भी दिखती हैं)'
+        : ' (भारत स्तर APMC औसत लाइव; मंडी-वार स्थानीय रेट के लिए 🔍 लाइव Google / e-NAM या Admin Data.gov कुंजी देखें)';
+      liveBannerText.innerHTML = `${dtText}${cntText}${syncText}${fxText}<div style="font-size:11.5px;color:#166534;margin-top:2px;">${escapeHtml(modeHint)}</div>`;
+    };
+
     const renderMandisList = (mandis, totalMatched, liveGovt = []) => {
       countBadge.textContent = `कुल ${totalMatched || mandis.length} मंडियाँ मिलीं (दिखाई जा रहीं: ${mandis.length})`;
       if (liveGovt && liveGovt.length) {
         govtBox.classList.remove('hidden');
         govtBox.innerHTML = `
           <div class="card" style="background:#f0fdf4;border:1.5px solid #86efac;">
-            <strong>🏛️ भारत सरकार Agmarknet लाइव मंडी भाव (${liveGovt.length})</strong>
-            <div class="mandi-crop-strip" style="margin-top:6px;">
-              ${liveGovt.slice(0, 8).map(g => `<span class="badge">${escapeHtml(g.mandi)} • ${escapeHtml(g.crop)}: ₹${escapeHtml(g.modal)}/क्विंटल</span>`).join('')}
+            <strong>🏛️ भारत सरकार Agmarknet लाइव जिला/मंडी भाव (${liveGovt.length} रिकॉर्ड)</strong>
+            <div class="table-wrap" style="margin-top:8px;">
+              <table>
+                <thead><tr><th>मंडी (जिला)</th><th>फसल / किस्म</th><th>तारीख</th><th>मुख्य भाव</th><th>न्यूनतम–अधिकतम</th></tr></thead>
+                <tbody>
+                  ${liveGovt.slice(0, 20).map(g => `
+                    <tr>
+                      <td><strong>${escapeHtml(g.mandi)}</strong><br><span style="font-size:11px;color:var(--muted);">${escapeHtml(g.district)}</span></td>
+                      <td>${escapeHtml(g.crop)}${g.variety ? ` <span class="badge">${escapeHtml(g.variety)}</span>` : ''}</td>
+                      <td>${escapeHtml(g.arrivalDate || 'आज')}</td>
+                      <td style="font-weight:800;color:#15803d;">₹${escapeHtml(g.modal)}/क्विं.</td>
+                      <td>₹${escapeHtml(g.min)}–₹${escapeHtml(g.max)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
             </div>
           </div>
         `;
@@ -1956,14 +1996,15 @@
     };
 
     const renderCropsList = items => {
-      countBadge.textContent = `कुल ${items.length} फसल भाव`;
-      cardsBox.innerHTML = items.map(item => `
+      const sorted = [...(items || [])].sort((a, b) => Number(Boolean(b && b.isLive)) - Number(Boolean(a && a.isLive)));
+      countBadge.textContent = `कुल ${sorted.length} फसल भाव`;
+      cardsBox.innerHTML = sorted.map(item => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
             <strong style="font-size:17px;">${escapeHtml(D(item.crop))}</strong>
-            <span class="badge">${escapeHtml(item.trend)}</span>
+            <span class="badge" style="${item.isLive ? 'background:#dcfce7;color:#14532d;' : ''}">${escapeHtml(item.trend)}</span>
           </div>
-          <div style="font-size:12px;color:var(--muted);">${escapeHtml(D(item.category || ''))}</div>
+          <div style="font-size:12px;color:var(--muted);">${escapeHtml(D(item.category || ''))}${item.msp ? ` • सरकारी MSP: ₹${escapeHtml(item.msp)}` : ''}</div>
           <div class="price-big">₹${escapeHtml(item.modal)} <span style="font-size:13px;font-weight:600;">${escapeHtml(D(item.unit))}</span></div>
           <div style="font-size:14px;color:var(--muted);">${escapeHtml(T('minLbl'))}: ₹${escapeHtml(item.min)} | ${escapeHtml(T('maxLbl'))}: ₹${escapeHtml(item.max)}</div>
           <div style="font-size:14px;">📍 ${escapeHtml(D(item.mandi))}${item.district ? ` (${escapeHtml(D(item.district))})` : ''} • ${escapeHtml(D(item.state))}</div>
@@ -1979,6 +2020,10 @@
       const cat = catSel.value;
       try {
         const res = await api(`/api/mandi/search?q=${encodeURIComponent(q)}&state=${encodeURIComponent(st)}&district=${encodeURIComponent(dt)}&tier=${encodeURIComponent(tier)}&category=${encodeURIComponent(cat)}&limit=36`);
+        if (res.liveFeedStatus) {
+          state.overview.liveFeedStatus = res.liveFeedStatus;
+          updateLiveFeedBanner(res.liveFeedStatus);
+        }
         if (viewMode === 'mandis') {
           renderMandisList(res.mandis || [], res.totalMatchedMandis || 0, res.liveGovtRecords || []);
         } else {
@@ -1992,6 +2037,26 @@
         }
       }
     };
+
+    if (liveRefreshBtn) {
+      liveRefreshBtn.addEventListener('click', async () => {
+        liveRefreshBtn.disabled = true;
+        const oldText = liveRefreshBtn.textContent;
+        liveRefreshBtn.textContent = '⏳ Agmarknet से ताज़ा भाव आ रहे हैं...';
+        try {
+          const res = await api('/api/market/refresh', { method: 'POST', body: '{}' });
+          applyMarketSnapshot(res, false);
+          updateLiveFeedBanner(res.liveFeedStatus);
+          await fetchAndDraw();
+          showToast('🏛️ भारत सरकार Agmarknet से आज के ताज़ा भाव अपडेट हो गए!', 4500);
+        } catch (err) {
+          showToast('❌ ' + err.message);
+        } finally {
+          liveRefreshBtn.disabled = false;
+          liveRefreshBtn.textContent = oldText;
+        }
+      });
+    }
 
     yardsBtn.addEventListener('click', () => {
       viewMode = 'mandis';
@@ -2035,6 +2100,7 @@
     tierSel.addEventListener('change', fetchAndDraw);
     catSel.addEventListener('change', fetchAndDraw);
 
+    updateLiveFeedBanner();
     renderMandisList(state.overview.mandisDirectory || [], meta.totalMandis || 935, []);
   }
 
@@ -3853,26 +3919,46 @@
       if (activeTab === 'agent') {
         const pending = state.overview.pendingAgentPrices || { liveHeadlines: [], generatedAt: null };
         const g = state.overview.agentGuard;
+        const lfs = state.overview.liveFeedStatus || {};
+        const dgCfg = state.overview.dataGovConfig || {};
         const audit = state.overview.agentAuditLog || [];
         body.innerHTML = `
           <div class="card">
             <div id="ag-guard-live" class="notice-badge" style="margin-bottom:14px;">
               ${g ? `🛡️ <strong>लाइव 1-सेकंड एजेंट निगरानी:</strong> ${escapeHtml(g.status)} • <strong>कुल जांच:</strong> #${escapeHtml(g.checksRun)} • <strong>समय:</strong> ${escapeHtml(g.lastCheckedAt)}` : '🛡️ लाइव 1-सेकंड एजेंट निगरानी चालू है...'}
             </div>
+            <div class="card" style="background:#f0fdf4;border:1.5px solid #86efac;margin-bottom:14px;">
+              <strong>🏛️ असली लाइव मंडी डेटा कनेक्शन (भारत सरकार Agmarknet + Data.gov.in)</strong>
+              <p style="font-size:12.5px;color:#166534;margin-top:4px;">
+                Agmarknet 2.0 मुख्य डेटा: <strong>${lfs.agmarknetReportedDate ? `सक्रिय (${escapeHtml(lfs.agmarknetReportedDate)} • ${escapeHtml(lfs.liveCropsCount || 0)} फसलें लाइव)` : 'स्वचालित सिंक के लिए तैयार'}</strong>
+                ${lfs.globalFxUsdInr ? ` • USD/INR: <strong>₹${escapeHtml(lfs.globalFxUsdInr)}</strong>` : ''}
+                • मंडी-वार APMC (Data.gov.in): <strong>${dgCfg.configured ? `✅ सक्रिय (${escapeHtml(dgCfg.keyPreview || 'Env')})` : '⚠️ कुंजी सेट नहीं (नीचे मुफ्त जोड़ें)'}</strong>
+              </p>
+              <form id="adm-datagov-form" class="form-row" style="margin-top:10px;align-items:end;">
+                <div>
+                  <label>मुफ्त Data.gov.in Agmarknet API Key (हर जिले की मंडी-वार रसीद के लिए)</label>
+                  <input id="adm-datagov-key" type="text" placeholder="${dgCfg.configured ? 'नया key बदलने के लिए लिखें (या खाली छोड़ें)' : 'https://data.gov.in से मिली मुफ्त API Key यहाँ डालें'}" />
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="submit" class="btn btn-primary btn-sm">💾 सेव व लाइव टेस्ट करें</button>
+                  <button type="button" id="btn-reset-live-rates" class="btn btn-outline btn-sm">🔄 मैन्युअल रेट हटाकर 100% लाइव चलाएं</button>
+                </div>
+              </form>
+            </div>
             <div class="card" style="background:var(--cream);margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
               <div>
                 <strong>🤖 100% स्वचालित (Zero-Click) AI प्राइस एजेंट सक्रिय — क्लिक करने की ज़रूरत नहीं</strong>
-                <div style="font-size:12px;color:var(--muted);">वेबसाइट खुलते ही और हर 30 मिनट में AI अपने-आप लाइव Google मंडी खबरें, सरकारी 2026–27 MSP और खाद MRP की जांच करके 100% सही भाव वेबसाइट पर लागू कर देता है।</div>
+                <div style="font-size:12px;color:var(--muted);">वेबसाइट हर दिन व हर 15 मिनट में अपने-आप भारत सरकार Agmarknet 2.0 से वास्तविक मंडी भाव, Google मंडी खबरें और खाद MRP सिंक करती है (बाज़ार भाव को MSP के नाम पर झूठा बढ़ाया नहीं जाता)।</div>
               </div>
-              <span class="badge" style="background:#dcfce7;color:#14532d;font-weight:800;">✅ स्वतः सत्यापन हमेशा चालू</span>
+              <span class="badge" style="background:#dcfce7;color:#14532d;font-weight:800;">✅ लाइव सिंक हमेशा चालू</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
               <div>
-                <h3 style="color:var(--forest);">🤖 AI प्राइस एजेंट (स्वतः संचालित)</h3>
-                <p style="font-size:13px;color:var(--muted);">नीचे लाइव ऑडिट लॉग में देखें कि AI ने बिना किसी क्लिक के कौन-कौन से भाव अभी सत्यापित व अपडेट किए हैं।</p>
+                <h3 style="color:var(--forest);">🤖 लाइव मंडी व AI प्राइस एजेंट</h3>
+                <p style="font-size:13px;color:var(--muted);">नीचे लाइव ऑडिट लॉग में देखें कि Agmarknet व AI ने अभी कौन-कौन से वास्तविक भाव लागू किए हैं।</p>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" id="btn-run-agent-auto" class="btn btn-outline btn-sm">🔄 अभी ताज़ा AI जांच करें (वैकल्पिक)</button>
+                <button type="button" id="btn-run-agent-auto" class="btn btn-outline btn-sm">🔄 अभी ताज़ा लाइव Agmarknet जांच करें</button>
                 <button type="button" id="btn-run-site-heal" class="btn btn-primary btn-sm">🛡️ पूरी वेबसाइट AI जांच & सुधार</button>
               </div>
             </div>
@@ -3926,6 +4012,8 @@
               }
               if (res.mandisDirectory) state.overview.mandisDirectory = res.mandisDirectory;
               if (res.mandiMeta) state.overview.mandiMeta = res.mandiMeta;
+              if (res.liveFeedStatus) state.overview.liveFeedStatus = res.liveFeedStatus;
+              if (res.dataGovConfig) state.overview.dataGovConfig = res.dataGovConfig;
               if (res.products) {
                 state.overview.products = res.products;
                 prods.splice(0, prods.length, ...res.products);
@@ -3937,6 +4025,52 @@
               showToast('❌ ' + err.message);
               autoBtn.disabled = false;
               autoBtn.textContent = prevTxt;
+            }
+          });
+        }
+        if ($('adm-datagov-form')) {
+          $('adm-datagov-form').addEventListener('submit', async e => {
+            e.preventDefault();
+            try {
+              const keyVal = $('adm-datagov-key').value.trim();
+              const res = await api('/api/admin/data-gov-config', {
+                method: 'POST',
+                body: JSON.stringify({ dataGovApiKey: keyVal, testConnection: true })
+              });
+              state.overview.dataGovConfig = res.dataGovConfig;
+              if (res.liveFeedStatus) state.overview.liveFeedStatus = res.liveFeedStatus;
+              if (res.mandiBhav) {
+                state.overview.mandiBhav = res.mandiBhav;
+                mandi.splice(0, mandi.length, ...res.mandiBhav);
+              }
+              if (res.mandisDirectory) state.overview.mandisDirectory = res.mandisDirectory;
+              renderLiveTicker();
+              showToast(`🏛️ Data.gov.in सेव व टेस्ट सफल! लाइव मंडी रिकॉर्ड: ${res.sampleCount || 0}`, 5000);
+              draw();
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            }
+          });
+        }
+        if ($('btn-reset-live-rates')) {
+          $('btn-reset-live-rates').addEventListener('click', async () => {
+            try {
+              const res = await api('/api/admin/data-gov-config', {
+                method: 'POST',
+                body: JSON.stringify({ resetManualMandiOverrides: true })
+              });
+              state.overview.dataGovConfig = res.dataGovConfig;
+              if (res.liveFeedStatus) state.overview.liveFeedStatus = res.liveFeedStatus;
+              if (res.mandiBhav) {
+                state.overview.mandiBhav = res.mandiBhav;
+                mandi.splice(0, mandi.length, ...res.mandiBhav);
+              }
+              if (res.mandisDirectory) state.overview.mandisDirectory = res.mandisDirectory;
+              renderLiveTicker();
+              showToast('✅ मैन्युअल रेट हटाकर 100% लाइव Agmarknet भाव लागू कर दिए गए!', 5000);
+              draw();
+            } catch (err) {
+              showToast('❌ ' + err.message);
             }
           });
         }

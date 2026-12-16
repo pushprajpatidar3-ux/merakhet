@@ -1,37 +1,29 @@
-const {
-  loadDb,
-  saveDb,
-  getSigningSecret,
-  getPublicPaymentStatus,
-  getPublicOtpStatus,
-  getPublicAiStatus,
-  applyCustomMandiPrices,
-  applyCustomProductPrices,
-  getSessionUser
-} = require('../../database/db');
+const { loadDb, saveDb, getSigningSecret, getPublicPaymentStatus, getPublicOtpStatus, getPublicAiStatus, getEffectiveDataGovKey, getPublicDataGovStatus, applyCustomMandiPrices, applyCustomProductPrices, getSessionUser } = require('../../database/db');
 const { WORLD_PRODUCTS, SUBSIDIES, buildMandiCatalog } = require('../../database/catalog');
-const { cleanText, createChallenge, sendJson } = require('../security');
-const {
-  STATIC_CATALOG,
-  getAssetLinksPayload,
-  fetchLiveWeather,
-  fetchLiveGovtSchemes,
-  fetchDistrictVillages,
-  fetchLiveAgmarknetRecords,
-  findNearbyStoreLocations,
-  marketState,
-  agentGuardState,
-  auditAndRepairWebsiteDb,
-  runOneSecondRateGuard
-} = require('../services');
+const { cleanText, createChallenge, sendJson, getIstDateKey } = require('../security');
+const { STATIC_CATALOG, getAssetLinksPayload, fetchLiveWeather, fetchLiveGovtSchemes, fetchDistrictVillages, fetchLiveAgmarknetRecords, findNearbyStoreLocations, marketState, agentGuardState, auditAndRepairWebsiteDb, runOneSecondRateGuard } = require('../services');
 const { syncAiPricesIfNeeded } = require('../price-agent');
-const {
-  canViewFarmerListings,
-  filterActiveTraders,
-  sanitizeListingForViewer,
-  sanitizeTraderForViewer,
-  sanitizeRequestForViewer
-} = require('./helpers');
+const { canViewFarmerListings, filterActiveTraders, sanitizeListingForViewer, sanitizeTraderForViewer, sanitizeRequestForViewer } = require('./helpers');
+
+function buildLiveSnapshotPayload(db, includeProducts = false) {
+  const mandiData = buildMandiCatalog('', '', '', marketState.tickId, { customMandiPrices: db.customPrices && db.customPrices.mandi, limit: 24 });
+  const out = {
+    ok: true,
+    tickId: marketState.tickId,
+    lastUpdated: marketState.lastUpdated,
+    liveFeedStatus: (db.pendingAgentPrices && db.pendingAgentPrices.liveStatus) || marketState.liveStatus,
+    agentGuard: agentGuardState,
+    mandiBhav: applyCustomMandiPrices(mandiData.items, db),
+    mandisDirectory: mandiData.mandis || []
+  };
+  if (includeProducts) {
+    const hProd = new Set(db.hiddenProductIds || []);
+    const activeProds = applyCustomProductPrices(WORLD_PRODUCTS, db).filter(p => !hProd.has(p.id));
+    out.mandiMeta = { totalCrops: mandiData.totalCrops, totalMandis: mandiData.totalMandis, totalGlobalMandis: mandiData.totalGlobalMandis, totalStates: mandiData.totalStates, totalDistricts: mandiData.totalDistricts };
+    out.productRates = activeProds.map(p => ({ id: p.id, price: p.price }));
+  }
+  return out;
+}
 
 let lastManualMarketRefreshMs = 0;
 
@@ -117,11 +109,14 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     const db = await loadDb();
     const siteAudit = auditAndRepairWebsiteDb(db);
     const user = getSessionUser(req, db);
-    const hasSeededRates = Object.keys((db.customPrices && db.customPrices.mandi) || {}).length >= 15;
+    const todayIst = getIstDateKey();
+    const hasFreshTodayRates = Object.keys((db.customPrices && db.customPrices.mandi) || {}).length >= 15
+      && db.pendingAgentPrices && db.pendingAgentPrices.lastAutoAiDateIst === todayIst;
     const aiSyncPromise = syncAiPricesIfNeeded(db);
-    const aiSyncTask = hasSeededRates
-      ? Promise.race([aiSyncPromise, new Promise(r => setTimeout(() => r({ dirty: false, deferred: true }), 900))])
-      : aiSyncPromise;
+    const aiSyncTask = Promise.race([
+      aiSyncPromise,
+      new Promise(r => setTimeout(() => r({ dirty: false, deferred: true }), hasFreshTodayRates ? 700 : 3500))
+    ]);
     const [aiSync, liveWeather, liveSchemes] = await Promise.all([
       aiSyncTask,
       fetchLiveWeather(user ? (user.district || user.village) : '', user ? user.state : ''),
@@ -219,6 +214,8 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       agentGuard: agentGuardState,
       marketTick: marketState.tickId,
       marketUpdatedAt: marketState.lastUpdated,
+      liveFeedStatus: (db.pendingAgentPrices && db.pendingAgentPrices.liveStatus) || marketState.liveStatus,
+      dataGovConfig: user && user.role === 'admin' ? getPublicDataGovStatus(db) : undefined,
       mandiMeta: {
         totalCrops: mandiData.totalCrops,
         totalMandis: mandiData.totalMandis,
@@ -239,6 +236,11 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
 
   if (urlPath === '/api/mandi/search' && req.method === 'GET') {
     const db = await loadDb();
+    const aiSync = await Promise.race([
+      syncAiPricesIfNeeded(db),
+      new Promise(r => setTimeout(() => r({ dirty: false }), 1500))
+    ]).catch(() => ({ dirty: false }));
+    if (aiSync && aiSync.dirty) await saveDb(db);
     const fullUrl = new URL(req.url, `http://localhost:${port}`);
     const q = fullUrl.searchParams.get('q') || '';
     const st = fullUrl.searchParams.get('state') || '';
@@ -246,14 +248,20 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     const tier = fullUrl.searchParams.get('tier') || '';
     const cat = fullUrl.searchParams.get('category') || '';
     const limit = fullUrl.searchParams.get('limit') || '36';
+    const dataGovKey = getEffectiveDataGovKey(db);
+    const liveGovtRecords = ((st || district) && dataGovKey)
+      ? await fetchLiveAgmarknetRecords({ state: st, district, market: q, apiKey: dataGovKey, limit: 100 })
+      : [];
     const resData = buildMandiCatalog(q, st, cat, marketState.tickId, {
       district,
       tier,
       limit,
-      customMandiPrices: db.customPrices && db.customPrices.mandi
+      customMandiPrices: db.customPrices && db.customPrices.mandi,
+      liveGovtRecords
     });
     resData.items = applyCustomMandiPrices(resData.items, db);
-    resData.liveGovtRecords = (st || district) ? await fetchLiveAgmarknetRecords({ state: st, district, market: q }) : [];
+    resData.liveGovtRecords = liveGovtRecords;
+    resData.liveFeedStatus = (db.pendingAgentPrices && db.pendingAgentPrices.liveStatus) || marketState.liveStatus;
     return sendJson(res, 200, resData), true;
   }
 
@@ -262,27 +270,7 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     const siteAudit = auditAndRepairWebsiteDb(db);
     if (siteAudit.dbDirty) await saveDb(db);
     syncAiPricesIfNeeded(db).then(s => (s && s.dirty ? saveDb(db) : null)).catch(() => {});
-    const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {
-      customMandiPrices: db.customPrices && db.customPrices.mandi,
-      limit: 24
-    });
-    const hProd = new Set(db.hiddenProductIds || []);
-    const activeProds = applyCustomProductPrices(WORLD_PRODUCTS, db).filter(p => !hProd.has(p.id));
-    return sendJson(res, 200, {
-      ok: true,
-      tickId: marketState.tickId,
-      lastUpdated: marketState.lastUpdated,
-      agentGuard: agentGuardState,
-      mandiBhav: applyCustomMandiPrices(mandiData.items, db),
-      mandiMeta: {
-        totalCrops: mandiData.totalCrops,
-        totalMandis: mandiData.totalMandis,
-        totalGlobalMandis: mandiData.totalGlobalMandis,
-        totalStates: mandiData.totalStates,
-        totalDistricts: mandiData.totalDistricts
-      },
-      productRates: activeProds.map(p => ({ id: p.id, price: p.price }))
-    }), true;
+    return sendJson(res, 200, buildLiveSnapshotPayload(db, true)), true;
   }
 
   if (urlPath === '/api/market/refresh' && req.method === 'POST') {
@@ -295,17 +283,7 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
       if (aiSync.dirty) await saveDb(db);
       await runOneSecondRateGuard();
     }
-    const mandiData = buildMandiCatalog('', '', '', marketState.tickId, {
-      customMandiPrices: db.customPrices && db.customPrices.mandi,
-      limit: 24
-    });
-    return sendJson(res, 200, {
-      ok: true,
-      tickId: marketState.tickId,
-      lastUpdated: marketState.lastUpdated,
-      agentGuard: agentGuardState,
-      mandiBhav: applyCustomMandiPrices(mandiData.items, db)
-    }), true;
+    return sendJson(res, 200, buildLiveSnapshotPayload(db, true)), true;
   }
 
   return false;
