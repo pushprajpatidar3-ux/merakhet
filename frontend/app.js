@@ -1903,27 +1903,39 @@
       countBadge.textContent = `कुल ${totalMatched || mandis.length} मंडियाँ मिलीं (दिखाई जा रहीं: ${mandis.length})`;
       if (liveGovt && liveGovt.length) {
         govtBox.classList.remove('hidden');
+        const hasMoreGovt = liveGovt.length > 6;
         govtBox.innerHTML = `
           <div class="card" style="background:#f0fdf4;border:1.5px solid #86efac;">
             <strong>🏛️ भारत सरकार Agmarknet लाइव जिला/मंडी भाव (${liveGovt.length} रिकॉर्ड)</strong>
             <div class="table-wrap" style="margin-top:8px;">
-              <table>
+              <table class="mandi-govt-table">
                 <thead><tr><th>मंडी (जिला)</th><th>फसल / किस्म</th><th>तारीख</th><th>मुख्य भाव</th><th>न्यूनतम–अधिकतम</th></tr></thead>
                 <tbody>
-                  ${liveGovt.slice(0, 20).map(g => `
-                    <tr>
-                      <td><strong>${escapeHtml(g.mandi)}</strong><br><span style="font-size:11px;color:var(--muted);">${escapeHtml(g.district)}</span></td>
-                      <td>${escapeHtml(g.crop)}${g.variety ? ` <span class="badge">${escapeHtml(g.variety)}</span>` : ''}</td>
-                      <td>${escapeHtml(g.arrivalDate || 'आज')}</td>
-                      <td style="font-weight:800;color:#15803d;">₹${escapeHtml(g.modal)}/क्विं.</td>
-                      <td>₹${escapeHtml(g.min)}–₹${escapeHtml(g.max)}</td>
+                  ${liveGovt.slice(0, 24).map((g, gIdx) => `
+                    <tr class="${gIdx >= 6 ? 'extra-govt-row hidden' : ''}">
+                      <td class="govt-mandi"><strong>${escapeHtml(g.mandi)}</strong><br><span style="font-size:11px;color:var(--muted);">${escapeHtml(g.district)}</span></td>
+                      <td class="govt-crop">${escapeHtml(g.crop)}${g.variety ? ` <span class="badge">${escapeHtml(g.variety)}</span>` : ''}</td>
+                      <td class="govt-date">${escapeHtml(g.arrivalDate || 'आज')}</td>
+                      <td class="rate-modal govt-modal">₹${escapeHtml(g.modal)}/क्विं.</td>
+                      <td class="govt-range">₹${escapeHtml(g.min)}–₹${escapeHtml(g.max)}</td>
                     </tr>
                   `).join('')}
                 </tbody>
               </table>
             </div>
+            ${hasMoreGovt ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-livegovt" style="margin-top:8px;">🔽 सभी ${Math.min(24, liveGovt.length)} लाइव रिकॉर्ड देखें</button>` : ''}
           </div>
         `;
+        const gToggle = govtBox.querySelector('.btn-toggle-livegovt');
+        if (gToggle) {
+          gToggle.addEventListener('click', () => {
+            const rows = govtBox.querySelectorAll('.extra-govt-row');
+            const expanded = gToggle.dataset.open === '1';
+            rows.forEach(r => r.classList.toggle('hidden', expanded));
+            gToggle.dataset.open = expanded ? '0' : '1';
+            gToggle.textContent = expanded ? `🔽 सभी ${Math.min(24, liveGovt.length)} लाइव रिकॉर्ड देखें` : '🔼 कम रिकॉर्ड दिखाएं';
+          });
+        }
       } else {
         govtBox.classList.add('hidden');
         govtBox.innerHTML = '';
@@ -1936,7 +1948,7 @@
 
       cardsBox.innerHTML = mandis.map(m => {
         const prices = m.prices || [];
-        const hasMore = prices.length > 6;
+        const hasMore = prices.length > 5;
         return `
           <div class="item-card mandi-card">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">
@@ -1946,28 +1958,30 @@
               </div>
               <span class="badge">${escapeHtml(m.tier || 'मंडी')}</span>
             </div>
+            <div class="table-wrap">
+              <table class="mandi-rate-table">
+                <thead>
+                  <tr><th>फसल</th><th>मुख्य भाव</th><th>न्यूनतम–अधिकतम</th><th>MSP / स्थिति</th></tr>
+                </thead>
+                <tbody>
+                  ${prices.map((p, idx) => `
+                    <tr class="${idx >= 5 ? 'extra-mandi-row hidden' : ''}">
+                      <td class="rate-crop"><strong>${escapeHtml(D(p.crop))}</strong></td>
+                      <td class="rate-modal">₹${escapeHtml(p.modal)}/क्विं.</td>
+                      <td class="rate-range">₹${escapeHtml(p.min)}–₹${escapeHtml(p.max)}</td>
+                      <td class="rate-status">${escapeHtml(p.trend || '')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+            ${hasMore ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-mcrops">🔽 सभी ${prices.length} फसलों के भाव देखें</button>` : ''}
             <div>
               <div style="font-size:12px;font-weight:700;color:var(--forest);margin-bottom:4px;">🧺 यह मंडी क्या-क्या खरीदती है (${escapeHtml(m.cropsCount || prices.length)} प्रमुख फसलें):</div>
               <div class="mandi-crop-strip">
                 ${(m.cropsBought || []).map(c => `<button type="button" class="mandi-crop-pill mandi-filter-crop" data-crop="${escapeHtml(String(c).split('(')[0].trim())}">${escapeHtml(D(c))}</button>`).join('')}
               </div>
             </div>
-            <table class="mandi-rate-table">
-              <thead>
-                <tr><th>फसल</th><th>मुख्य भाव</th><th>न्यूनतम–अधिकतम</th><th>MSP / स्थिति</th></tr>
-              </thead>
-              <tbody>
-                ${prices.map((p, idx) => `
-                  <tr class="${idx >= 6 ? 'extra-mandi-row hidden' : ''}">
-                    <td><strong>${escapeHtml(D(p.crop))}</strong></td>
-                    <td class="rate-modal">₹${escapeHtml(p.modal)}/क्विं.</td>
-                    <td>₹${escapeHtml(p.min)}–₹${escapeHtml(p.max)}</td>
-                    <td>${escapeHtml(p.trend || '')}</td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-            ${hasMore ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-mcrops">🔽 सभी ${prices.length} फसलों के भाव देखें</button>` : ''}
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:12px;">
               <a href="https://www.google.com/search?q=${encodeURIComponent(m.mandi + ' ' + m.district + ' ' + m.state + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 लाइव Google भाव</a>
               <a href="https://enam.gov.in/web/trade_data_view" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 e-NAM पोर्टल</a>
@@ -2000,7 +2014,7 @@
       countBadge.textContent = `कुल ${sorted.length} फसल भाव`;
       cardsBox.innerHTML = sorted.map(item => `
         <div class="item-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">
             <strong style="font-size:17px;">${escapeHtml(D(item.crop))}</strong>
             <span class="badge" style="${item.isLive ? 'background:#dcfce7;color:#14532d;' : ''}">${escapeHtml(item.trend)}</span>
           </div>

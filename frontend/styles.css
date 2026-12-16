@@ -812,7 +812,37 @@ input:focus, select:focus, textarea:focus {
   gap: 8px;
   box-shadow: var(--shadow-sm);
   min-width: 0;
-  overflow-wrap: anywhere;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  display: block;
+}
+
+.table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table-wrap th,
+.table-wrap td {
+  padding: 7px 6px;
+  border-bottom: 1px solid #e7e5e4;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.table-wrap th {
+  color: var(--forest);
+  background: #fafaf9;
+  font-weight: 800;
+  font-size: 12px;
 }
 
 .price-big {
@@ -1407,7 +1437,8 @@ body.high-contrast {
   background: #dcfce7;
 }
 
-.mandi-rate-table {
+.mandi-rate-table,
+.mandi-govt-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
@@ -1415,22 +1446,177 @@ body.high-contrast {
 }
 
 .mandi-rate-table th,
-.mandi-rate-table td {
+.mandi-rate-table td,
+.mandi-govt-table th,
+.mandi-govt-table td {
   padding: 6px 5px;
   border-bottom: 1px solid #e7e5e4;
   text-align: left;
   vertical-align: middle;
 }
 
-.mandi-rate-table th {
+.mandi-rate-table th,
+.mandi-govt-table th {
   color: var(--forest);
   background: #fafaf9;
   font-weight: 800;
   font-size: 11.5px;
 }
 
-.mandi-rate-table td.rate-modal {
+.mandi-rate-table td.rate-modal,
+.mandi-govt-table td.rate-modal {
   font-weight: 800;
   color: #15803d;
   white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .mandi-ticker {
+    flex-wrap: wrap;
+    white-space: normal;
+    gap: 6px 12px;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+
+  .mandi-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cards-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .item-card {
+    padding: 12px;
+  }
+
+  .mandi-rate-table,
+  .mandi-rate-table tbody,
+  .mandi-govt-table,
+  .mandi-govt-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .mandi-rate-table thead,
+  .mandi-govt-table thead {
+    display: none;
+  }
+
+  .mandi-rate-table tr,
+  .mandi-govt-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 3px 10px;
+    padding: 9px 2px;
+    border-bottom: 1px solid #e7e5e4;
+  }
+
+  .mandi-rate-table tr.hidden,
+  .mandi-govt-table tr.hidden {
+    display: none;
+  }
+
+  .mandi-rate-table td,
+  .mandi-govt-table td {
+    display: block;
+    border: none;
+    padding: 0;
+  }
+
+  .mandi-rate-table td.rate-crop {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 14px;
+    color: var(--ink);
+  }
+
+  .mandi-rate-table td.rate-modal {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    font-size: 15px;
+    font-weight: 900;
+    color: #15803d;
+    background: #dcfce7;
+    padding: 2px 8px;
+    border-radius: 8px;
+  }
+
+  .mandi-rate-table td.rate-range {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .mandi-rate-table td.rate-range::before {
+    content: 'रेंज: ';
+    font-weight: 700;
+  }
+
+  .mandi-rate-table td.rate-status {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    text-align: right;
+    font-size: 11px;
+    color: #166534;
+    font-weight: 700;
+  }
+
+  .mandi-govt-table td.govt-crop {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+
+  .mandi-govt-table td.govt-modal {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    font-size: 15px;
+    font-weight: 900;
+    color: #15803d;
+    background: #dcfce7;
+    padding: 2px 8px;
+    border-radius: 8px;
+  }
+
+  .mandi-govt-table td.govt-mandi {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .mandi-govt-table td.govt-range {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .mandi-govt-table td.govt-range::before {
+    content: 'रेंज: ';
+    font-weight: 700;
+  }
+
+  .mandi-govt-table td.govt-date {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    font-size: 11px;
+    color: #166534;
+  }
+
+  .mandi-crop-pill {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
 }
