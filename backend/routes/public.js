@@ -249,8 +249,8 @@ async function handlePublicRoutes(req, res, { urlPath, port }) {
     const cat = fullUrl.searchParams.get('category') || '';
     const limit = fullUrl.searchParams.get('limit') || '36';
     const dataGovKey = getEffectiveDataGovKey(db);
-    const liveGovtRecords = ((st || district) && dataGovKey)
-      ? await fetchLiveAgmarknetRecords({ state: st, district, market: q, apiKey: dataGovKey, limit: 100 })
+    const liveGovtRecords = dataGovKey
+      ? await fetchLiveAgmarknetRecords({ state: st, district, market: q, apiKey: dataGovKey, limit: (st || district) ? 100 : 200 })
       : [];
     const resData = buildMandiCatalog(q, st, cat, marketState.tickId, {
       district,

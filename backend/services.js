@@ -1,6 +1,6 @@
 const { loadDb, saveDb, applyCustomProductPrices } = require('../database/db');
 const { WORLD_PRODUCTS, WORLD_CROPS, MSP_SCHEDULE, SUBSIDIES, ALL_INDIA_MANDIS, WORLD_GLOBAL_MANDIS, EXTRA_YOJANAS, buildMandiCatalog } = require('../database/catalog');
-const { cleanText, hasDisallowedChars, maskPhoneNumber, isAiSubscriptionActive, getIstDateKey } = require('./security');
+const { cleanText, hasDisallowedChars, maskPhoneNumber, isAiSubscriptionActive, getIstDateKey, resolveAgmarknetCommodityName } = require('./security');
 const INDIA_LOCATIONS = require('../database/india-locations');
 
 const STATIC_CATALOG = {
@@ -1031,14 +1031,7 @@ function verifyAgentRateStrictly(item, kind) {
 }
 
 function matchCropNameFromCommodity(commodityRaw) {
-  const q = String(commodityRaw || '').trim().toLowerCase();
-  if (!q) return '';
-  if (AGMARKNET_TO_WORLD_CROP[q]) return AGMARKNET_TO_WORLD_CROP[q];
-  for (const c of WORLD_CROPS) {
-    const parts = c.name.toLowerCase().split(/[()\/]/).map(s => s.trim()).filter(s => s.length >= 3);
-    if (parts.some(p => q.includes(p) || p.includes(q))) return c.name;
-  }
-  return '';
+  return resolveAgmarknetCommodityName(commodityRaw, WORLD_CROPS);
 }
 
 function getFullMandiRefMap({ liveGoogle = null, agmarknetRecords = [], agmarknetDashboard = null } = {}) {

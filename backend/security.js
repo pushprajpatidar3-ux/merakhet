@@ -158,6 +158,58 @@ const WEAK_PASSWORDS = new Set([
   'qwertyui', 'abcd1234', 'abc12345', 'merakhet', 'admin123', 'kissan', 'farmer'
 ]);
 
+const AGMARKNET_COMMODITY_ALIASES = {
+  wheat: 'गेहूँ (Wheat)',
+  'paddy(common)': 'धान सामान्य (Paddy Rice)',
+  'paddy(dhan)(common)': 'धान सामान्य (Paddy Rice)',
+  'paddy(dhan)(basmati)': 'धान बासमती (Basmati Rice)',
+  maize: 'मक्का (Maize / Corn)',
+  'barley(jau)': 'जौ (Barley)',
+  'jowar(sorghum)': 'ज्वार (Sorghum / Jowar)',
+  'bajra(pearl millet/cumbu)': 'बाजरा (Pearl Millet / Bajra)',
+  'ragi(finger millet)': 'रागी / मड़ुआ (Finger Millet / Ragi)',
+  'bengal gram(gram)(whole)': 'चना देसी (Desi Chickpea)',
+  'kabuli chana(chickpeas-white)': 'काबुली चना (Kabuli Chana)',
+  'red gram/arhar/tur(whole)': 'अरहर / तूर (Pigeon Pea / Tur)',
+  'arhar (tur/red gram)(whole)': 'अरहर / तूर (Pigeon Pea / Tur)',
+  'green gram(moong)(whole)': 'मूंग (Green Gram / Moong)',
+  'moong(whole)': 'मूंग (Green Gram / Moong)',
+  'black gram(urd beans)(whole)': 'उड़द (Black Gram / Urad)',
+  'lentil(masur)(whole)': 'मसूर (Lentil / Masoor)',
+  mustard: 'सरसों (Mustard / Rapeseed)',
+  soyabean: 'सोयाबीन (Soybean)',
+  groundnut: 'मूंगफली (Groundnut / Peanut)',
+  'sunflower/sunflower seed': 'सूरजमुखी (Sunflower)',
+  'sesamum(sesame,gingelly,til)': 'तिल सफेद/काला (Sesame / Til)',
+  'niger seed(ramtil)': 'रामतिल (Nigerseed)',
+  safflower: 'कुसुम (Safflower)',
+  cotton: 'कपास (Cotton)',
+  jute: 'जूट / पटसन (Jute)',
+  sugarcane: 'गन्ना (Sugarcane)',
+  onion: 'प्याज (Onion)',
+  potato: 'आलू (Potato)',
+  tomato: 'टमाटर (Tomato)',
+  garlic: 'लहसुन (Garlic)',
+  'bhindi(ladies finger)': 'भिंडी (Okra / Bhindi)',
+  'coriander(leaves)': 'धनिया (Coriander)',
+  'corriander seed': 'धनिया (Coriander)',
+  'methi(seeds)': 'मेथी दाना (Fenugreek)',
+  cummin: 'जीरा (Cumin / Jeera)',
+  turmeric: 'हल्दी (Turmeric)'
+};
+
+function resolveAgmarknetCommodityName(rawCommodity, cropsList = []) {
+  const q = String(rawCommodity || '').trim().toLowerCase();
+  if (!q) return '';
+  if (AGMARKNET_COMMODITY_ALIASES[q]) return AGMARKNET_COMMODITY_ALIASES[q];
+  for (const c of (cropsList || [])) {
+    if (!c || !c.name) continue;
+    const parts = c.name.toLowerCase().split(/[()\/]/).map(s => s.trim()).filter(s => s.length >= 3);
+    if (parts.some(p => q.includes(p) || p.includes(q))) return c.name;
+  }
+  return '';
+}
+
 function getIstDateKey(date = new Date()) {
   try {
     return new Intl.DateTimeFormat('en-CA', {
@@ -787,6 +839,7 @@ module.exports = {
   cleanText,
   hasDisallowedChars,
   getIstDateKey,
+  resolveAgmarknetCommodityName,
   formatMandiTrendBadge,
   isValidFiniteAmount,
   isValidStrictName,

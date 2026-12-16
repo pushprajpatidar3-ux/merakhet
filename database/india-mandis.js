@@ -1,6 +1,6 @@
 const INDIA_LOCATIONS = require('./india-locations');
 const { WORLD_GLOBAL_MANDIS } = require('./global-catalog');
-const { formatMandiTrendBadge } = require('../backend/security');
+const { formatMandiTrendBadge, resolveAgmarknetCommodityName } = require('../backend/security');
 
 // State-wise primary agricultural commodities (exact names matching WORLD_CROPS)
 const STATE_CROP_PROFILES = {
@@ -208,20 +208,9 @@ function buildLiveRecordLookup(liveGovtRecords, cropsList) {
   const byDistCrop = new Map();
   if (!Array.isArray(liveGovtRecords) || !liveGovtRecords.length) return { byMandiCrop, byDistCrop };
 
-  const matchCrop = raw => {
-    const q = String(raw || '').trim().toLowerCase();
-    if (!q) return '';
-    for (const c of cropsList) {
-      if (!c || !c.name) continue;
-      const parts = c.name.toLowerCase().split(/[()\/]/).map(s => s.trim()).filter(s => s.length >= 3);
-      if (parts.some(p => q.includes(p) || p.includes(q))) return c.name;
-    }
-    return '';
-  };
-
   for (const r of liveGovtRecords) {
     if (!r || !r.modal) continue;
-    const cropName = matchCrop(r.crop);
+    const cropName = resolveAgmarknetCommodityName(r.crop, cropsList);
     if (!cropName) continue;
     const recMandi = String(r.mandi || '').trim().toLowerCase();
     const recDist = String(r.district || '').trim().toLowerCase();
@@ -281,16 +270,19 @@ function searchAllIndiaMandis({ query = '', state = '', district = '', tier = ''
     const distKey = String(m.districtEn || m.district || '').trim().toLowerCase();
     const showCrops = (placeHit ? cropObjs : cropHits).map(c => {
       let matchedRec = null;
-      if (liveLookup.byDistCrop.has(`${distKey}::${c.name}`)) {
-        matchedRec = liveLookup.byDistCrop.get(`${distKey}::${c.name}`);
-      } else if (m.mandiEn) {
-        const mTok = m.mandiEn.toLowerCase().split(/\s+/)[0];
-        for (const [k, rec] of liveLookup.byMandiCrop.entries()) {
-          if (k.endsWith(`::${c.name}`) && mTok.length >= 3 && k.includes(mTok)) {
-            matchedRec = rec;
-            break;
+      if (m.mandiEn) {
+        const mTok = m.mandiEn.toLowerCase().replace(/\b(apmc|mandi|sub-mandi|principal|yard|market)\b/g, ' ').trim().split(/\s+/)[0];
+        if (mTok && mTok.length >= 3) {
+          for (const [k, rec] of liveLookup.byMandiCrop.entries()) {
+            if (k.endsWith(`::${c.name}`) && k.includes(mTok)) {
+              matchedRec = rec;
+              break;
+            }
           }
         }
+      }
+      if (!matchedRec && liveLookup.byDistCrop.has(`${distKey}::${c.name}`)) {
+        matchedRec = liveLookup.byDistCrop.get(`${distKey}::${c.name}`);
       }
       if (matchedRec) {
         const rModal = Math.round(Number(matchedRec.modal));
