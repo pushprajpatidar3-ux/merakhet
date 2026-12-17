@@ -11,8 +11,8 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/images/icon-192.png" />
   <link rel="icon" type="image/png" href="/images/icon-192.png" />
-  <link rel="preload" as="style" href="/styles.css?v=20261216b" />
-  <link rel="stylesheet" href="/styles.css?v=20261216b" />
+  <link rel="preload" as="style" href="/styles.css?v=20261217a" />
+  <link rel="stylesheet" href="/styles.css?v=20261217a" />
 </head>
 <body>
   <header class="topbar">
@@ -59,7 +59,7 @@
       <img src="/images/hero-farm.jpg" alt="भारतीय किसान और लहलहाती फसल" fetchpriority="high" decoding="async" />
       <div class="hero-overlay">
         <h2 data-i18n="heroTitle">गाँव से मंडी तक, हर किसान का भरोसेमंद साथी</h2>
-        <p data-i18n="heroSub">ताज़ा मंडी भाव • मौसम व सरकारी योजनाएं • घर से फसल बिक्री • आस-पास खाद-दवाई दुकान खोज</p>
+        <p data-i18n="heroSub">ताज़ा मंडी भाव • मौसम व योजनाएं • फसल डॉक्टर</p>
       </div>
     </section>
 
@@ -69,8 +69,8 @@
         <div class="install-app-brand">
           <img src="/images/icon-192.png" alt="मेरा खेत ऐप आइकन" width="52" height="52" class="install-app-icon" />
           <div>
-            <h3 class="install-app-title">मेरा खेत (MeraKhet) मोबाइल ऐप <span id="install-ready-badge" class="install-badge hidden">⚡ 1-क्लिक तैयार</span></h3>
-            <p class="install-app-sub">मोबाइल होम स्क्रीन पर ऐप की तरह जोड़ें — 1 टैप में तेज़ खुलेगा, बार-बार लिंक नहीं खोलना पड़ेगा।</p>
+            <h3 class="install-app-title">मेरा खेत (MeraKhet) ऐप <span id="install-ready-badge" class="install-badge hidden">⚡ 1-क्लिक तैयार</span></h3>
+            <p class="install-app-sub">मोबाइल स्क्रीन पर जोड़ें — 1 टैप में तेज़ खुलेगा।</p>
           </div>
         </div>
         <div class="install-app-actions">
@@ -130,7 +130,7 @@
 
         <!-- PASSWORD SIGN IN FORM (RETURNING USERS) -->
         <form id="form-signin" class="hidden">
-          <div class="notice-badge"><span data-i18n="signInNote">पहले से खाता है? अपना मोबाइल नंबर व पासवर्ड डालकर तुरंत साइन इन करें</span> <strong id="si-role-indicator">(किसान)</strong></div>
+          <div class="notice-badge"><span data-i18n="signInNote">मोबाइल नंबर और पासवर्ड से लॉगिन करें</span> <strong id="si-role-indicator">(किसान)</strong></div>
           <div class="form-grid">
             <div class="form-full">
               <label for="si-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
@@ -165,11 +165,11 @@
 
         <!-- KISSAN LOGIN FORM -->
         <form id="form-kissan">
-          <div class="notice-badge" data-i18n="kissanOnlyNote">किसान नया खाता (Sign Up) — फसल बिक्री, मंडी भाव, योजनाएं व AI फसल डॉक्टर के लिए</div>
+          <div class="notice-badge" data-i18n="kissanOnlyNote">🌾 नया किसान खाता बनाएं</div>
           <div class="form-grid">
             <div class="form-full">
               <label for="k-name" data-i18n="fullName">पूरा नाम</label>
-              <input id="k-name" type="text" maxlength="80" placeholder="जैसे: अपना पूरा नाम लिखें" required />
+              <input id="k-name" type="text" maxlength="80" placeholder="अपना नाम लिखें" required />
             </div>
 
             <div class="form-full">
@@ -178,33 +178,33 @@
             </div>
             <div id="slot-otp-k" class="form-full"></div>
             <div class="form-full">
-              <label for="k-password" data-i18n="createPassword">पासवर्ड बनाएं (कम से कम 8 अक्षर — 123456 या मोबाइल नंबर न डालें)</label>
+              <label for="k-password" data-i18n="createPassword">नया पासवर्ड (कम से कम 8 अक्षर)</label>
               <div class="pw-wrap">
-                <input id="k-password" type="password" minlength="8" maxlength="100" data-i18n-placeholder="passwordPh" placeholder="कम से कम 8 अक्षर/अंक (जैसे: ram@2026)" required />
+                <input id="k-password" type="password" minlength="8" maxlength="100" data-i18n-placeholder="passwordPh" placeholder="कम से कम 8 अक्षर (जैसे: ram@2026)" required />
                 <button type="button" class="toggle-pw-btn" data-target="k-password" aria-label="पासवर्ड देखें">👁️</button>
               </div>
               <div id="k-pw-status" class="pw-status"></div>
             </div>
 
             <div>
-              <label for="k-state" data-i18n="state">आपका राज्य कौन सा है?</label>
+              <label for="k-state" data-i18n="state">राज्य</label>
               <select id="k-state" required></select>
             </div>
 
             <div>
-              <label for="k-district" data-i18n="district">आपका जिला कौन सा है?</label>
+              <label for="k-district" data-i18n="district">जिला</label>
               <select id="k-district" required></select>
             </div>
 
             <div class="form-full">
-              <label for="k-village-select" data-i18n="village">आप कौन से गाँव से हैं?</label>
+              <label for="k-village-select" data-i18n="village">गाँव</label>
               <select id="k-village-select" required></select>
               <input id="k-village" class="hidden" type="text" maxlength="60" placeholder="अपने गाँव का नाम लिखें" style="margin-top:8px;" />
             </div>
 
             <div class="form-full" style="display:flex;align-items:center;gap:8px;background:#ecfdf5;padding:10px 12px;border-radius:10px;border:1px solid #86efac;">
               <input id="k-hide-phone" type="checkbox" style="width:20px;height:20px;flex-shrink:0;" checked />
-              <label for="k-hide-phone" style="margin:0;font-size:13px;color:#14532d;cursor:pointer;">🛡️ <strong>महिला व नंबर गोपनीयता सुरक्षा:</strong> मेरा मोबाइल नंबर किसी भी अनजान किसान या व्यापारी को न दिखे (केवल ऐप में सुरक्षित प्रस्ताव लें)।</label>
+              <label for="k-hide-phone" style="margin:0;font-size:13px;color:#14532d;cursor:pointer;">🛡️ मेरा मोबाइल नंबर गुप्त रखें (दूसरों को न दिखे)</label>
             </div>
 
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
@@ -230,7 +230,7 @@
 
         <!-- VAYAPARI & DAWAI-KHAD SHOP SIGNUP FORM -->
         <form id="form-vayapari" class="hidden">
-          <div class="notice-badge" style="background:var(--gold-soft);color:#92400e;border-left-color:var(--saffron);" data-i18n="vayapariNote">व्यापारी / दवाई-खाद दुकान नया खाता (सत्यापन के बाद नज़दीकी किसानों को आपकी दुकान दिखेगी)</div>
+          <div class="notice-badge" style="background:var(--gold-soft);color:#92400e;border-left-color:var(--saffron);" data-i18n="vayapariNote">🏪 व्यापारी / खाद-दवाई दुकान खाता</div>
           <div class="form-grid">
             <div class="form-full">
               <label for="v-seller-type">🏪 दुकान / व्यापार की श्रेणी</label>
@@ -282,7 +282,7 @@
 
             <div class="form-full" style="display:flex;align-items:center;gap:8px;background:#fefce8;padding:10px 12px;border-radius:10px;border:1px solid #fde68a;">
               <input id="v-hide-phone" type="checkbox" style="width:20px;height:20px;flex-shrink:0;" />
-              <label for="v-hide-phone" style="margin:0;font-size:13px;color:#713f12;cursor:pointer;">🔒 <strong>महिला / निजी गोपनीयता मोड:</strong> मेरा मोबाइल नंबर सार्वजनिक रूप से न दिखाएं (किसान केवल ऐप में सुरक्षित पूछताछ भेजें)।</label>
+              <label for="v-hide-phone" style="margin:0;font-size:13px;color:#713f12;cursor:pointer;">🔒 मेरा नंबर गुप्त रखें (किसान केवल ऐप से पूछताछ भेजें)</label>
             </div>
 
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
@@ -421,8 +421,8 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script defer src="/india-locations.js?v=20261216b"></script>
-  <script defer src="/i18n.js?v=20261216b"></script>
-  <script defer src="/app.js?v=20261216b"></script>
+  <script defer src="/india-locations.js?v=20261217a"></script>
+  <script defer src="/i18n.js?v=20261217a"></script>
+  <script defer src="/app.js?v=20261217a"></script>
 </body>
 </html>

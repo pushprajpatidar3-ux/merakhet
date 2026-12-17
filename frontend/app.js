@@ -1319,6 +1319,9 @@
     $('vayapari-dashboard').classList.add('hidden');
     if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
     $('auth-section').classList.remove('hidden');
+    const heroEl = document.querySelector('.hero-banner');
+    if (heroEl) heroEl.classList.remove('hidden');
+    syncInstallUiVisibility();
     if (window.history && window.history.replaceState && window.location.hash === '#admin') {
       window.history.replaceState(null, '', window.location.pathname);
     }
@@ -1332,6 +1335,9 @@
     state.overview = await api('/api/data/overview');
     removeTurnstileWidget();
     $('auth-section').classList.add('hidden');
+    const heroEl = document.querySelector('.hero-banner');
+    if (heroEl) heroEl.classList.add('hidden');
+    if ($('install-app-card')) $('install-app-card').classList.add('hidden');
     if ($('hdr-helpline')) $('hdr-helpline').classList.remove('hidden');
     if ($('btn-menu-toggle')) $('btn-menu-toggle').classList.remove('hidden');
     if ($('kissan-nav')) $('kissan-nav').classList.remove('hidden');
@@ -1448,8 +1454,9 @@
 
     const shieldEl = $('live-agent-shield');
     if (shieldEl && res.agentGuard) {
-      const g = res.agentGuard;
-      shieldEl.innerHTML = `🛡️ <strong>लाइव 1-सेकंड AI सुरक्षा व सही-भाव जांच (#${escapeHtml(g.checksRun)} • ${escapeHtml(g.lastCheckedAt || '')}):</strong> ${escapeHtml(g.lastAutoHealSummary || g.status)} • <strong>कवर:</strong> ${escapeHtml(g.checkedCropCount || 79)} फसलें × ${escapeHtml(g.checkedMandiCount)} मंडी (भारत+विश्व) • ${escapeHtml(g.checkedProductCount)} सामान • ${escapeHtml(g.checkedSchemesCount || 32)} योजना + ${escapeHtml(g.checkedSubsidiesCount || 24)} सब्सिडी`;
+      const lfs = state.overview.liveFeedStatus || {};
+      const dtBadge = lfs.agmarknetReportedDate ? ` • Agmarknet ${escapeHtml(lfs.agmarknetReportedDate)}` : '';
+      shieldEl.innerHTML = `🛡️ <strong>लाइव डेटा व सुरक्षित भाव सक्रिय ✓</strong>${dtBadge}`;
     }
 
     const agLive = $('ag-guard-live');
@@ -1616,19 +1623,20 @@
     const w = state.overview.weather;
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
+    const lfs = state.overview.liveFeedStatus || {};
+    const allMandi = state.overview.mandiBhav || [];
+    const liveTop = (allMandi.filter(x => x && x.isLive).length ? allMandi.filter(x => x && x.isLive) : allMandi).slice(0, 4);
 
-    const gHome = state.overview.agentGuard;
     root.innerHTML = `
-      <div id="live-agent-shield" class="notice-badge" style="margin-bottom:14px;background:#f0fdf4;border-left-color:#15803d;color:#14532d;">
-        🛡️ <strong>लाइव 1-सेकंड AI सुरक्षा व सही-भाव जांच${gHome ? ` (#${escapeHtml(gHome.checksRun)} • ${escapeHtml(gHome.lastCheckedAt || '')})` : ''}:</strong>
-        ${gHome ? escapeHtml(gHome.lastAutoHealSummary || gHome.status) : 'पूरी वेबसाइट की हर 1 सेकंड में 100% सत्यापन निगरानी सक्रिय है।'}
+      <div id="live-agent-shield" class="notice-badge mk-trust-pill" style="margin-bottom:12px;">
+        🛡️ <strong>लाइव सरकारी भाव व योजनाएं सक्रिय ✓</strong>${lfs.agmarknetReportedDate ? ` • Agmarknet (${escapeHtml(lfs.agmarknetReportedDate)})` : ''}
       </div>
       <div class="home-split">
         <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:center;">
           <div>
             <span class="badge">${u.aiSubscribed ? '✅ ' + escapeHtml(T('aiActiveBadge')) + (u.aiSubscriptionDaysLeft ? ` (${escapeHtml(u.aiSubscriptionDaysLeft)} दिन शेष)` : '') : '🌾 ' + escapeHtml(T('farmerAccount'))}</span>
-            <h2 style="color:var(--forest);font-size:24px;margin-top:8px;">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)} ${escapeHtml(T('ji'))}</h2>
-            <p style="color:var(--muted);font-size:14px;margin-top:4px;">
+            <h2 style="color:var(--forest);font-size:23px;margin-top:8px;">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)} ${escapeHtml(T('ji'))}</h2>
+            <p style="color:var(--muted);font-size:13.5px;margin-top:4px;">
               📍 ${formatUserAddress(u, true)}
             </p>
           </div>
@@ -1639,26 +1647,44 @@
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div>
                 <div style="font-size:13px;opacity:0.9;">⛅ ${escapeHtml(w.locationName || [u.village, u.district].filter(Boolean).join(', '))}</div>
-                <div style="font-size:34px;font-weight:900;">${escapeHtml(w.today.temp)}</div>
-                <div style="font-size:14px;">${escapeHtml(D(w.today.condition))}</div>
+                <div style="font-size:32px;font-weight:900;">${escapeHtml(w.today.temp)}</div>
+                <div style="font-size:13.5px;">${escapeHtml(D(w.today.condition))}</div>
               </div>
-              <div style="text-align:right;font-size:13px;">
+              <div style="text-align:right;font-size:12.5px;line-height:1.55;">
                 <div>💧 ${T('humidity')}: ${escapeHtml(w.today.humidity)}</div>
                 <div>🌧️ ${T('rainChance')}: ${escapeHtml(w.today.rainChance)}</div>
                 <div>🌬️ ${escapeHtml(w.today.wind)}</div>
               </div>
             </div>
-            <div style="margin-top:10px;font-size:12px;background:rgba(255,255,255,0.14);padding:8px 10px;border-radius:10px;">
+            <div style="margin-top:8px;font-size:12px;background:rgba(255,255,255,0.14);padding:7px 10px;border-radius:10px;">
               🌱 ${escapeHtml(D(w.today.advisory))}
             </div>
           ` : `
             <div>
-              <div style="font-size:14px;font-weight:800;">⛅ लाइव मौसम</div>
-              <div style="font-size:13px;opacity:0.92;margin-top:6px;">${escapeHtml((w && w.source) || 'मौसम लोड नहीं हो सका — अपना जिला चुनकर लाइव मौसम देखें।')}</div>
+              <div style="font-size:14px;font-weight:800;">⛅ आज का मौसम</div>
+              <div style="font-size:13px;opacity:0.92;margin-top:6px;">जिला चुनकर मौसम देखें →</div>
             </div>
           `}
         </div>
       </div>
+
+      ${liveTop.length ? `
+        <div class="home-rate-strip">
+          <div class="home-rate-head">
+            <strong>📊 आज के ताज़ा भाव</strong>
+            <button type="button" class="btn btn-outline btn-sm home-jump" data-view="mandi" style="min-height:32px;padding:4px 10px;font-size:12.5px;">सभी देखें →</button>
+          </div>
+          <div class="home-rate-grid">
+            ${liveTop.map(it => `
+              <button type="button" class="home-rate-chip home-jump" data-view="mandi">
+                <span class="home-rate-crop">${escapeHtml(String(D(it.crop)).split('(')[0].trim())}</span>
+                <strong class="home-rate-val">₹${escapeHtml(it.modal)}</strong>
+                <span class="home-rate-unit">/${escapeHtml(T('quintalShort'))}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
 
       <div class="promo-grid">
         <button class="promo-card home-jump" data-view="mandi">
@@ -1672,14 +1698,14 @@
           <img src="/images/store.jpg" alt="Store" loading="lazy" decoding="async" />
           <div class="promo-overlay">
             <h3>🛒 ${T('store')}</h3>
-            <p>${T('storeSub')}</p>
+            <p>खाद, दवाई व पास की दुकान</p>
           </div>
         </button>
         <button class="promo-card home-jump" data-view="ai-doctor">
           <img src="/images/doctor.jpg" alt="AI Crop Doctor" loading="lazy" decoding="async" />
           <div class="promo-overlay">
             <h3>📸 ${T('aiDoctor')}</h3>
-            <p>${T('aiDoctorSub')}</p>
+            <p>फोटो से फसल रोग व इलाज (₹1)</p>
           </div>
         </button>
       </div>
@@ -1687,27 +1713,27 @@
       <div class="menu-grid">
         <button class="menu-tile home-jump" data-view="home-sell">
           <div class="tile-icon-box">📞</div>
-          <div><div class="tile-title">${T('homeSell')}</div><div class="tile-sub">${T('homeSellSub')}</div></div>
+          <div class="tile-text"><div class="tile-title">${T('homeSell')}</div><div class="tile-sub">घर बैठे फसल बेचें</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="sell-anytime">
           <div class="tile-icon-box">🚜</div>
-          <div><div class="tile-title">${T('sellAnytime')}</div><div class="tile-sub">${T('sellAnytimeSub')}</div></div>
+          <div class="tile-text"><div class="tile-title">${T('sellAnytime')}</div><div class="tile-sub">सीधी फसल बोली लगाएं</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="yojana">
           <div class="tile-icon-box">🏛️</div>
-          <div><div class="tile-title">${T('yojana')}</div><div class="tile-sub">${T('yojanaSub')}</div></div>
+          <div class="tile-text"><div class="tile-title">${T('yojana')}</div><div class="tile-sub">PM-KISAN, बीमा व ऋण</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="subsidy">
           <div class="tile-icon-box">💰</div>
-          <div><div class="tile-title">${T('subsidy')}</div><div class="tile-sub">सरकारी पोर्टल लिंक व पात्रता जानकारी</div></div>
+          <div class="tile-text"><div class="tile-title">${T('subsidy')}</div><div class="tile-sub">ट्रैक्टर, सोलर व खाद छूट</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="guide">
           <div class="tile-icon-box">🌿</div>
-          <div><div class="tile-title">${T('guide')}</div><div class="tile-sub">${T('guideSub')}</div></div>
+          <div class="tile-text"><div class="tile-title">${T('guide')}</div><div class="tile-sub">फसल व पशु रोग इलाज</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="weather">
           <div class="tile-icon-box">⛅</div>
-          <div><div class="tile-title">${T('weather')}</div><div class="tile-sub">${T('weatherSub')}</div></div>
+          <div class="tile-text"><div class="tile-title">${T('weather')}</div><div class="tile-sub">7 दिन का मौसम</div></div>
         </button>
       </div>
     `;
@@ -1756,53 +1782,57 @@
     };
 
     mountEl.innerHTML = `
-      <div class="notice-badge" style="margin-bottom:12px;">
-        🌾 भारत के सभी <strong>${meta.totalStates || 36} राज्य</strong>, <strong>${meta.totalDistricts || 782}+ जिले</strong> व ब्लॉक मंडियाँ + <strong>${meta.totalGlobalMandis || 26} प्रमुख विश्व कृषि मंडियाँ (कुल ${meta.totalMandis || 961}+ मंडियाँ)</strong> — देखें कौन-सी मंडी <strong>क्या खरीदती है</strong> और <strong>100% सत्यापित भाव (₹/क्विंटल)</strong> क्या है।
-        ${(!opts.isAdmin && (u.district || u.state)) ? `<button type="button" class="btn btn-primary btn-sm mk-mandi-my-loc" style="margin-left:8px;margin-top:4px;">📍 मेरे जिले (${escapeHtml(u.district || u.state)}) की मंडियाँ देखें</button>` : ''}
+      <div class="notice-badge mk-mandi-live-banner" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#f0fdf4;border-left-color:#15803d;color:#14532d;">
+        <span class="mk-mandi-live-text">🏛️ भारत सरकार Agmarknet लाइव भाव</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${(!opts.isAdmin && (u.district || u.state)) ? `<button type="button" class="btn btn-outline btn-sm mk-mandi-my-loc" style="min-height:34px;padding:5px 10px;">📍 ${escapeHtml(u.district || u.state)}</button>` : ''}
+          <button type="button" class="btn btn-primary btn-sm mk-mandi-live-refresh" style="min-height:34px;padding:5px 10px;">🔄 ताज़ा करें</button>
+        </div>
       </div>
-      <div class="form-grid mandi-filter-grid" style="margin-bottom:10px;">
+      <div class="form-grid mandi-filter-grid" style="margin-bottom:8px;">
         <div>
-          <label>मंडी, देश, जिला, ब्लॉक या फसल खोजें</label>
-          <input class="mk-mandi-search" id="${opts.isAdmin ? 'adm-exp-search' : 'mandi-search'}" type="text" placeholder="🔍 जैसे आष्टा, सीहोर, इंदौर, लासलगांव, सोयाबीन, शिकागो..." />
+          <label>🔍 मंडी या फसल खोजें</label>
+          <input class="mk-mandi-search" id="${opts.isAdmin ? 'adm-exp-search' : 'mandi-search'}" type="text" placeholder="जैसे: इंदौर, सीहोर, गेहूँ, प्याज, सोयाबीन..." />
         </div>
         <div>
-          <label>राज्य चुनें (सभी ${meta.totalStates || 36})</label>
+          <label>राज्य (${meta.totalStates || 36})</label>
           <select class="mk-mandi-state" id="${opts.isAdmin ? 'adm-exp-state' : 'mandi-state'}">${stOptionsHtml()}</select>
         </div>
         <div>
-          <label>जिला चुनें (सभी ${meta.totalDistricts || 782}+)</label>
+          <label>जिला</label>
           <select class="mk-mandi-district" id="${opts.isAdmin ? 'adm-exp-district' : 'mandi-district'}"><option value="">-- सभी जिले --</option></select>
         </div>
-        <div>
-          <label>मंडी क्षेत्र / आकार</label>
-          <select class="mk-mandi-tier" id="${opts.isAdmin ? 'adm-exp-tier' : 'mandi-tier'}">
-            <option value="">सभी मंडियाँ (भारत + विश्व)</option>
-            <option value="major">🏛️ बड़ी मुख्य जिला मंडी (भारत)</option>
-            <option value="sub">🏘️ छोटी / उप-मंडी (ब्लॉक व कस्बा)</option>
-            <option value="global">🌍 विश्व की प्रमुख कृषि मंडियाँ (Global Hubs)</option>
-          </select>
-        </div>
-        <div>
-          <label>फसल श्रेणी</label>
-          <select class="mk-mandi-category" id="${opts.isAdmin ? 'adm-exp-category' : 'mandi-category'}">
-            <option value="">${escapeHtml(T('allCategories'))}</option>
-            ${(meta.categories || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
-          </select>
-        </div>
       </div>
-      <div class="mk-mandi-subcenters hidden" style="margin-bottom:12px;"></div>
-      <div class="notice-badge mk-mandi-live-banner" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#f0fdf4;border-left-color:#15803d;color:#14532d;">
-        <span class="mk-mandi-live-text">⏳ भारत सरकार Agmarknet लाइव डेटा जांचा जा रहा है...</span>
-        <button type="button" class="btn btn-primary btn-sm mk-mandi-live-refresh">🔄 अभी लाइव भाव लाएं</button>
-      </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+      <details class="mk-mini-details" style="margin-bottom:10px;">
+        <summary>⚙️ और फ़िल्टर (बड़ी/छोटी मंडी या फसल श्रेणी)</summary>
+        <div class="form-grid" style="margin-top:8px;">
+          <div>
+            <label>मंडी प्रकार</label>
+            <select class="mk-mandi-tier" id="${opts.isAdmin ? 'adm-exp-tier' : 'mandi-tier'}">
+              <option value="">सभी मंडियाँ</option>
+              <option value="major">🏛️ बड़ी मुख्य मंडी</option>
+              <option value="sub">🏘️ छोटी / उप-मंडी</option>
+              <option value="global">🌍 विश्व मंडियाँ</option>
+            </select>
+          </div>
+          <div>
+            <label>फसल श्रेणी</label>
+            <select class="mk-mandi-category" id="${opts.isAdmin ? 'adm-exp-category' : 'mandi-category'}">
+              <option value="">${escapeHtml(T('allCategories'))}</option>
+              ${(meta.categories || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </details>
+      <div class="mk-mandi-subcenters hidden" style="margin-bottom:10px;"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary btn-sm mk-mandi-mode-yards">🏛️ मंडी-वार खरीद व भाव</button>
-          <button type="button" class="btn btn-outline btn-sm mk-mandi-mode-crops">📊 फसल-वार सभी भाव</button>
+          <button type="button" class="btn btn-primary btn-sm mk-mandi-mode-yards">🏛️ मंडी के अनुसार</button>
+          <button type="button" class="btn btn-outline btn-sm mk-mandi-mode-crops">📊 फसल के अनुसार</button>
         </div>
         <span class="badge mk-mandi-count-badge">लोड हो रहा है...</span>
       </div>
-      <div class="mk-mandi-live-govt hidden" style="margin-bottom:12px;"></div>
+      <div class="mk-mandi-live-govt hidden" style="margin-bottom:10px;"></div>
       <div class="cards-grid mk-mandi-cards" id="${opts.isAdmin ? 'adm-exp-cards' : 'mandi-cards'}"></div>
     `;
 
@@ -1888,15 +1918,11 @@
       const lfs = lfsOverride || state.overview.liveFeedStatus || {};
       if (!liveBannerText) return;
       const dtText = lfs.agmarknetReportedDate
-        ? `🏛️ <strong>भारत सरकार Agmarknet लाइव भाव (${escapeHtml(lfs.agmarknetReportedDate)})</strong>`
-        : '🏛️ <strong>भारत सरकार Agmarknet लाइव मंडी डेटा</strong>';
-      const cntText = lfs.liveCropsCount ? ` • ✅ <strong>${escapeHtml(lfs.liveCropsCount)}</strong> फसलों के वास्तविक दैनिक भाव सक्रिय` : '';
-      const syncText = lfs.lastLiveSyncAt ? ` • 🕒 सिंक: ${escapeHtml(lfs.lastLiveSyncAt)}` : '';
-      const fxText = lfs.globalFxUsdInr ? ` • 💱 USD/INR: ₹${escapeHtml(lfs.globalFxUsdInr)}` : '';
-      const modeHint = lfs.dataGovConfigured
-        ? ' (जिला चुनते ही मंडी-वार APMC रसीदें भी दिखती हैं)'
-        : ' (भारत स्तर APMC औसत लाइव; मंडी-वार स्थानीय रेट के लिए 🔍 लाइव Google / e-NAM या Admin Data.gov कुंजी देखें)';
-      liveBannerText.innerHTML = `${dtText}${cntText}${syncText}${fxText}<div style="font-size:11.5px;color:#166534;margin-top:2px;">${escapeHtml(modeHint)}</div>`;
+        ? `🏛️ <strong>Agmarknet लाइव (${escapeHtml(lfs.agmarknetReportedDate)})</strong>`
+        : '🏛️ <strong>Agmarknet लाइव भाव</strong>';
+      const cntText = lfs.liveCropsCount ? ` • ${escapeHtml(lfs.liveCropsCount)} फसलें` : '';
+      const subText = lfs.dataGovConfigured ? ' • जिला-वार मंडी बोली चालू ✓' : '';
+      liveBannerText.innerHTML = `${dtText}${cntText}${subText}`;
     };
 
     const renderMandisList = (mandis, totalMatched, liveGovt = []) => {
@@ -1976,15 +2002,15 @@
               </table>
             </div>
             ${hasMore ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-mcrops">🔽 सभी ${prices.length} फसलों के भाव देखें</button>` : ''}
-            <div>
-              <div style="font-size:12px;font-weight:700;color:var(--forest);margin-bottom:4px;">🧺 यह मंडी क्या-क्या खरीदती है (${escapeHtml(m.cropsCount || prices.length)} प्रमुख फसलें):</div>
-              <div class="mandi-crop-strip">
+            <details class="mk-mini-details">
+              <summary>🧺 मंडी की फसलें (${escapeHtml(m.cropsCount || prices.length)})</summary>
+              <div class="mandi-crop-strip" style="margin-top:6px;">
                 ${(m.cropsBought || []).map(c => `<button type="button" class="mandi-crop-pill mandi-filter-crop" data-crop="${escapeHtml(String(c).split('(')[0].trim())}">${escapeHtml(D(c))}</button>`).join('')}
               </div>
-            </div>
+            </details>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:12px;">
-              <a href="https://www.google.com/search?q=${encodeURIComponent(m.mandi + ' ' + m.district + ' ' + m.state + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 लाइव Google भाव</a>
-              <a href="https://enam.gov.in/web/trade_data_view" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 e-NAM पोर्टल</a>
+              <a href="https://www.google.com/search?q=${encodeURIComponent(m.mandi + ' ' + m.district + ' ' + m.state + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 लाइव Google</a>
+              <a href="https://enam.gov.in/web/trade_data_view" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 e-NAM</a>
             </div>
           </div>
         `;
@@ -2124,27 +2150,23 @@
     const T = k => window.t(k, state.lang);
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`📊 ${T('mandiTitle')} (${meta.totalMandis || 935}+ छोटी-बड़ी मंडियाँ • ${meta.totalStates || 36} राज्य • ${meta.totalDistricts || 782}+ जिले)`)}
+        ${backHeader(`📊 ${T('mandi')}`)}
+        <div id="kissan-mandi-explorer"></div>
         ${mspList.length ? `
-          <details style="background:#f0fdf4;border:1.5px solid var(--leaf);border-radius:12px;padding:12px 14px;margin-bottom:14px;">
-            <summary style="cursor:pointer;font-weight:800;color:var(--forest);font-size:15px;">
-              📋 पूरी सरकारी MSP तालिका 2026–27 व रबी 2027–28 (${mspList.length} प्रमुख फसलें + गन्ना FRP — CCEA/CACP अधिकृत)
-            </summary>
-            <p style="font-size:12px;color:var(--muted);margin:8px 0;">भारत सरकार (CCEA) द्वारा घोषित न्यूनतम समर्थन मूल्य (₹ प्रति क्विंटल) — नीचे सभी मंडियों के लाइव भाव भी उपलब्ध हैं:</p>
-            <div class="table-wrap">
+          <details class="mk-tool-drawer" style="margin-top:14px;">
+            <summary>📋 सरकारी MSP रेट लिस्ट (${mspList.length} प्रमुख फसलें)</summary>
+            <div class="table-wrap" style="margin-top:8px;">
               <table>
                 <thead>
-                  <tr><th>फसल</th><th>श्रेणी</th><th>मौसम</th><th>सरकारी MSP (₹/क्विंटल)</th><th>पिछला MSP</th><th>विशेष विवरण</th></tr>
+                  <tr><th>फसल</th><th>मौसम</th><th>सरकारी MSP</th><th>पिछला MSP</th></tr>
                 </thead>
                 <tbody>
                   ${mspList.map(r => `
                     <tr>
                       <td><strong>${escapeHtml(r.crop)}</strong></td>
-                      <td><span class="badge">${escapeHtml(r.category)}</span></td>
                       <td>${escapeHtml(r.season)}</td>
                       <td style="font-weight:800;color:var(--green-dark);">₹${escapeHtml(r.msp)}</td>
                       <td style="color:var(--muted);">₹${escapeHtml(r.mspPrev)}</td>
-                      <td style="font-size:12px;">${escapeHtml(r.note || '')}</td>
                     </tr>
                   `).join('')}
                 </tbody>
@@ -2152,7 +2174,6 @@
             </div>
           </details>
         ` : ''}
-        <div id="kissan-mandi-explorer"></div>
       </div>
     `;
     bindBack();
@@ -2278,22 +2299,36 @@
   }
 
   function renderSchemeUpdatesBox(updates, syncedAt, refreshBtnId) {
+    const cnt = Array.isArray(updates) ? updates.length : 0;
     return `
-      <div class="card" style="background:#f0fdf4;border:1.5px solid var(--leaf);margin-bottom:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <div>
-            <strong style="color:var(--forest);">🆕 समय-समय पर ताज़ा सरकारी योजना व सब्सिडी अपडेट्स</strong>
-            <div style="font-size:12px;color:var(--muted);">अंतिम सिंक: ${escapeHtml(syncedAt || 'लाइव')}</div>
-          </div>
-          <button type="button" id="${escapeHtml(refreshBtnId)}" class="btn btn-gold btn-sm">🔄 नई योजनाएं अभी ताज़ा करें</button>
+      <details class="mk-tool-drawer" style="margin-bottom:12px;">
+        <summary style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <span>🆕 ताज़ा सरकारी समाचार${cnt ? ` (${cnt})` : ''}</span>
+          <span style="font-size:11.5px;color:var(--muted);font-weight:600;">${escapeHtml(syncedAt || 'लाइव')}</span>
+        </summary>
+        <div style="margin-top:8px;">
+          <button type="button" id="${escapeHtml(refreshBtnId)}" class="btn btn-gold btn-sm" style="margin-bottom:8px;">🔄 समाचार ताज़ा करें</button>
+          ${cnt ? `
+            <ul style="padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:5px;">
+              ${updates.slice(0, 5).map(u => `<li><a href="${escapeHtml(safeHttpUrl(u.url))}" target="_blank" rel="noopener" style="color:var(--green-dark);font-weight:700;">${escapeHtml(u.title)}</a> <span style="color:var(--muted);">(${escapeHtml(u.publishedAt)})</span></li>`).join('')}
+            </ul>
+          ` : '<div style="font-size:13px;color:var(--muted);">ताज़ा समाचार देखने के लिए ऊपर बटन दबाएं।</div>'}
         </div>
-        ${(updates && updates.length) ? `
-          <ul style="padding-left:18px;margin-top:8px;font-size:13px;display:flex;flex-direction:column;gap:5px;">
-            ${updates.slice(0, 5).map(u => `<li><a href="${escapeHtml(safeHttpUrl(u.url))}" target="_blank" rel="noopener" style="color:var(--green-dark);font-weight:700;">${escapeHtml(u.title)}</a> <span style="color:var(--muted);">(${escapeHtml(u.publishedAt)})</span></li>`).join('')}
-          </ul>
-        ` : '<div style="font-size:13px;color:var(--muted);margin-top:6px;">सरकारी पोर्टल अपडेट्स सिंक करने के लिए ऊपर "ताज़ा करें" बटन दबाएं।</div>'}
-      </div>
+      </details>
     `;
+  }
+
+  function renderPaginatedCards(list, limit, box, renderCardFn, moreId, moreText) {
+    const slice = list.slice(0, limit);
+    box.innerHTML = slice.map(renderCardFn).join('') || '<p style="color:var(--muted);">कोई जानकारी नहीं मिली।</p>';
+    if (list.length > limit) {
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'grid-column:1 / -1;text-align:center;margin-top:4px;';
+      wrap.innerHTML = `<button type="button" id="${moreId}" class="btn btn-outline btn-sm">🔽 ${moreText} (${list.length - limit} और)</button>`;
+      box.appendChild(wrap);
+      return wrap.querySelector('#' + moreId);
+    }
+    return null;
   }
 
   function renderYojanaView(root) {
@@ -2302,21 +2337,22 @@
     const D = v => window.tData(v, state.lang);
     const categories = [...new Set(yojanas.map(y => y.category).filter(Boolean))];
     const regions = [...new Set(yojanas.map(y => y.region || '🇮🇳 भारत (केंद्रीय)').filter(Boolean))];
+    let yojanaLimit = 12;
 
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`🏛️ ${T('yojanaTitle')} (${yojanas.length} भारत व विश्व योजनाएं)`)}
+        ${backHeader(`🏛️ ${T('yojana')} (${yojanas.length})`)}
         <div id="yojana-live-updates">
           ${renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-yojanas')}
         </div>
-        <div class="form-grid" style="margin-bottom:14px;">
-          <input id="yojana-search" type="text" placeholder="🔍 योजना, राज्य, विश्व कार्यक्रम या लाभ खोजें (जैसे: किसान, बीमा, सोलर, FAO, EU, USDA)" />
+        <div class="form-grid" style="margin-bottom:12px;">
+          <input id="yojana-search" type="text" placeholder="🔍 योजना खोजें (PM-KISAN, बीमा, सोलर...)" />
           <select id="yojana-cat">
-            <option value="">सभी श्रेणियाँ (${escapeHtml(yojanas.length)})</option>
+            <option value="">सभी प्रकार (${escapeHtml(yojanas.length)})</option>
             ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
           </select>
           <select id="yojana-region">
-            <option value="">सभी क्षेत्र (भारत + राज्य + विश्व)</option>
+            <option value="">सभी क्षेत्र</option>
             ${regions.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}
           </select>
         </div>
@@ -2334,36 +2370,27 @@
         (!reg || (y.region || '🇮🇳 भारत (केंद्रीय)') === reg) &&
         (!q || `${y.name} ${y.region || ''} ${y.category || ''} ${y.benefit} ${y.eligibility || ''} ${(y.documents || []).join(' ')}`.toLowerCase().includes(q))
       );
-      $('yojana-cards').innerHTML = list.map(y => `
+      const moreBtn = renderPaginatedCards(list, yojanaLimit, $('yojana-cards'), y => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             ${y.category ? `<span class="badge">${escapeHtml(y.category)}</span>` : '<span></span>'}
-            <span class="badge" style="background:#eff6ff;color:#1e3a8a;">${escapeHtml(y.region || '🇮🇳 भारत (केंद्रीय)')}</span>
+            <span class="badge" style="background:#eff6ff;color:#1e3a8a;">${escapeHtml(y.region || '🇮🇳 भारत')}</span>
           </div>
-          <strong style="font-size:18px;color:var(--green-dark);">${escapeHtml(D(y.name))}</strong>
+          <strong style="font-size:17px;color:var(--green-dark);">${escapeHtml(D(y.name))}</strong>
           <p style="font-size:14px;">${escapeHtml(D(y.benefit))}</p>
-          ${y.eligibility ? `<div style="font-size:13px;color:var(--forest);"><strong>✅ पात्रता:</strong> ${escapeHtml(y.eligibility)}</div>` : ''}
-          <div style="font-size:14px;background:#f9fafb;padding:8px;border-radius:8px;">
-            <div>📅 <strong>${escapeHtml(T('startDate'))}:</strong> ${escapeHtml(D(y.startDate))}</div>
-            <div>⏳ <strong>${escapeHtml(T('endDate'))}:</strong> ${escapeHtml(D(y.endDate))}</div>
-          </div>
-          <div style="font-size:14px;">
-            <strong>📄 ${escapeHtml(T('reqDocs'))}:</strong>
-            <ul style="padding-left:18px;margin-top:4px;">
-              ${(y.documents || []).map(d => `<li>${escapeHtml(D(d))}</li>`).join('')}
-            </ul>
-          </div>
-          ${(y.steps && y.steps.length) ? `
-            <div style="font-size:13px;background:#f0fdf4;padding:10px;border-radius:10px;border-left:3px solid var(--leaf);">
-              <strong style="color:var(--forest);">📋 ${escapeHtml(T('howToApplyLbl'))}</strong>
-              <div style="margin-top:5px;display:flex;flex-direction:column;gap:4px;">
-                ${y.steps.map(st => `<div>${escapeHtml(st)}</div>`).join('')}
-              </div>
+          <details class="mk-mini-details">
+            <summary>📄 पात्रता, कागज़ व आवेदन तरीका</summary>
+            <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
+              ${y.eligibility ? `<div><strong>✅ पात्रता:</strong> ${escapeHtml(y.eligibility)}</div>` : ''}
+              <div>📅 ${escapeHtml(T('startDate'))}: ${escapeHtml(D(y.startDate))} • ⏳ ${escapeHtml(T('endDate'))}: ${escapeHtml(D(y.endDate))}</div>
+              <div><strong>📄 ${escapeHtml(T('reqDocs'))}:</strong> ${(y.documents || []).map(D).join(', ')}</div>
+              ${(y.steps && y.steps.length) ? `<div style="background:#f0fdf4;padding:8px;border-radius:8px;">${y.steps.map(st => `<div>${escapeHtml(st)}</div>`).join('')}</div>` : ''}
             </div>
-          ` : ''}
-          <a href="${escapeHtml(safeHttpUrl(y.officialUrl))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 ${escapeHtml(T('openOfficialSite'))}</a>
+          </details>
+          <a href="${escapeHtml(safeHttpUrl(y.officialUrl))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 वेबसाइट खोलें</a>
         </div>
-      `).join('') || '<p style="color:var(--muted);">कोई योजना नहीं मिली।</p>';
+      `, 'btn-more-yojana', 'और योजनाएं दिखाएं');
+      if (moreBtn) moreBtn.addEventListener('click', () => { yojanaLimit += 12; drawYojanas(); });
     };
 
     const bindRefreshBtn = () => {
@@ -2401,22 +2428,19 @@
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
     const regions = [...new Set(subs.map(s => s.region || '🇮🇳 भारत (केंद्रीय / राज्य)').filter(Boolean))];
+    let subLimit = 12;
 
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`💰 ${T('subsidyTitle')} (${subs.length} भारत व विश्व सब्सिडी)`)}
+        ${backHeader(`💰 ${T('subsidy')} (${subs.length})`)}
         <div id="sub-live-updates">
           ${renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-subsidies')}
         </div>
 
-        <div class="notice-badge" style="margin-bottom:14px;">
-          ℹ️ <strong>आधिकारिक जानकारी:</strong> भारत (केंद्र व सभी राज्यों) तथा विश्व स्तर की प्रमुख कृषि सब्सिडी के नियम व दस्तावेज़ नीचे देखें और सीधे <strong>आधिकारिक सरकारी/अंतरराष्ट्रीय पोर्टल लिंक</strong> पर सुरक्षित आवेदन करें।
-        </div>
-
-        <div class="form-grid" style="margin-bottom:14px;">
-          <input id="sub-search" type="text" placeholder="🔍 सब्सिडी खोजें (जैसे: ट्रैक्टर, सोलर, ड्रिप, खाद, FAO, कार्बन, Polyhouse)" />
+        <div class="form-grid" style="margin-bottom:12px;">
+          <input id="sub-search" type="text" placeholder="🔍 सब्सिडी खोजें (ट्रैक्टर, सोलर, ड्रिप, खाद...)" />
           <select id="sub-region">
-            <option value="">सभी क्षेत्र (${escapeHtml(subs.length)} सब्सिडी)</option>
+            <option value="">सभी क्षेत्र (${escapeHtml(subs.length)})</option>
             ${regions.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}
           </select>
         </div>
@@ -2433,33 +2457,26 @@
         (!reg || (s.region || '🇮🇳 भारत (केंद्रीय / राज्य)') === reg) &&
         (!q || `${s.name} ${s.category} ${s.region || ''} ${s.benefit} ${(s.documents || []).join(' ')}`.toLowerCase().includes(q))
       );
-      $('sub-cards').innerHTML = filtered.map(s => `
-            <div class="item-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span class="badge">${escapeHtml(D(s.category))}</span>
-                <span class="badge" style="background:#eff6ff;color:#1e3a8a;">${escapeHtml(s.region || '🇮🇳 भारत (केंद्रीय / राज्य)')}</span>
-                <span class="badge" style="background:var(--gold-soft);color:#92400e;">${escapeHtml(s.percentGeneral)}%–${escapeHtml(s.percentSmall)}%</span>
-              </div>
-              <strong style="font-size:17px;color:var(--forest);">${escapeHtml(D(s.name))}</strong>
-              <p style="font-size:14px;">${escapeHtml(D(s.benefit))}</p>
-              <div style="font-size:13px;">⏳ <strong>${escapeHtml(T('lastDateLbl'))}:</strong> ${escapeHtml(D(s.lastDate))}</div>
-              <div style="font-size:13px;">
-                <strong>📄 ${escapeHtml(T('reqDocs'))}:</strong>
-                <ul style="padding-left:18px;margin-top:4px;">
-                  ${s.documents.map(d => `<li>${escapeHtml(D(d))}</li>`).join('')}
-                </ul>
-              </div>
-              ${(s.steps && s.steps.length) ? `
-                <div style="font-size:13px;background:#f0fdf4;padding:10px;border-radius:10px;border-left:3px solid var(--leaf);">
-                  <strong style="color:var(--forest);">📋 ${escapeHtml(T('howToApplyLbl'))}</strong>
-                  <div style="margin-top:5px;display:flex;flex-direction:column;gap:4px;">
-                    ${s.steps.map(st => `<div>${escapeHtml(st)}</div>`).join('')}
-                  </div>
-                </div>
-              ` : ''}
-              <a href="${escapeHtml(safeHttpUrl(s.officialUrl))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 ${escapeHtml(T('openOfficialSite'))}</a>
+      const moreBtn = renderPaginatedCards(filtered, subLimit, $('sub-cards'), s => `
+        <div class="item-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="badge">${escapeHtml(D(s.category))}</span>
+            <span class="badge" style="background:var(--gold-soft);color:#92400e;">${escapeHtml(s.percentGeneral)}%–${escapeHtml(s.percentSmall)}% छूट</span>
+          </div>
+          <strong style="font-size:17px;color:var(--forest);">${escapeHtml(D(s.name))}</strong>
+          <p style="font-size:14px;">${escapeHtml(D(s.benefit))}</p>
+          <details class="mk-mini-details">
+            <summary>📄 जरूरी कागज़ व आवेदन तरीका</summary>
+            <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;font-size:13px;">
+              <div>🗺️ क्षेत्र: ${escapeHtml(s.region || '🇮🇳 भारत')} • ⏳ ${escapeHtml(D(s.lastDate))}</div>
+              <div><strong>📄 ${escapeHtml(T('reqDocs'))}:</strong> ${s.documents.map(D).join(', ')}</div>
+              ${(s.steps && s.steps.length) ? `<div style="background:#f0fdf4;padding:8px;border-radius:8px;">${s.steps.map(st => `<div>${escapeHtml(st)}</div>`).join('')}</div>` : ''}
             </div>
-          `).join('') || '<p style="color:var(--muted);">कोई सब्सिडी नहीं मिली।</p>';
+          </details>
+          <a href="${escapeHtml(safeHttpUrl(s.officialUrl))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🌐 आधिकारिक पोर्टल खोलें</a>
+        </div>
+      `, 'btn-more-subs', 'और सब्सिडी दिखाएं');
+      if (moreBtn) moreBtn.addEventListener('click', () => { subLimit += 12; drawSubs(); });
     };
     $('sub-search').addEventListener('input', drawSubs);
     $('sub-region').addEventListener('change', drawSubs);
@@ -2768,11 +2785,13 @@
     const T = k => window.t(k, state.lang);
     const D = v => window.tData(v, state.lang);
     const crops = [...new Set(guides.map(g => g.crop).filter(Boolean))];
+    let guideLimit = 12;
+
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`🌿 ${T('guideTitle')} (${guides.length} फसल व पशु रोग समाधान + संपूर्ण खेती गाइड)`)}
-        <div class="form-grid" style="margin-bottom:14px;">
-          <input id="guide-search" type="text" placeholder="🔍 फसल, पशु या रोग खोजें (जैसे: गेहूँ, धान, गाय, थनैला, झुलसा, माहू)" />
+        ${backHeader(`🌿 ${T('guide')} (${guides.length})`)}
+        <div class="form-grid" style="margin-bottom:12px;">
+          <input id="guide-search" type="text" placeholder="🔍 फसल, पशु या बीमारी खोजें (गेहूँ, धान, गाय, झुलसा...)" />
           <select id="guide-crop">
             <option value="">सभी फसलें व पशुधन (${escapeHtml(crops.length)})</option>
             ${crops.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
@@ -2781,34 +2800,32 @@
         <div id="guide-cards" class="cards-grid"></div>
 
         ${(handbook.cropSeasons && handbook.cropSeasons.length) || (handbook.soilSampleSteps && handbook.soilSampleSteps.length) ? `
-          <hr style="border:none;border-top:1px solid var(--line);margin:20px 0 14px;" />
-          <h3 style="color:var(--forest);margin-bottom:10px;">📚 संपूर्ण भारतीय खेती मार्गदर्शिका (किसान को कहीं और जाने की ज़रूरत नहीं)</h3>
-          <div class="cards-grid">
+          <div style="margin-top:16px;display:flex;flex-direction:column;gap:10px;">
             ${handbook.soilSampleSteps && handbook.soilSampleSteps.length ? `
-              <div class="item-card" style="background:#f0fdf4;border-color:var(--leaf);">
-                <strong style="font-size:16px;color:var(--forest);">🌱 मिट्टी जांच (Soil Health Card) के लिए खेत से सैंपल लेने की 100% सही विधि</strong>
-                <div style="font-size:13px;display:flex;flex-direction:column;gap:6px;margin-top:6px;">
+              <details class="mk-tool-drawer">
+                <summary>🌱 मिट्टी जांच के लिए सैंपल लेने का तरीका</summary>
+                <div style="font-size:13px;display:flex;flex-direction:column;gap:6px;margin-top:8px;">
                   ${handbook.soilSampleSteps.map(s => `<div>${escapeHtml(s)}</div>`).join('')}
                 </div>
-              </div>
+              </details>
             ` : ''}
             ${handbook.cropSeasons && handbook.cropSeasons.length ? `
-              <div class="item-card" style="background:#fefce8;border-color:var(--gold);">
-                <strong style="font-size:16px;color:#854d0e;">📅 भारत की 3 मुख्य फसल ऋतुएं व बुवाई-कटाई चक्र</strong>
-                <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
+              <details class="mk-tool-drawer">
+                <summary>📅 खरीफ, रबी व जायद फसल समय-सारणी</summary>
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
                   ${handbook.cropSeasons.map(cs => `
-                    <div style="background:#fff;padding:8px 10px;border-radius:8px;border:1px solid #fde68a;font-size:13px;">
+                    <div style="background:#fff;padding:8px 10px;border-radius:8px;border:1px solid #e7e0d3;font-size:13px;">
                       <strong style="color:var(--forest);">${escapeHtml(cs.season)}</strong> • बुवाई: ${escapeHtml(cs.sowing)} • कटाई: ${escapeHtml(cs.harvest)}<br />
-                      <span style="color:var(--muted);">मुख्य फसलें: ${escapeHtml(cs.mainCrops)}</span>
+                      <span style="color:var(--muted);">${escapeHtml(cs.mainCrops)}</span>
                     </div>
                   `).join('')}
                 </div>
-              </div>
+              </details>
             ` : ''}
             ${handbook.helplines && handbook.helplines.length ? `
-              <div class="item-card" style="background:#eff6ff;border-color:#93c5fd;">
-                <strong style="font-size:16px;color:#1e3a8a;">📞 सरकारी टोल-फ्री किसान व शिकायत हेल्पलाइन (100% मुफ्त)</strong>
-                <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
+              <details class="mk-tool-drawer">
+                <summary>📞 सरकारी मुफ्त किसान हेल्पलाइन नंबर</summary>
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
                   ${handbook.helplines.map(h => `
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:7px 10px;border-radius:8px;border:1px solid #dbeafe;flex-wrap:wrap;">
                       <span style="font-size:13px;font-weight:600;">${escapeHtml(h.label)}</span>
@@ -2816,7 +2833,7 @@
                     </div>
                   `).join('')}
                 </div>
-              </div>
+              </details>
             ` : ''}
           </div>
         ` : ''}
@@ -2831,21 +2848,19 @@
         (!crop || g.crop === crop) &&
         (!q || `${g.crop} ${g.season || ''} ${g.whenOccurs || ''} ${g.disease} ${g.symptoms} ${g.solution}`.toLowerCase().includes(q))
       );
-      $('guide-cards').innerHTML = list.map(g => `
+      const moreBtn = renderPaginatedCards(list, guideLimit, $('guide-cards'), g => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span style="font-size:32px;">${escapeHtml(g.emoji)}</span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <span class="badge">${escapeHtml(D(g.crop))}</span>
-              ${g.season ? `<span class="badge" style="background:var(--gold-soft);color:#92400e;">${escapeHtml(g.season)}</span>` : ''}
-            </div>
+            <span style="font-size:28px;">${escapeHtml(g.emoji)}</span>
+            <span class="badge">${escapeHtml(D(g.crop))}</span>
           </div>
-          <strong style="font-size:18px;color:var(--danger);">${escapeHtml(D(g.disease))}</strong>
-          ${g.whenOccurs ? `<div style="font-size:13px;background:#fff8e1;padding:7px 9px;border-radius:8px;border-left:3px solid #f59e0b;">⏰ <strong>कब होती है:</strong> ${escapeHtml(g.whenOccurs)}</div>` : ''}
-          <p style="font-size:14px;"><strong>🔍 ${escapeHtml(T('symptoms'))}:</strong> ${escapeHtml(D(g.symptoms))}</p>
-          <p style="font-size:14px;color:var(--green-dark);background:#f0fdf4;padding:8px 10px;border-radius:8px;"><strong>💊 ${escapeHtml(T('treatment'))}:</strong> ${escapeHtml(D(g.solution))}</p>
+          <strong style="font-size:17px;color:var(--danger);">${escapeHtml(D(g.disease))}</strong>
+          <p style="font-size:13.5px;"><strong>🔍 लक्षण:</strong> ${escapeHtml(D(g.symptoms))}</p>
+          <p style="font-size:13.5px;color:var(--green-dark);background:#f0fdf4;padding:8px 10px;border-radius:8px;"><strong>💊 इलाज:</strong> ${escapeHtml(D(g.solution))}</p>
+          ${g.whenOccurs ? `<div style="font-size:12px;color:var(--muted);">⏰ ${escapeHtml(g.whenOccurs)}</div>` : ''}
         </div>
-      `).join('') || '<p style="color:var(--muted);">कोई रोग जानकारी नहीं मिली।</p>';
+      `, 'btn-more-guide', 'और रोग जानकारी दिखाएं');
+      if (moreBtn) moreBtn.addEventListener('click', () => { guideLimit += 12; drawGuides(); });
     };
 
     $('guide-search').addEventListener('input', drawGuides);
@@ -2931,16 +2946,22 @@
     const D = v => window.tData(v, state.lang);
     const categories = [...new Set(products.map(p => p.category))];
 
+    let storeLimit = 24;
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`🏪 ${T('storeTitle')} (${products.length}+)`)}
-        <div class="notice-badge">
-          📍 अपना स्थान चुनकर देखें कि खाद, दवाई, बीज व यंत्र <strong>आपके पास किस असली दुकान या सरकारी केंद्र</strong> पर मिलेंगे। (हम केवल MeraKhet सत्यापित दुकानें, स्थानीय मंडी और Google Maps / सरकारी केंद्र दिखाते हैं — गलत या नकली दुकान नहीं।)
+        ${backHeader(`🏪 ${T('store')} (${products.length}+)`)}
+
+        <div class="form-grid" style="margin-bottom:12px;">
+          <input id="store-search" type="text" placeholder="🔍 खाद, दवाई, बीज या चारा खोजें (यूरिया, DAP...)" />
+          <select id="store-cat">
+            <option value="">${escapeHtml(T('allCategories'))}</option>
+            ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
+          </select>
         </div>
 
-        <div class="card" style="background:#f0fdf4;border:1.5px solid var(--leaf);margin-bottom:16px;">
-          <h3 style="margin-bottom:10px;color:var(--forest);">📍 अपने आस-पास की दुकान / मंडी केंद्र चुनें</h3>
-          <div class="form-grid" style="margin-bottom:10px;">
+        <details class="mk-tool-drawer" style="margin-bottom:12px;" open>
+          <summary>📍 पास की खाद-दवाई दुकान व सरकारी केंद्र खोजें</summary>
+          <div class="form-grid" style="margin-top:10px;margin-bottom:10px;">
             <div>
               <label for="store-state">${escapeHtml(T('state'))}</label>
               <select id="store-state"></select>
@@ -2952,60 +2973,54 @@
             <div>
               <label for="store-village-select">${escapeHtml(T('villageLbl'))}</label>
               <select id="store-village-select"></select>
-              <input id="store-village" class="hidden" type="text" maxlength="60" placeholder="अपने गाँव/कस्बे का नाम लिखें" style="margin-top:8px;" />
+              <input id="store-village" class="hidden" type="text" maxlength="60" placeholder="गाँव का नाम लिखें" style="margin-top:8px;" />
             </div>
             <div style="display:flex;align-items:flex-end;">
-              <button type="button" id="btn-store-find-loc" class="btn btn-primary btn-block">🔍 मेरे आस-पास की दुकानें खोजें</button>
+              <button type="button" id="btn-store-find-loc" class="btn btn-primary btn-block">🔍 पास की दुकान खोजें</button>
             </div>
           </div>
-          <div id="store-nearby-results" style="margin-top:12px;">
-            <p style="font-size:13px;color:var(--muted);">⏳ आपके क्षेत्र की वास्तविक दुकानें व सरकारी केंद्र लोड हो रहे हैं...</p>
+          <div id="store-nearby-results" style="margin-top:10px;">
+            <p style="font-size:13px;color:var(--muted);">⏳ आस-पास के केंद्र लोड हो रहे हैं...</p>
           </div>
-        </div>
+        </details>
 
-        <h3 style="margin:12px 0 8px;">🛒 खेती व पशुपालन का पूरा सामान + ICAR मात्रा + सरकारी/बाज़ार सही दाम</h3>
-        <div id="store-dose-panel" class="card" style="background:#fefce8;border:1.5px solid var(--gold);margin-bottom:14px;">
-          <strong style="color:#854d0e;font-size:15px;">⚖️ मेरे खेत के लिए खाद-दवाई मात्रा व टंकी गणित (ICAR मानक)</strong>
-          <div class="form-grid" style="margin-top:8px;">
-            <div>
-              <label for="store-dose-item">सामान चुनें</label>
-              <select id="store-dose-item">
-                <option value="urea">यूरिया 45 kg (₹266.50 MRP — 2.5 बोरी/एकड़ कुल)</option>
-                <option value="dap">DAP 18-46-0 (50 kg ₹1,350 MRP — 1.1 बोरी/एकड़)</option>
-                <option value="npk">NPK 12-32-16 / 10-26-26 (₹1,720 — 1 बोरी/एकड़)</option>
-                <option value="nano_urea">नैनो यूरिया 500 ml (₹225 MRP — 1 बोतल/एकड़)</option>
-                <option value="nano_dap">नैनो DAP 500 ml (₹600 MRP — 1 बोतल/एकड़)</option>
-                <option value="zinc">जिंक सल्फेट 33% (8 kg/एकड़)</option>
-                <option value="sulphur">सल्फर 90% WDG (3 kg/एकड़)</option>
-                <option value="gypsum">जिप्सम मिट्टी सुधार (200 kg/एकड़)</option>
-                <option value="herbicide">पेंडिमेथालिन 30% EC खरपतवारनाशी (1.2 L/एकड़)</option>
-                <option value="insecticide">इमिडाक्लोप्रिड 17.8% SL (100 ml/एकड़)</option>
-                <option value="chlorpy">क्लोरपायरीफॉस+साइपरमेथ्रिन (400 ml/एकड़)</option>
-              </select>
+        <details class="mk-tool-drawer" style="margin-bottom:14px;">
+          <summary>⚖️ खेत के लिए खाद-दवाई की सही मात्रा हिसाब (ICAR)</summary>
+          <div id="store-dose-panel" style="margin-top:10px;">
+            <div class="form-grid">
+              <div>
+                <label for="store-dose-item">सामान चुनें</label>
+                <select id="store-dose-item">
+                  <option value="urea">यूरिया 45 kg (₹266.50 MRP — 2.5 बोरी/एकड़)</option>
+                  <option value="dap">DAP 18-46-0 (50 kg ₹1,350 MRP — 1.1 बोरी/एकड़)</option>
+                  <option value="npk">NPK 12-32-16 / 10-26-26 (₹1,720 — 1 बोरी/एकड़)</option>
+                  <option value="nano_urea">नैनो यूरिया 500 ml (₹225 — 1 बोतल/एकड़)</option>
+                  <option value="nano_dap">नैनो DAP 500 ml (₹600 — 1 बोतल/एकड़)</option>
+                  <option value="zinc">जिंक सल्फेट 33% (8 kg/एकड़)</option>
+                  <option value="sulphur">सल्फर 90% WDG (3 kg/एकड़)</option>
+                  <option value="gypsum">जिप्सम मिट्टी सुधार (200 kg/एकड़)</option>
+                  <option value="herbicide">पेंडिमेथालिन 30% EC खरपतवार (1.2 L/एकड़)</option>
+                  <option value="insecticide">इमिडाक्लोप्रिड 17.8% SL कीटनाशक (100 ml/एकड़)</option>
+                  <option value="chlorpy">क्लोरपायरीफॉस+साइपर इल्ली (400 ml/एकड़)</option>
+                </select>
+              </div>
+              <div>
+                <label for="store-dose-area">जमीन का क्षेत्रफल</label>
+                <input id="store-dose-area" type="number" min="0.25" max="500" step="0.25" value="1" />
+              </div>
+              <div>
+                <label for="store-dose-unit">इकाई</label>
+                <select id="store-dose-unit">
+                  <option value="acre">एकड़ (Acre)</option>
+                  <option value="pukka_bigha">पक्का बीघा (~0.625 एकड़)</option>
+                  <option value="kachcha_bigha">कच्चा बीघा (~0.33 एकड़)</option>
+                </select>
+              </div>
             </div>
-            <div>
-              <label for="store-dose-area">जमीन का क्षेत्रफल</label>
-              <input id="store-dose-area" type="number" min="0.25" max="500" step="0.25" value="1" />
-            </div>
-            <div>
-              <label for="store-dose-unit">इकाई चुनें</label>
-              <select id="store-dose-unit">
-                <option value="acre">एकड़ (Acre)</option>
-                <option value="pukka_bigha">पक्का बीघा (~0.625 एकड़)</option>
-                <option value="kachcha_bigha">कच्चा बीघा (~0.33 एकड़)</option>
-              </select>
-            </div>
+            <div id="store-dose-result" style="margin-top:8px;background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #fde68a;font-size:13px;color:var(--ink);"></div>
           </div>
-          <div id="store-dose-result" style="margin-top:8px;background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #fde68a;font-size:13px;color:var(--ink);"></div>
-        </div>
+        </details>
 
-        <div class="form-grid" style="margin-bottom:14px;">
-          <input id="store-search" type="text" placeholder="🔍 सामान, फसल, रोग या गाय-भैंस खोजें (जैसे: यूरिया, DAP, कपास, चारा, थनैला)" />
-          <select id="store-cat">
-            <option value="">${escapeHtml(T('allCategories'))}</option>
-            ${categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(D(c))}</option>`).join('')}
-          </select>
-        </div>
         <div id="store-cards" class="cards-grid"></div>
       </div>
     `;
@@ -3053,34 +3068,21 @@
         const checklist = res.shopChecklist || [];
         box.innerHTML = `
           ${res.selectedProduct ? `
-            <div class="notice-badge" style="margin-bottom:10px;background:#fef3c7;color:#78350f;border-left-color:#d97706;">
-              🔍 चुना गया सामान: <strong>${escapeHtml(res.selectedProduct.name)}</strong> (दाम: ₹${escapeHtml(res.selectedProduct.price)}${res.selectedProduct.priceType ? ' • ' + escapeHtml(res.selectedProduct.priceType) : ''})
-              ${res.selectedProduct.dosage ? `<div style="margin-top:4px;font-size:12px;">⚖️ सही मात्रा: ${escapeHtml(res.selectedProduct.dosage)}</div>` : ''}
-              <button type="button" id="btn-clear-store-prod" class="btn btn-outline btn-sm" style="margin-top:6px;">✕ सभी सामान देखें</button>
+            <div class="notice-badge" style="margin-bottom:8px;background:#fef3c7;color:#78350f;border-left-color:#d97706;">
+              🔍 <strong>${escapeHtml(res.selectedProduct.name)}</strong> (₹${escapeHtml(res.selectedProduct.price)})
+              <button type="button" id="btn-clear-store-prod" class="btn btn-outline btn-sm" style="margin-left:8px;min-height:30px;padding:3px 8px;">✕ हटाएं</button>
             </div>
           ` : ''}
-          ${res.fairPricePolicy && res.fairPricePolicy.referencePrice ? `
-            <div class="notice-badge" style="margin-bottom:10px;background:#fefce8;color:#713f12;border-left-color:#ca8a04;">
-              ⚖️ <strong>कम बनाम ज्यादा भाव सुरक्षा (${escapeHtml(res.selectedProduct ? res.selectedProduct.name : 'मानक')})</strong>:
-              सरकारी/बाज़ार मानक <strong>₹${escapeHtml(res.fairPricePolicy.referencePrice)}</strong> •
-              सुरक्षित सही सीमा <strong>₹${escapeHtml(res.fairPricePolicy.minSafePrice)} – ₹${escapeHtml(res.fairPricePolicy.maxFairPrice)}</strong>।
-              <div style="font-size:12px;margin-top:3px;">${escapeHtml(res.fairPricePolicy.farmerRule)}</div>
-            </div>
-          ` : `
-            <div class="notice-badge" style="margin-bottom:10px;background:#fefce8;color:#713f12;border-left-color:#ca8a04;">
-              ⚖️ <strong>कम बनाम ज्यादा भाव सुरक्षा:</strong> ${escapeHtml((res.fairPricePolicy && res.fairPricePolicy.farmerRule) || '70%–100% सही सीमा के अंदर सबसे किफायती सत्यापित दुकान चुनें; बहुत सस्ते नकली माल व MRP से ज्यादा दाम से बचें।')}
-            </div>
-          `}
-          ${res.honestNotice ? `
-            <div class="notice-badge" style="margin-bottom:12px;background:#eff6ff;color:#1e3a8a;border-left-color:#2563eb;">
-              ${escapeHtml(res.honestNotice)}
-            </div>
-          ` : ''}
-          ${checklist.length ? `
-            <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;">
-              <strong style="color:var(--forest);">✅ दुकान पर खरीदते समय 3 ज़रूरी जांच:</strong>
-              ${checklist.map(c => `<div style="margin-top:4px;">${escapeHtml(c)}</div>`).join('')}
-            </div>
+          ${(res.fairPricePolicy || res.honestNotice || checklist.length) ? `
+            <details class="mk-mini-details" style="margin-bottom:10px;">
+              <summary>ℹ️ सही दाम सीमा व दुकान जांच नियम देखें</summary>
+              <div style="margin-top:8px;font-size:12.5px;display:flex;flex-direction:column;gap:6px;">
+                ${res.fairPricePolicy && res.fairPricePolicy.referencePrice ? `<div>⚖️ मानक दाम: <strong>₹${escapeHtml(res.fairPricePolicy.referencePrice)}</strong> (सुरक्षित सीमा ₹${escapeHtml(res.fairPricePolicy.minSafePrice)}–₹${escapeHtml(res.fairPricePolicy.maxFairPrice)})</div>` : ''}
+                ${res.fairPricePolicy && res.fairPricePolicy.farmerRule ? `<div>${escapeHtml(res.fairPricePolicy.farmerRule)}</div>` : ''}
+                ${res.honestNotice ? `<div>${escapeHtml(res.honestNotice)}</div>` : ''}
+                ${checklist.map(c => `<div>• ${escapeHtml(c)}</div>`).join('')}
+              </div>
+            </details>
           ` : ''}
           ${shops.length ? `
             <h4 style="margin:8px 0;color:var(--forest);">🏪 आपके क्षेत्र की सत्यापित दवाई / खाद / बीज दुकानें (${shops.length})</h4>
@@ -3221,26 +3223,34 @@
           (p.crops || '').toLowerCase().includes(q) ||
           (p.dosage || '').toLowerCase().includes(q))
       );
-      $('store-cards').innerHTML = filtered.map(p => `
+      const moreBtn = renderPaginatedCards(filtered, storeLimit, $('store-cards'), p => `
         <div class="item-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <span class="badge">${escapeHtml(D(p.category))}${p.subType ? ' • ' + escapeHtml(D(p.subType)) : ''}</span>
-            <span style="font-size:28px;">${escapeHtml(p.emoji)}</span>
+            <span class="badge">${escapeHtml(D(p.category))}</span>
+            <span style="font-size:26px;">${escapeHtml(p.emoji)}</span>
           </div>
           <strong style="font-size:16px;">${escapeHtml(D(p.name))}</strong>
-          ${p.use ? `<div style="font-size:13px;color:var(--forest);">🌱 ${escapeHtml(D(p.use))}</div>` : ''}
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="price-big store-live-price" data-pid="${escapeHtml(p.id)}">₹${escapeHtml(p.price)}</span>
             ${p.priceType ? `<span class="badge" style="background:#dcfce7;color:#14532d;font-size:11px;">${escapeHtml(p.priceType)}</span>` : ''}
           </div>
-          ${p.crops ? `<div style="font-size:12px;color:#1e3a8a;">🌾 <strong>उपयोगी फसल/पशु:</strong> ${escapeHtml(p.crops)}</div>` : ''}
-          ${p.dosage ? `<div style="font-size:12px;background:#f0fdf4;padding:6px 8px;border-radius:8px;color:var(--green-dark);">⚖️ <strong>सही मात्रा:</strong> ${escapeHtml(p.dosage)}</div>` : ''}
-          ${p.whenToUse ? `<div style="font-size:12px;color:#78350f;background:#fff8e1;padding:5px 8px;border-radius:8px;">⏰ <strong>कब डालें:</strong> ${escapeHtml(p.whenToUse)}</div>` : ''}
-          ${p.safetyTip ? `<div style="font-size:12px;color:#991b1b;">⚠️ ${escapeHtml(p.safetyTip)}</div>` : ''}
-          <div style="font-size:12px;color:var(--muted);">🏪 ${escapeHtml(p.availabilityHint || 'नज़दीकी खाद-दवाई केंद्र / मंडी दुकान')}</div>
-          <button type="button" class="btn btn-primary btn-sm find-shop-btn" data-id="${escapeHtml(p.id)}">📍 मेरे आस-पास कहाँ मिलेगा?</button>
+          ${p.use ? `<div style="font-size:13px;color:var(--forest);">🌱 ${escapeHtml(D(p.use))}</div>` : ''}
+          ${(p.crops || p.dosage || p.whenToUse || p.safetyTip) ? `
+            <details class="mk-mini-details">
+              <summary>📖 मात्रा, उपयोग व सावधानी देखें</summary>
+              <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;font-size:12px;">
+                ${p.crops ? `<div>🌾 <strong>फसल/पशु:</strong> ${escapeHtml(p.crops)}</div>` : ''}
+                ${p.dosage ? `<div style="color:var(--green-dark);">⚖️ <strong>मात्रा:</strong> ${escapeHtml(p.dosage)}</div>` : ''}
+                ${p.whenToUse ? `<div style="color:#78350f;">⏰ <strong>कब डालें:</strong> ${escapeHtml(p.whenToUse)}</div>` : ''}
+                ${p.safetyTip ? `<div style="color:#991b1b;">⚠️ ${escapeHtml(p.safetyTip)}</div>` : ''}
+                <div style="color:var(--muted);">🏪 ${escapeHtml(p.availabilityHint || 'खाद-दवाई केंद्र')}</div>
+              </div>
+            </details>
+          ` : ''}
+          <button type="button" class="btn btn-primary btn-sm find-shop-btn" data-id="${escapeHtml(p.id)}">📍 पास की दुकान देखें</button>
         </div>
-      `).join('') || '<p>कोई सामान नहीं मिला।</p>';
+      `, 'btn-more-store', 'और सामान दिखाएं');
+      if (moreBtn) moreBtn.addEventListener('click', () => { storeLimit += 24; drawProducts(); });
 
       $('store-cards').querySelectorAll('.find-shop-btn').forEach(b => {
         b.addEventListener('click', () => {
@@ -3274,10 +3284,9 @@
     const D = v => window.tData(v, state.lang);
     root.innerHTML = `
       <div class="card">
-        ${backHeader(`📞 ${T('homeSellTitle')} (${traders.length})`)}
-        <p style="margin-bottom:8px;color:var(--muted);">${T('homeSellDesc')} (यहाँ केवल वास्तविक लॉगिन किए हुए व्यापारी ही दिखते हैं)</p>
+        ${backHeader(`📞 ${T('homeSell')} (${traders.length})`)}
         <div class="notice-badge" style="margin-bottom:12px;background:#fefce8;color:#713f12;border-left-color:#ca8a04;">
-          ⚖️ <strong>फसल बिक्री में कम बनाम ज्यादा भाव सुरक्षा:</strong> बेचते समय हमेशा सरकारी <strong>MSP / मंडी भाव से बराबर या अधिक</strong> देने वाले <strong>✅ एडमिन सत्यापित व्यापारी</strong> को चुनें — असामान्य रूप से ऊँचे लालच या कम MSP भाव पर बिना तौल पर्ची व पक्का भुगतान तय किए माल न दें।
+          ⚖️ केवल <strong>सत्यापित व्यापारी</strong> चुनें और मंडी भाव से मिलाकर पक्की तौल पर्ची लें।
         </div>
         ${traders.length ? `
           <div class="form-grid" style="margin-bottom:14px;">
@@ -3410,31 +3419,21 @@
             </div>
             ${payCfg.liveReady ? `
               <div class="notice-badge" style="font-size:13px;">
-                🔒 <strong>सुरक्षित ऑनलाइन पेमेंट (${escapeHtml(providerLabel)}):</strong> ₹1 (1 महीने की वैधता) का भुगतान PhonePe, Google Pay, Paytm, BHIM UPI, QR कोड या क्रेडिट/डेबिट कार्ड से करें।
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0 14px;">
-                <span class="badge">📱 PhonePe / GPay / Paytm</span>
-                <span class="badge">📷 UPI QR कोड</span>
-                <span class="badge">💳 क्रेडिट / डेबिट कार्ड</span>
-                <span class="badge">🏦 नेट बैंकिंग</span>
+                🔒 UPI (PhonePe, GPay, Paytm, QR) या कार्ड से सुरक्षित ₹1 भुगतान करें।
               </div>
               <button type="button" id="btn-pay-gateway" class="btn btn-gold btn-block" style="font-size:17px;padding:13px;">
-                🔒 ₹1 भुगतान करें — 1 महीना वैध (${escapeHtml(providerLabel)})
+                🔒 ₹1 दें और 1 महीने चालू करें
               </button>
               <button type="button" id="btn-sync-payment" class="btn btn-outline btn-block ${pendingOrd ? '' : 'hidden'}" style="margin-top:10px;">
                 🔄 पिछला भुगतान स्थिति जांचें ${pendingOrd ? `(${escapeHtml(pendingOrd.orderId)})` : ''}
               </button>
             ` : `
               <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:14px;color:#7f1d1d;font-size:14px;">
-                <strong>🔴 लाइव UPI / कार्ड पेमेंट गेटवे (Razorpay / Cashfree) अभी सेट नहीं है</strong>
-                <p style="margin-top:8px;line-height:1.6;">
-                  असली ₹1 UPI (PhonePe, GPay, Paytm, QR) और क्रेडिट/डेबिट कार्ड भुगतान के लिए सिस्टम एडमिन को
-                  <strong>पेमेंट सेटिंग</strong> या Vercel Environment Variables में Razorpay
-                  <code>Key ID + Key Secret</code> या Cashfree <code>App ID + Secret Key</code> जोड़ना होगा।
-                </p>
+                <strong>🔴 ऑनलाइन पेमेंट अभी सेटअप हो रहा है</strong>
+                <p style="margin-top:6px;">कृपया थोड़ी देर बाद प्रयास करें या ऊपर "दोबारा जांचें" दबाएं।</p>
               </div>
               <button type="button" id="btn-refresh-paycfg" class="btn btn-outline btn-block" style="margin-top:12px;">
-                🔄 पेमेंट गेटवे स्थिति दोबारा जांचें
+                🔄 दोबारा जांचें
               </button>
             `}
           </div>
