@@ -11,8 +11,8 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/images/icon-192.png" />
   <link rel="icon" type="image/png" href="/images/icon-192.png" />
-  <link rel="preload" as="style" href="/styles.css?v=20261220b" />
-  <link rel="stylesheet" href="/styles.css?v=20261220b" />
+  <link rel="preload" as="style" href="/styles.css?v=20261220c" />
+  <link rel="stylesheet" href="/styles.css?v=20261220c" />
 </head>
 <body>
   <header class="topbar">
@@ -58,36 +58,49 @@
     <section class="hero-banner">
       <img src="/images/hero-farm.jpg" alt="भारतीय किसान और लहलहाती फसल" fetchpriority="high" decoding="async" />
       <div class="hero-overlay">
+        <span class="hero-kisan-pill">🌾 भारत का सरल किसान पोर्टल</span>
         <h2 data-i18n="heroTitle">गाँव से मंडी तक, हर किसान का भरोसेमंद साथी</h2>
-        <p data-i18n="heroSub">ताज़ा मंडी भाव • मौसम व योजनाएं • फसल डॉक्टर</p>
+        <p data-i18n="heroSub">ताज़ा मंडी भाव • मौसम व योजनाएं • फसल डॉक्टर • नज़दीकी दुकान</p>
+        <div class="hero-feature-pills">
+          <span>📊 935+ मंडी भाव</span>
+          <span>⛅ गाँव मौसम</span>
+          <span>📸 AI रोग जांच</span>
+          <span>🏛️ योजना व सब्सिडी</span>
+        </div>
       </div>
     </section>
 
-    <!-- PROMINENT FRONT-SCREEN APP INSTALL BANNER -->
+    <!-- SLIM APP INSTALL STRIP -->
     <section id="install-app-card" class="install-app-card" aria-label="मेरा खेत ऐप इंस्टॉल करें">
       <div class="install-app-row">
         <div class="install-app-brand">
-          <img src="/images/icon-192.png" alt="मेरा खेत ऐप आइकन" width="52" height="52" class="install-app-icon" />
+          <img src="/images/icon-192.png" alt="मेरा खेत ऐप आइकन" width="44" height="44" class="install-app-icon" />
           <div>
-            <h3 class="install-app-title">मेरा खेत (MeraKhet) ऐप <span id="install-ready-badge" class="install-badge hidden">⚡ 1-क्लिक तैयार</span></h3>
-            <p class="install-app-sub">मोबाइल स्क्रीन पर जोड़ें — 1 टैप में तेज़ खुलेगा।</p>
+            <h3 class="install-app-title">मेरा खेत (MeraKhet) ऐप <span id="install-ready-badge" class="install-badge hidden">⚡ तैयार</span></h3>
+            <p class="install-app-sub">फोन पर जोड़ें — 1 टैप में तेज़ खुलेगा</p>
           </div>
         </div>
         <div class="install-app-actions">
-          <button id="btn-install-app" type="button" class="btn-install-cta">📲 अभी ऐप इंस्टॉल करें (Install App)</button>
+          <button id="btn-install-app" type="button" class="btn-install-cta">📲 ऐप इंस्टॉल करें</button>
           <button id="btn-install-dismiss" type="button" class="install-close-btn" aria-label="इंस्टॉल बैनर छुपाएं" title="बंद करें">✕</button>
         </div>
       </div>
       <div id="install-app-help" class="install-app-help hidden"></div>
     </section>
 
+    <!-- LANDING OPENING LAYOUT (AUTH + FARMER PREVIEW SHOWCASE) -->
+    <div id="landing-grid" class="landing-grid">
     <!-- AUTH SECTION -->
     <section id="auth-section" class="auth-wrapper">
-      <div class="card">
+      <div class="card auth-card-clean">
+        <div class="auth-welcome-head">
+          <h3>🙏 नमस्ते किसान भाई / व्यापारी जी</h3>
+          <p>आगे बढ़ने के लिए लॉगिन करें या 10 सेकंड में नया खाता बनाएं</p>
+        </div>
         <!-- SIGN IN / SIGN UP MODE SWITCH -->
         <div id="auth-mode-tabs" class="role-tabs mode-tabs">
-          <button type="button" id="mode-signup" class="role-tab active">📝 <span data-i18n="signUpTab">नया खाता (Sign Up)</span></button>
-          <button type="button" id="mode-signin" class="role-tab">🔐 <span data-i18n="signInTab">साइन इन (Sign In)</span></button>
+          <button type="button" id="mode-signin" class="role-tab active">🔐 <span data-i18n="signInTab">साइन इन (लॉगिन)</span></button>
+          <button type="button" id="mode-signup" class="role-tab">📝 <span data-i18n="signUpTab">नया खाता बनाएं</span></button>
         </div>
 
         <div id="auth-role-tabs" class="role-tabs">
@@ -128,8 +141,8 @@
           <button type="button" id="btn-retry-turnstile" class="btn btn-outline btn-sm hidden" style="margin-top:8px;">🔄 सुरक्षा जांच दोबारा शुरू करें</button>
         </div>
 
-        <!-- PASSWORD SIGN IN FORM (RETURNING USERS) -->
-        <form id="form-signin" class="hidden">
+        <!-- PASSWORD SIGN IN FORM (DEFAULT CLEAN VIEW FOR RETURNING USERS) -->
+        <form id="form-signin">
           <div class="notice-badge"><span data-i18n="signInNote">मोबाइल नंबर और पासवर्ड से लॉगिन करें</span> <strong id="si-role-indicator">(किसान)</strong></div>
           <div class="form-grid">
             <div class="form-full">
@@ -143,7 +156,8 @@
                 <input id="si-password" type="password" minlength="6" maxlength="100" data-i18n-placeholder="signInPasswordPh" placeholder="अपना पासवर्ड डालें" required />
                 <button type="button" class="toggle-pw-btn" data-target="si-password" aria-label="पासवर्ड देखें">👁️</button>
               </div>
-              <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                <button type="button" id="btn-switch-signup" class="link-btn">✨ नया खाता बनाएं</button>
                 <button type="button" id="btn-forgot-password" class="link-btn" data-i18n="forgotPasswordLink">🔑 पासवर्ड भूल गए?</button>
               </div>
             </div>
@@ -216,7 +230,7 @@
         </form>
 
         <!-- KISSAN LOGIN FORM -->
-        <form id="form-kissan">
+        <form id="form-kissan" class="hidden">
           <div class="notice-badge" data-i18n="kissanOnlyNote">🌾 नया किसान खाता बनाएं</div>
           <div class="form-grid">
             <div class="form-full">
@@ -392,6 +406,41 @@
       </div>
     </section>
 
+    <!-- FARMER FRIENDLY OPENING SERVICE PREVIEW -->
+    <aside id="kissan-showcase" class="kissan-showcase" aria-label="मेरा खेत किसान सेवाएं">
+      <div class="showcase-head">
+        <h3>🌾 इस वेबसाइट में किसान को क्या-क्या मिलता है?</h3>
+        <p>हर सुविधा सरल हिन्दी और आपकी भाषा में — मोबाइल से 1 क्लिक में चलाएं</p>
+      </div>
+      <div class="showcase-grid">
+        <button type="button" class="showcase-tile js-focus-auth">
+          <span class="sc-ico">📊</span>
+          <div><strong>ताज़ा मंडी भाव</strong><span>जिले व देश की 935+ मंडियाँ</span></div>
+        </button>
+        <button type="button" class="showcase-tile js-focus-auth">
+          <span class="sc-ico">⛅</span>
+          <div><strong>गाँव का मौसम</strong><span>बारिश व 5 दिन की सलाह</span></div>
+        </button>
+        <button type="button" class="showcase-tile sc-gold js-focus-auth">
+          <span class="sc-ico">📸</span>
+          <div><strong>AI फसल डॉक्टर</strong><span>पत्ती की फोटो से रोग इलाज</span></div>
+        </button>
+        <button type="button" class="showcase-tile js-focus-auth">
+          <span class="sc-ico">🛒</span>
+          <div><strong>खाद-दवाई दुकान</strong><span>पास की असली दुकान व मात्रा</span></div>
+        </button>
+        <button type="button" class="showcase-tile js-focus-auth">
+          <span class="sc-ico">🏛️</span>
+          <div><strong>योजना व सब्सिडी</strong><span>PM-KISAN, बीमा व छूट</span></div>
+        </button>
+        <button type="button" class="showcase-tile js-focus-auth">
+          <span class="sc-ico">🚜</span>
+          <div><strong>घर से फसल बेचें</strong><span>सीधे व्यापारी को सही दाम</span></div>
+        </button>
+      </div>
+    </aside>
+    </div>
+
     <!-- SHARED THREE-LINE DRAWER NAVIGATION (FOR ALL LOGGED-IN ROLES) -->
     <div id="nav-backdrop" class="nav-backdrop hidden"></div>
     <nav id="kissan-nav" class="site-nav drawer-closed hidden" aria-label="Main Navigation">
@@ -473,8 +522,17 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script defer src="/india-locations.js?v=20261220b"></script>
-  <script defer src="/i18n.js?v=20261220b"></script>
-  <script defer src="/app.js?v=20261220b"></script>
+  <!-- STICKY MOBILE BOTTOM NAV BAR (LOGGED-IN KISSAN ONLY) -->
+  <nav id="kissan-bottom-bar" class="kissan-bottom-bar hidden" aria-label="त्वरित किसान नेविगेशन">
+    <button type="button" class="kb-tab active" data-view="home"><span>🏠</span><small>होम</small></button>
+    <button type="button" class="kb-tab" data-view="mandi"><span>📊</span><small>मंडी भाव</small></button>
+    <button type="button" class="kb-tab kb-ai" data-view="ai-doctor"><span>📸</span><small>डॉक्टर</small></button>
+    <button type="button" class="kb-tab" data-view="store"><span>🛒</span><small>दुकान</small></button>
+    <button type="button" class="kb-tab" id="kb-menu-btn"><span>☰</span><small>मेनू</small></button>
+  </nav>
+
+  <script defer src="/india-locations.js?v=20261220c"></script>
+  <script defer src="/i18n.js?v=20261220c"></script>
+  <script defer src="/app.js?v=20261220c"></script>
 </body>
 </html>

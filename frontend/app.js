@@ -857,8 +857,8 @@
   }
 
   // Auth tabs
-  // Auth mode (Sign Up vs Sign In) & Role tabs
-  let authMode = 'signup';
+  // Auth mode (Sign Up vs Sign In) & Role tabs — start on compact Sign In so opening screen is calm and welcoming
+  let authMode = 'signin';
   let authRole = 'kissan';
 
   function isAdminRoute() {
@@ -902,6 +902,23 @@
   }
   if ($('mode-signup')) $('mode-signup').addEventListener('click', () => { authMode = 'signup'; if (authRole === 'admin') authRole = 'kissan'; renderAuthForms(); });
   if ($('mode-signin')) $('mode-signin').addEventListener('click', () => { authMode = 'signin'; if (authRole === 'admin') authRole = 'kissan'; renderAuthForms(); });
+  if ($('btn-switch-signup')) {
+    $('btn-switch-signup').addEventListener('click', () => {
+      authMode = 'signup';
+      if (authRole === 'admin') authRole = 'kissan';
+      renderAuthForms();
+      if ($('k-name')) $('k-name').focus();
+    });
+  }
+  document.querySelectorAll('.js-focus-auth').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const box = $('auth-section');
+      if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const targetInp = authMode === 'signup' ? $('k-name') : $('si-phone');
+      if (targetInp) targetInp.focus();
+      showToast('👆 सेवा देखने के लिए ऊपर 10 सेकंड में लॉगिन करें या नया खाता बनाएं!', 4000);
+    });
+  });
   $('tab-kissan').addEventListener('click', () => switchAuthTab('kissan'));
   $('tab-vayapari').addEventListener('click', () => switchAuthTab('vayapari'));
   if ($('btn-admin-back')) {
@@ -1375,7 +1392,10 @@
   function renderRoleHomeDashboard() {
     if (!state.user) return;
     toggleDrawer(false);
-    if (state.user.role === 'kissan') {
+    const isKissan = state.user.role === 'kissan';
+    if ($('kissan-bottom-bar')) $('kissan-bottom-bar').classList.toggle('hidden', !isKissan);
+    document.body.classList.toggle('kissan-logged-in', isKissan);
+    if (isKissan) {
       openView('home', true);
       return;
     }
@@ -1407,11 +1427,15 @@
     if ($('hdr-feedback')) $('hdr-feedback').classList.add('hidden');
     if ($('mandi-ticker')) $('mandi-ticker').classList.add('hidden');
     if ($('main-footer')) $('main-footer').classList.add('hidden');
+    if ($('kissan-bottom-bar')) $('kissan-bottom-bar').classList.add('hidden');
+    document.body.classList.remove('kissan-logged-in');
     if ($('chat-fab')) $('chat-fab').classList.add('hidden');
     if ($('chat-window')) $('chat-window').classList.add('hidden');
     $('kissan-dashboard').classList.add('hidden');
     $('vayapari-dashboard').classList.add('hidden');
     if ($('admin-dashboard')) $('admin-dashboard').classList.add('hidden');
+    if ($('landing-grid')) $('landing-grid').classList.remove('hidden');
+    if ($('kissan-showcase')) $('kissan-showcase').classList.remove('hidden');
     $('auth-section').classList.remove('hidden');
     const heroEl = document.querySelector('.hero-banner');
     if (heroEl) heroEl.classList.remove('hidden');
@@ -1420,7 +1444,7 @@
       window.history.replaceState(null, '', window.location.pathname);
     }
     authRole = 'kissan';
-    authMode = 'signup';
+    authMode = 'signin';
     renderAuthForms();
     loadHumanChallenge();
   });
@@ -1429,6 +1453,8 @@
     state.overview = await api('/api/data/overview');
     removeTurnstileWidget();
     $('auth-section').classList.add('hidden');
+    if ($('kissan-showcase')) $('kissan-showcase').classList.add('hidden');
+    if ($('landing-grid')) $('landing-grid').classList.add('hidden');
     const heroEl = document.querySelector('.hero-banner');
     if (heroEl) heroEl.classList.add('hidden');
     if ($('install-app-card')) $('install-app-card').classList.add('hidden');
@@ -1440,6 +1466,9 @@
     if ($('mandi-ticker')) $('mandi-ticker').classList.remove('hidden');
     if ($('main-footer')) $('main-footer').classList.remove('hidden');
     if ($('chat-fab')) $('chat-fab').classList.remove('hidden');
+    const isKissan = state.user.role === 'kissan';
+    if ($('kissan-bottom-bar')) $('kissan-bottom-bar').classList.toggle('hidden', !isKissan);
+    document.body.classList.toggle('kissan-logged-in', isKissan);
 
     if (state.user.role === 'kissan') {
       $('vayapari-dashboard').classList.add('hidden');
@@ -1663,13 +1692,25 @@
   if ($('btn-menu-close')) $('btn-menu-close').addEventListener('click', () => toggleDrawer(false));
   if ($('nav-backdrop')) $('nav-backdrop').addEventListener('click', () => toggleDrawer(false));
 
-  // Nav bar (Three-line Drawer) clicks for all roles
+  // Nav bar (Three-line Drawer) & Sticky Bottom Bar clicks
   document.querySelectorAll('#kissan-nav .nav-pill[data-view]').forEach(btn => {
     btn.addEventListener('click', () => {
       openView(btn.dataset.view);
       toggleDrawer(false);
     });
   });
+  document.querySelectorAll('#kissan-bottom-bar .kb-tab[data-view]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      openView(btn.dataset.view);
+      toggleDrawer(false);
+    });
+  });
+  if ($('kb-menu-btn')) {
+    $('kb-menu-btn').addEventListener('click', () => {
+      const nav = $('kissan-nav');
+      toggleDrawer(nav ? nav.classList.contains('drawer-closed') : true);
+    });
+  }
   if ($('nav-partner-home')) {
     $('nav-partner-home').addEventListener('click', () => renderRoleHomeDashboard());
   }
@@ -1694,6 +1735,9 @@
     }
     state.currentView = view;
     document.querySelectorAll('#kissan-nav .nav-pill').forEach(b => {
+      b.classList.toggle('active', b.dataset.view === view);
+    });
+    document.querySelectorAll('#kissan-bottom-bar .kb-tab[data-view]').forEach(b => {
       b.classList.toggle('active', b.dataset.view === view);
     });
     const root = $('kissan-main-content');
@@ -1766,52 +1810,37 @@
     const liveTop = (allMandi.filter(x => x && x.isLive).length ? allMandi.filter(x => x && x.isLive) : allMandi).slice(0, 4);
 
     root.innerHTML = `
-      <div id="live-agent-shield" class="notice-badge mk-trust-pill" style="margin-bottom:10px;">
-        🛡️ <strong>लाइव सरकारी भाव व योजनाएं सक्रिय ✓</strong>${lfs.agmarknetReportedDate ? ` • Agmarknet (${escapeHtml(lfs.agmarknetReportedDate)})` : ''}
+      <div class="kissan-hero-card">
+        <div class="kissan-hero-top">
+          <div>
+            <div class="kissan-hero-badges">
+              <span id="live-agent-shield" class="mk-live-chip">🟢 लाइव सरकारी भाव${lfs.agmarknetReportedDate ? ` (${escapeHtml(lfs.agmarknetReportedDate)})` : ''}</span>
+              ${u.aiSubscribed ? `<span class="badge" style="background:#fef3c7;color:#92400e;">✅ ${escapeHtml(T('aiActiveBadge'))}${u.aiSubscriptionDaysLeft ? ` (${escapeHtml(u.aiSubscriptionDaysLeft)} दिन)` : ''}</span>` : ''}
+            </div>
+            <h2 class="kissan-greet">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)} ${escapeHtml(T('ji'))}</h2>
+            <p class="kissan-addr">📍 ${formatUserAddress(u, true)}</p>
+          </div>
+          <button type="button" class="kissan-weather-pill home-jump" data-view="weather">
+            ${w && !w.unavailable && w.today ? `
+              <span class="kw-temp">⛅ ${escapeHtml(w.today.temp)}</span>
+              <span class="kw-cond">${escapeHtml(D(w.today.condition))} • 🌧️ ${escapeHtml(w.today.rainChance)}</span>
+              <span class="kw-link">7 दिन मौसम →</span>
+            ` : `
+              <span class="kw-temp">⛅ आज का मौसम</span>
+              <span class="kw-cond">बारिश व सलाह देखें →</span>
+            `}
+          </button>
+        </div>
+        ${w && !w.unavailable && w.today && w.today.advisory ? `
+          <div class="kissan-advisory-line home-jump" data-view="weather">🌱 <strong>आज की सलाह:</strong> ${escapeHtml(D(w.today.advisory))}</div>
+        ` : ''}
       </div>
 
       <form id="home-ai-form" class="home-ai-bar">
-        <input id="home-ai-input" type="text" maxlength="160" placeholder="🤖 AI किसान सहायक से पूछें (जैसे: सोयाबीन भाव, खाद मात्रा, रोग इलाज)..." />
+        <input id="home-ai-input" type="text" maxlength="160" placeholder="🤖 खेती, भाव, खाद या रोग पूछें (जैसे: गेहूँ भाव, पाला इलाज)..." />
         <button type="submit" class="btn btn-primary btn-sm" style="min-height:40px;white-space:nowrap;">🤖 पूछें</button>
         <button type="button" class="btn btn-gold btn-sm home-jump" data-view="ai-doctor" style="min-height:40px;white-space:nowrap;">📷 फोटो</button>
       </form>
-
-      <div class="home-split">
-        <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:center;">
-          <div>
-            <span class="badge">${u.aiSubscribed ? '✅ ' + escapeHtml(T('aiActiveBadge')) + (u.aiSubscriptionDaysLeft ? ` (${escapeHtml(u.aiSubscriptionDaysLeft)} दिन शेष)` : '') : '🌾 ' + escapeHtml(T('farmerAccount'))}</span>
-            <h2 style="color:var(--forest);font-size:22px;margin-top:6px;">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)} ${escapeHtml(T('ji'))}</h2>
-            <p style="color:var(--muted);font-size:13px;margin-top:3px;">
-              📍 ${formatUserAddress(u, true)}
-            </p>
-          </div>
-        </div>
-
-        <div class="weather-mini home-jump" data-view="weather" style="cursor:pointer;">
-          ${w && !w.unavailable && w.today ? `
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <div>
-                <div style="font-size:12.5px;opacity:0.9;">⛅ ${escapeHtml(w.locationName || [u.village, u.district].filter(Boolean).join(', '))}</div>
-                <div style="font-size:30px;font-weight:900;">${escapeHtml(w.today.temp)}</div>
-                <div style="font-size:13px;">${escapeHtml(D(w.today.condition))}</div>
-              </div>
-              <div style="text-align:right;font-size:12px;line-height:1.5;">
-                <div>💧 ${T('humidity')}: ${escapeHtml(w.today.humidity)}</div>
-                <div>🌧️ ${T('rainChance')}: ${escapeHtml(w.today.rainChance)}</div>
-                <div>🌬️ ${escapeHtml(w.today.wind)}</div>
-              </div>
-            </div>
-            <div style="margin-top:6px;font-size:11.5px;background:rgba(255,255,255,0.14);padding:6px 9px;border-radius:8px;">
-              🌱 ${escapeHtml(D(w.today.advisory))}
-            </div>
-          ` : `
-            <div>
-              <div style="font-size:14px;font-weight:800;">⛅ आज का मौसम</div>
-              <div style="font-size:13px;opacity:0.92;margin-top:4px;">जिला चुनकर मौसम देखें →</div>
-            </div>
-          `}
-        </div>
-      </div>
 
       ${liveTop.length ? `
         <details class="home-rate-strip mk-home-mandi-acc">
@@ -1837,38 +1866,24 @@
         </details>
       ` : ''}
 
-      <div class="promo-grid">
-        <button class="promo-card home-jump" data-view="mandi">
-          <img src="/images/mandi.jpg" alt="Mandi" loading="lazy" decoding="async" />
-          <div class="promo-overlay">
-            <h3>📊 ${T('mandi')}</h3>
-            <p>${T('mandiSub')}</p>
-          </div>
-        </button>
-        <button class="promo-card home-jump" data-view="store">
-          <img src="/images/store.jpg" alt="Store" loading="lazy" decoding="async" />
-          <div class="promo-overlay">
-            <h3>🛒 ${T('store')}</h3>
-            <p>खाद, दवाई व पास की दुकान</p>
-          </div>
-        </button>
-        <button class="promo-card home-jump" data-view="ai-doctor">
-          <img src="/images/doctor.jpg" alt="AI Crop Doctor" loading="lazy" decoding="async" />
-          <div class="promo-overlay">
-            <h3>📸 ${T('aiDoctor')}</h3>
-            <p>फोटो से फसल रोग व इलाज (₹1)</p>
-          </div>
-        </button>
-      </div>
+      <div class="kissan-sec-title">🌾 आपकी सभी खेती सेवाएं</div>
 
-      <div class="menu-grid">
-        <button class="menu-tile home-jump" data-view="home-sell">
-          <div class="tile-icon-box">📞</div>
-          <div class="tile-text"><div class="tile-title">${T('homeSell')}</div><div class="tile-sub">घर बैठे फसल बेचें</div></div>
+      <div class="menu-grid kissan-app-grid">
+        <button class="menu-tile tile-mandi home-jump" data-view="mandi">
+          <div class="tile-icon-box">📊</div>
+          <div class="tile-text"><div class="tile-title">${T('mandi')}</div><div class="tile-sub">जिले व देश के भाव</div></div>
         </button>
-        <button class="menu-tile home-jump" data-view="sell-anytime">
-          <div class="tile-icon-box">🚜</div>
-          <div class="tile-text"><div class="tile-title">${T('sellAnytime')}</div><div class="tile-sub">सीधी फसल बोली लगाएं</div></div>
+        <button class="menu-tile tile-store home-jump" data-view="store">
+          <div class="tile-icon-box">🛒</div>
+          <div class="tile-text"><div class="tile-title">${T('store')}</div><div class="tile-sub">खाद, दवाई व पास दुकान</div></div>
+        </button>
+        <button class="menu-tile tile-ai home-jump" data-view="ai-doctor">
+          <div class="tile-icon-box">📸</div>
+          <div class="tile-text"><div class="tile-title">${T('aiDoctor')}</div><div class="tile-sub">फोटो से फसल इलाज</div></div>
+        </button>
+        <button class="menu-tile tile-weather home-jump" data-view="weather">
+          <div class="tile-icon-box">⛅</div>
+          <div class="tile-text"><div class="tile-title">${T('weather')}</div><div class="tile-sub">बारिश व 5 दिन सलाह</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="yojana">
           <div class="tile-icon-box">🏛️</div>
@@ -1876,17 +1891,22 @@
         </button>
         <button class="menu-tile home-jump" data-view="subsidy">
           <div class="tile-icon-box">💰</div>
-          <div class="tile-text"><div class="tile-title">${T('subsidy')}</div><div class="tile-sub">ट्रैक्टर, सोलर व खाद छूट</div></div>
+          <div class="tile-text"><div class="tile-title">${T('subsidy')}</div><div class="tile-sub">ट्रैक्टर, सोलर व छूट</div></div>
         </button>
-        <button class="menu-tile home-jump" data-view="guide">
-          <div class="tile-icon-box">🌿</div>
-          <div class="tile-text"><div class="tile-title">${T('guide')}</div><div class="tile-sub">फसल व पशु रोग इलाज</div></div>
+        <button class="menu-tile home-jump" data-view="sell-anytime">
+          <div class="tile-icon-box">🚜</div>
+          <div class="tile-text"><div class="tile-title">${T('sellAnytime')}</div><div class="tile-sub">सीधी उपज बिक्री डालें</div></div>
         </button>
-        <button class="menu-tile home-jump" data-view="weather">
-          <div class="tile-icon-box">⛅</div>
-          <div class="tile-text"><div class="tile-title">${T('weather')}</div><div class="tile-sub">7 दिन का मौसम</div></div>
+        <button class="menu-tile home-jump" data-view="home-sell">
+          <div class="tile-icon-box">🤝</div>
+          <div class="tile-text"><div class="tile-title">${T('homeSell')}</div><div class="tile-sub">घर से व्यापारी को बेचें</div></div>
         </button>
       </div>
+
+      <button type="button" class="guide-wide-bar home-jump" data-view="guide">
+        <span class="guide-wide-left">🌿 <strong>${T('guide')}</strong> <span>— फसल, फल, सब्जी व पशु रोग की पूरी देखभाल और इलाज</span></span>
+        <span class="guide-wide-arrow">पढ़ें →</span>
+      </button>
     `;
 
     const homeAiForm = $('home-ai-form');

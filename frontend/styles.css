@@ -142,66 +142,66 @@ img {
 }
 
 .install-app-card {
-  background: linear-gradient(135deg, #0f5132 0%, #14532d 62%, #166534 100%);
-  color: #ffffff;
-  border: 2px solid #fbbf24;
-  border-radius: 18px;
-  padding: 14px 18px;
-  margin: 0 0 18px;
-  box-shadow: 0 8px 24px rgba(15, 81, 50, 0.18);
+  background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
+  color: var(--forest);
+  border: 1.5px solid #86efac;
+  border-radius: 16px;
+  padding: 10px 14px;
+  margin: 0 0 16px;
+  box-shadow: var(--shadow-sm);
 }
 
 .install-app-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .install-app-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex: 1 1 280px;
+  gap: 10px;
+  flex: 1 1 240px;
 }
 
 .install-app-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.85);
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1.5px solid #86efac;
   background: #ffffff;
   flex-shrink: 0;
   object-fit: cover;
 }
 
 .install-app-title {
-  margin: 0 0 3px;
-  font-size: 16.5px;
+  margin: 0 0 2px;
+  font-size: 15px;
   font-weight: 800;
-  color: #ffffff;
+  color: var(--forest);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .install-badge {
-  background: rgba(251, 191, 36, 0.22);
-  color: #fde68a;
-  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
   border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 11.5px;
+  padding: 1px 8px;
+  font-size: 11px;
   font-weight: 800;
 }
 
 .install-app-sub {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: rgba(255, 255, 255, 0.92);
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted);
 }
 
 .install-app-actions {
@@ -211,45 +211,45 @@ img {
 }
 
 .btn-install-cta {
-  background: linear-gradient(135deg, #fbbf24, #f59e0b);
-  color: #1c1917;
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  color: #ffffff;
   border: none;
-  border-radius: 12px;
-  padding: 11px 18px;
-  font-size: 14.5px;
-  font-weight: 900;
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 2px 8px rgba(21, 128, 61, 0.22);
   white-space: nowrap;
   transition: transform 0.15s ease, filter 0.15s ease;
 }
 
 .install-close-btn {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: #ffffff;
+  color: var(--muted);
+  border: 1px solid #d6d3d1;
   border-radius: 10px;
-  width: 36px;
-  height: 36px;
-  font-size: 15px;
+  width: 34px;
+  height: 34px;
+  font-size: 14px;
   font-weight: 800;
   cursor: pointer;
   flex-shrink: 0;
 }
 
 .install-close-btn:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: #f5f5f4;
 }
 
 .install-app-help {
-  margin-top: 12px;
-  padding: 10px 14px;
+  margin-top: 10px;
+  padding: 10px 12px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.24);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  font-size: 13px;
+  background: #ffffff;
+  border: 1px solid #bbf7d0;
+  font-size: 12.5px;
   line-height: 1.55;
-  color: #fef3c7;
+  color: var(--forest);
 }
 
 @media (max-width: 640px) {
@@ -424,10 +424,10 @@ img {
   position: relative;
   border-radius: 20px;
   overflow: hidden;
-  min-height: 190px;
+  min-height: 175px;
   display: flex;
   align-items: flex-end;
-  margin-bottom: 20px;
+  margin-bottom: 14px;
   box-shadow: var(--shadow-md);
   background: linear-gradient(135deg, #14532d, #166534);
 }
@@ -438,27 +438,184 @@ img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: brightness(0.62);
+  filter: brightness(0.68);
 }
 
 .hero-overlay {
   position: relative;
   z-index: 2;
-  padding: 22px 24px;
+  padding: 18px 20px;
   color: #fff;
   width: 100%;
-  background: linear-gradient(0deg, rgba(14, 58, 31, 0.92) 0%, rgba(14, 58, 31, 0.35) 75%, transparent 100%);
+  background: linear-gradient(0deg, rgba(14, 58, 31, 0.94) 0%, rgba(14, 58, 31, 0.45) 75%, transparent 100%);
+}
+
+.hero-kisan-pill {
+  display: inline-block;
+  background: rgba(251, 191, 36, 0.92);
+  color: #1c1917;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  margin-bottom: 6px;
 }
 
 .hero-overlay h2 {
-  font-size: 24px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 900;
   margin-bottom: 4px;
 }
 
 .hero-overlay p {
-  font-size: 14px;
+  font-size: 13.5px;
   color: #ecfdf5;
+}
+
+.hero-feature-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.hero-feature-pills span {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+/* Landing Layout (Opening Screen Showcase + Calm Login) */
+.landing-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.landing-grid .auth-wrapper {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+.auth-card-clean {
+  border: 1.5px solid #d6eadc;
+  box-shadow: var(--shadow-md);
+  margin-bottom: 0;
+}
+
+.auth-welcome-head {
+  margin-bottom: 12px;
+}
+
+.auth-welcome-head h3 {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--forest);
+  margin: 0 0 2px;
+}
+
+.auth-welcome-head p {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0;
+}
+
+.kissan-showcase {
+  background: #ffffff;
+  border: 1.5px solid #e7e0d3;
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.showcase-head h3 {
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--forest);
+  margin: 0 0 3px;
+}
+
+.showcase-head p {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+
+.showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.showcase-tile {
+  background: #f8faf8;
+  border: 1.5px solid #e2ece4;
+  border-radius: 14px;
+  padding: 11px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.showcase-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--leaf);
+  background: #f0fdf4;
+}
+
+.showcase-tile.sc-gold {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.showcase-tile .sc-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #dcfce7;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  flex-shrink: 0;
+}
+
+.showcase-tile.sc-gold .sc-ico {
+  background: #fef3c7;
+}
+
+.showcase-tile strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--forest);
+  line-height: 1.2;
+}
+
+.showcase-tile span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+@media (min-width: 900px) {
+  .landing-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    align-items: start;
+    gap: 20px;
+  }
+
+  .kissan-showcase {
+    order: -1;
+  }
 }
 
 .card {
@@ -2077,5 +2234,263 @@ details[open] > .mk-mandi-acc-sum .mk-acc-chev {
   .mandi-crop-pill {
     font-size: 11px;
     padding: 3px 7px;
+  }
+}
+
+/* Unified Kissan Home Hero + Color-Coded App Tiles + Sticky Bottom Bar */
+.kissan-hero-card {
+  background: linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%);
+  border: 1.5px solid #bbf7d0;
+  border-radius: 18px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.kissan-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.kissan-hero-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.mk-live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #dcfce7;
+  color: #14532d;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.kissan-greet {
+  font-size: 21px;
+  font-weight: 900;
+  color: var(--forest);
+  margin: 0;
+  line-height: 1.25;
+}
+
+.kissan-addr {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 3px 0 0;
+}
+
+.kissan-weather-pill {
+  background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+  color: #ffffff;
+  border: none;
+  border-radius: 14px;
+  padding: 10px 14px;
+  text-align: right;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 155px;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.22);
+}
+
+.kw-temp {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.kw-cond {
+  font-size: 11.5px;
+  opacity: 0.94;
+}
+
+.kw-link {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.kissan-advisory-line {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  border: 1px solid #bbf7d0;
+  font-size: 12.5px;
+  color: #14532d;
+  cursor: pointer;
+}
+
+.kissan-sec-title {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--forest);
+  margin: 14px 0 10px;
+}
+
+.kissan-app-grid {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.kissan-app-grid .menu-tile.tile-mandi {
+  background: linear-gradient(135deg, #f0fdf4, #dcfce7);
+  border-color: #86efac;
+  border-bottom-color: #16a34a;
+}
+
+.kissan-app-grid .menu-tile.tile-store {
+  background: linear-gradient(135deg, #ecfdf5, #d1fae5);
+  border-color: #6ee7b7;
+  border-bottom-color: #059669;
+}
+
+.kissan-app-grid .menu-tile.tile-weather {
+  background: linear-gradient(135deg, #f0f9ff, #e0f2fe);
+  border-color: #7dd3fc;
+  border-bottom-color: #0284c7;
+}
+
+.kissan-app-grid .menu-tile.tile-weather .tile-icon-box {
+  background: #bae6fd;
+  color: #0369a1;
+}
+
+.guide-wide-bar {
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-bottom: 3px solid var(--leaf);
+  color: var(--forest);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13.5px;
+  box-shadow: var(--shadow-sm);
+}
+
+.guide-wide-left span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.guide-wide-arrow {
+  flex-shrink: 0;
+  font-weight: 800;
+  color: var(--leaf);
+}
+
+.kissan-bottom-bar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .kissan-app-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .kissan-weather-pill {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+    padding: 9px 12px;
+  }
+
+  .kissan-bottom-bar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 85;
+    background: #ffffff;
+    border-top: 1.5px solid #d6eadc;
+    box-shadow: 0 -4px 18px rgba(18, 71, 39, 0.12);
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .kb-tab {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    padding: 5px 2px;
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    border-radius: 10px;
+  }
+
+  .kb-tab small {
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  .kb-tab.active {
+    color: var(--forest);
+    background: #ecfdf5;
+  }
+
+  .kb-tab.kb-ai {
+    color: #92400e;
+  }
+
+  body.kissan-logged-in {
+    padding-bottom: 72px;
+  }
+
+  body.kissan-logged-in .chat-fab {
+    bottom: 74px;
+    right: 12px;
+  }
+
+  body.kissan-logged-in .chat-window {
+    bottom: 138px;
+  }
+}
+
+@media (max-width: 640px) {
+  .showcase-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .showcase-tile {
+    padding: 9px;
+    gap: 7px;
+  }
+
+  .showcase-tile .sc-ico {
+    width: 32px;
+    height: 32px;
+    font-size: 16px;
+  }
+
+  .hero-overlay h2 {
+    font-size: 19px;
   }
 }
