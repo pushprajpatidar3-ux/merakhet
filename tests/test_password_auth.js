@@ -402,7 +402,7 @@ async function testAuthHttpFlows() {
     }
 
     // 10. Gzip compression, immutable static caching, zero stale ticker & Play Store PWA/TWA readiness
-    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261217a`);
+    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261220a`);
     assert.strictEqual(locRes.status, 200);
     assert(String(locRes.headers.get('cache-control') || '').includes('immutable'));
     const homeRes = await fetch(`${baseUrl}/`);
@@ -410,7 +410,7 @@ async function testAuthHttpFlows() {
     assert(cspHdr.includes('media-src') && cspHdr.includes('manifest-src') && cspHdr.includes('worker-src'));
     const homeHtml = await homeRes.text();
     assert(!homeHtml.includes('₹2,560'), 'Static HTML must not show stale hardcoded wheat rate');
-    assert(homeHtml.includes('20261217a') && homeHtml.includes('/manifest.webmanifest'));
+    assert(homeHtml.includes('20261220a') && homeHtml.includes('/manifest.webmanifest'));
     assert(
       homeHtml.includes('install-app-card')
       && homeHtml.includes('btn-install-app')
@@ -418,14 +418,17 @@ async function testAuthHttpFlows() {
       && homeHtml.includes('nav-install-app'),
       'Front-screen Install App card and header/drawer buttons must render'
     );
-    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261217a`)).text();
+    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261220a`)).text();
     assert(appJsText.includes('createImageBitmap') && appJsText.includes('getUserMedia') && appJsText.includes('serviceWorker'));
     assert(appJsText.includes('beforeinstallprompt') && appJsText.includes('triggerPwaInstall'));
     assert(appJsText.includes('mk-mandi-live-banner') && appJsText.includes('/api/admin/data-gov-config'));
     assert(appJsText.includes('mandi-govt-table') && appJsText.includes('rate-modal'));
     assert(appJsText.includes('home-rate-strip') && appJsText.includes('renderPaginatedCards'));
-    const stylesText = await (await fetch(`${baseUrl}/styles.css?v=20261217a`)).text();
+    assert(appJsText.includes('ticker-bar-line') && appJsText.includes('mk-mandi-acc'));
+    assert(appJsText.includes('mk-ai-insight-bar') && appJsText.includes('mk-quick-crop-bar'));
+    const stylesText = await (await fetch(`${baseUrl}/styles.css?v=20261220a`)).text();
     assert(stylesText.includes('.table-wrap') && stylesText.includes('.mandi-rate-table td.rate-modal') && stylesText.includes('.home-rate-grid'));
+    assert(stylesText.includes('.ticker-bar-line') && stylesText.includes('.mk-mandi-acc-sum') && stylesText.includes('.home-ai-bar'));
 
     const mfRes = await fetch(`${baseUrl}/manifest.webmanifest`);
     assert.strictEqual(mfRes.status, 200);

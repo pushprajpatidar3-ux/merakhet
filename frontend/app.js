@@ -1383,6 +1383,16 @@
     }
   }
 
+  let tickerExpanded = false;
+
+  function openAiAdvisor(question) {
+    const win = $('chat-window');
+    if (win) win.classList.remove('hidden');
+    if (question && typeof askChatbot === 'function') {
+      askChatbot(question);
+    }
+  }
+
   function renderLiveTicker() {
     const ticker = $('mandi-ticker');
     if (!ticker || !state.overview || !state.overview.mandiBhav) return;
@@ -1390,22 +1400,56 @@
     const D = v => window.tData(v, state.lang);
     const liveOnly = state.overview.mandiBhav.filter(it => it && it.isLive);
     const top = (liveOnly.length ? liveOnly : state.overview.mandiBhav).slice(0, 6);
+    const preview = top.slice(0, 3);
     const lfs = state.overview.liveFeedStatus || {};
-    const updated = lfs.agmarknetReportedDate
-      ? `Agmarknet ${lfs.agmarknetReportedDate}${lfs.lastLiveSyncAt ? ` (${lfs.lastLiveSyncAt})` : ''}`
-      : (state.overview.marketUpdatedAt || '');
-    const g = state.overview.agentGuard;
-    ticker.innerHTML =
-      `<span>📍 ${escapeHtml(T('tickerLabel'))}</span>` +
-      top
-        .map(
-          it =>
-            `<span>${escapeHtml(D(it.crop))} <strong>₹${escapeHtml(it.modal)}/${escapeHtml(T('quintalShort'))}</strong> (${escapeHtml(it.trend)})</span>`
-        )
-        .join('') +
-      (g ? `<span style="color:#86efac;">🛡️ ${escapeHtml(g.status)} (#${escapeHtml(g.checksRun)})</span>` : '') +
-      (updated ? `<span style="color:#a7f3d0;">🏛️ ${escapeHtml(updated)}</span>` : '') +
-      `<button id="btn-refresh-market" type="button" style="background:#f59e0b;color:#111;border:none;border-radius:6px;padding:2px 8px;font-weight:800;cursor:pointer;font-size:12px;">🔄</button>`;
+    const dtLabel = lfs.agmarknetReportedDate ? `Agmarknet ${lfs.agmarknetReportedDate}` : 'लाइव';
+
+    ticker.innerHTML = `
+      <div class="ticker-bar-line">
+        <button id="btn-ticker-toggle" type="button" class="ticker-summary-btn" aria-expanded="${tickerExpanded ? 'true' : 'false'}">
+          <span class="ticker-one-text">📊 <strong>${escapeHtml(T('tickerLabel'))}</strong> ${preview.map(it => `${escapeHtml(String(D(it.crop)).split('(')[0].trim())} <strong>₹${escapeHtml(it.modal)}</strong>`).join(' • ')}</span>
+          <span class="ticker-expand-pill">${tickerExpanded ? 'बंद करें ▲' : 'सभी भाव ▾'}</span>
+        </button>
+        <button id="btn-refresh-market" type="button" class="ticker-refresh-mini" aria-label="भाव ताज़ा करें">🔄</button>
+      </div>
+      <div id="ticker-expanded-panel" class="ticker-expanded-panel ${tickerExpanded ? '' : 'hidden'}">
+        <div class="ticker-chips-row">
+          ${top.map(it => `<span class="ticker-chip">${escapeHtml(String(D(it.crop)).split('(')[0].trim())} <strong>₹${escapeHtml(it.modal)}/${escapeHtml(T('quintalShort'))}</strong> <small>${escapeHtml(it.trend)}</small></span>`).join('')}
+        </div>
+        <div class="ticker-panel-actions">
+          <span style="font-size:11.5px;color:#a7f3d0;">🏛️ ${escapeHtml(dtLabel)}</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" id="btn-ticker-open-mandi" class="ticker-act-btn">📊 पूरी मंडी देखें</button>
+            <button type="button" id="btn-ticker-ask-ai" class="ticker-act-btn ticker-act-ai">🤖 AI सलाह</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const togBtn = $('btn-ticker-toggle');
+    if (togBtn) {
+      togBtn.addEventListener('click', () => {
+        tickerExpanded = !tickerExpanded;
+        togBtn.setAttribute('aria-expanded', tickerExpanded ? 'true' : 'false');
+        const panel = $('ticker-expanded-panel');
+        const pill = togBtn.querySelector('.ticker-expand-pill');
+        if (panel) panel.classList.toggle('hidden', !tickerExpanded);
+        if (pill) pill.textContent = tickerExpanded ? 'बंद करें ▲' : 'सभी भाव ▾';
+      });
+    }
+    const openMandiBtn = $('btn-ticker-open-mandi');
+    if (openMandiBtn && state.user && state.user.role === 'kissan') {
+      openMandiBtn.addEventListener('click', () => {
+        tickerExpanded = false;
+        openView('mandi');
+      });
+    }
+    const askAiBtn = $('btn-ticker-ask-ai');
+    if (askAiBtn) {
+      askAiBtn.addEventListener('click', () => {
+        openAiAdvisor('आज के लाइव मंडी भाव देखकर बताएं किन फसलों में तेज़ी है और कब बेचना सही रहेगा?');
+      });
+    }
 
     const btn = $('btn-refresh-market');
     if (btn) {
@@ -1628,15 +1672,22 @@
     const liveTop = (allMandi.filter(x => x && x.isLive).length ? allMandi.filter(x => x && x.isLive) : allMandi).slice(0, 4);
 
     root.innerHTML = `
-      <div id="live-agent-shield" class="notice-badge mk-trust-pill" style="margin-bottom:12px;">
+      <div id="live-agent-shield" class="notice-badge mk-trust-pill" style="margin-bottom:10px;">
         🛡️ <strong>लाइव सरकारी भाव व योजनाएं सक्रिय ✓</strong>${lfs.agmarknetReportedDate ? ` • Agmarknet (${escapeHtml(lfs.agmarknetReportedDate)})` : ''}
       </div>
+
+      <form id="home-ai-form" class="home-ai-bar">
+        <input id="home-ai-input" type="text" maxlength="160" placeholder="🤖 AI किसान सहायक से पूछें (जैसे: सोयाबीन भाव, खाद मात्रा, रोग इलाज)..." />
+        <button type="submit" class="btn btn-primary btn-sm" style="min-height:40px;white-space:nowrap;">🤖 पूछें</button>
+        <button type="button" class="btn btn-gold btn-sm home-jump" data-view="ai-doctor" style="min-height:40px;white-space:nowrap;">📷 फोटो</button>
+      </form>
+
       <div class="home-split">
         <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:center;">
           <div>
             <span class="badge">${u.aiSubscribed ? '✅ ' + escapeHtml(T('aiActiveBadge')) + (u.aiSubscriptionDaysLeft ? ` (${escapeHtml(u.aiSubscriptionDaysLeft)} दिन शेष)` : '') : '🌾 ' + escapeHtml(T('farmerAccount'))}</span>
-            <h2 style="color:var(--forest);font-size:23px;margin-top:8px;">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)} ${escapeHtml(T('ji'))}</h2>
-            <p style="color:var(--muted);font-size:13.5px;margin-top:4px;">
+            <h2 style="color:var(--forest);font-size:22px;margin-top:6px;">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)} ${escapeHtml(T('ji'))}</h2>
+            <p style="color:var(--muted);font-size:13px;margin-top:3px;">
               📍 ${formatUserAddress(u, true)}
             </p>
           </div>
@@ -1646,44 +1697,50 @@
           ${w && !w.unavailable && w.today ? `
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div>
-                <div style="font-size:13px;opacity:0.9;">⛅ ${escapeHtml(w.locationName || [u.village, u.district].filter(Boolean).join(', '))}</div>
-                <div style="font-size:32px;font-weight:900;">${escapeHtml(w.today.temp)}</div>
-                <div style="font-size:13.5px;">${escapeHtml(D(w.today.condition))}</div>
+                <div style="font-size:12.5px;opacity:0.9;">⛅ ${escapeHtml(w.locationName || [u.village, u.district].filter(Boolean).join(', '))}</div>
+                <div style="font-size:30px;font-weight:900;">${escapeHtml(w.today.temp)}</div>
+                <div style="font-size:13px;">${escapeHtml(D(w.today.condition))}</div>
               </div>
-              <div style="text-align:right;font-size:12.5px;line-height:1.55;">
+              <div style="text-align:right;font-size:12px;line-height:1.5;">
                 <div>💧 ${T('humidity')}: ${escapeHtml(w.today.humidity)}</div>
                 <div>🌧️ ${T('rainChance')}: ${escapeHtml(w.today.rainChance)}</div>
                 <div>🌬️ ${escapeHtml(w.today.wind)}</div>
               </div>
             </div>
-            <div style="margin-top:8px;font-size:12px;background:rgba(255,255,255,0.14);padding:7px 10px;border-radius:10px;">
+            <div style="margin-top:6px;font-size:11.5px;background:rgba(255,255,255,0.14);padding:6px 9px;border-radius:8px;">
               🌱 ${escapeHtml(D(w.today.advisory))}
             </div>
           ` : `
             <div>
               <div style="font-size:14px;font-weight:800;">⛅ आज का मौसम</div>
-              <div style="font-size:13px;opacity:0.92;margin-top:6px;">जिला चुनकर मौसम देखें →</div>
+              <div style="font-size:13px;opacity:0.92;margin-top:4px;">जिला चुनकर मौसम देखें →</div>
             </div>
           `}
         </div>
       </div>
 
       ${liveTop.length ? `
-        <div class="home-rate-strip">
-          <div class="home-rate-head">
-            <strong>📊 आज के ताज़ा भाव</strong>
-            <button type="button" class="btn btn-outline btn-sm home-jump" data-view="mandi" style="min-height:32px;padding:4px 10px;font-size:12.5px;">सभी देखें →</button>
+        <details class="home-rate-strip mk-home-mandi-acc">
+          <summary class="home-rate-summary">
+            <span class="home-rate-line">📊 <strong>ताज़ा भाव:</strong> ${liveTop.slice(0, 3).map(it => `${escapeHtml(String(D(it.crop)).split('(')[0].trim())} <strong>₹${escapeHtml(it.modal)}</strong>`).join(' • ')}</span>
+            <span class="home-rate-chev">खोलें ▾</span>
+          </summary>
+          <div style="margin-top:10px;">
+            <div class="home-rate-grid">
+              ${liveTop.map(it => `
+                <button type="button" class="home-rate-chip home-jump" data-view="mandi">
+                  <span class="home-rate-crop">${escapeHtml(String(D(it.crop)).split('(')[0].trim())}</span>
+                  <strong class="home-rate-val">₹${escapeHtml(it.modal)}</strong>
+                  <span class="home-rate-unit">/${escapeHtml(T('quintalShort'))}</span>
+                </button>
+              `).join('')}
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm home-jump" data-view="mandi" style="flex:1;min-height:36px;">📊 सभी मंडी भाव देखें →</button>
+              <button type="button" id="btn-home-rate-ai" class="btn btn-outline btn-sm" style="flex:1;min-height:36px;">🤖 AI भाव सलाह लें</button>
+            </div>
           </div>
-          <div class="home-rate-grid">
-            ${liveTop.map(it => `
-              <button type="button" class="home-rate-chip home-jump" data-view="mandi">
-                <span class="home-rate-crop">${escapeHtml(String(D(it.crop)).split('(')[0].trim())}</span>
-                <strong class="home-rate-val">₹${escapeHtml(it.modal)}</strong>
-                <span class="home-rate-unit">/${escapeHtml(T('quintalShort'))}</span>
-              </button>
-            `).join('')}
-          </div>
-        </div>
+        </details>
       ` : ''}
 
       <div class="promo-grid">
@@ -1738,6 +1795,27 @@
       </div>
     `;
 
+    const homeAiForm = $('home-ai-form');
+    if (homeAiForm) {
+      homeAiForm.addEventListener('submit', e => {
+        e.preventDefault();
+        const inp = $('home-ai-input');
+        const q = inp ? inp.value.trim() : '';
+        if (!q) {
+          openAiAdvisor();
+          return;
+        }
+        inp.value = '';
+        openAiAdvisor(q);
+      });
+    }
+    const homeRateAi = $('btn-home-rate-ai');
+    if (homeRateAi) {
+      homeRateAi.addEventListener('click', () => {
+        openAiAdvisor(`${u.district || u.state || 'मेरे क्षेत्र'} के आज के ताज़ा मंडी भाव और बेचने की सलाह बताएं`);
+      });
+    }
+
     root.querySelectorAll('.home-jump').forEach(el => {
       el.addEventListener('click', () => openView(el.dataset.view));
     });
@@ -1781,14 +1859,48 @@
         statesList.map(s => `<option value="${escapeHtml(s.hi)}" data-en="${escapeHtml(s.en)}">${escapeHtml(s.hi === s.en ? s.hi : `${s.hi} (${s.en})`)}</option>`).join('');
     };
 
+    let mandiLimit = 12;
+    let cropLimit = 12;
+
+    const buildAiMandiInsightHtml = () => {
+      const pool = (state.overview && Array.isArray(state.overview.mandiBhav)) ? state.overview.mandiBhav : [];
+      const liveItems = pool.filter(x => x && x.isLive);
+      const src = liveItems.length ? liveItems : pool;
+      const gainers = src.filter(x => /बढ़ा|तेज़ी|ऊपर|⬆/i.test(String(x.trend || '')));
+      const aboveMsp = src.filter(x => Number(x.msp) > 0 && Number(x.modal) >= Number(x.msp));
+      const topRates = src.slice(0, 3);
+      const summaryLead = src.length
+        ? `${src.length} लाइव फसलें${gainers.length ? ` • ${gainers.length} तेज़ी में` : ''}${aboveMsp.length ? ` • ${aboveMsp.length} MSP ऊपर` : ''}`
+        : 'लाइव Agmarknet बाज़ार विश्लेषण';
+      return `
+        <details class="mk-ai-insight-bar">
+          <summary class="mk-mandi-acc-sum">
+            <span class="mk-acc-left">🤖 <strong>AI मंडी सारांश:</strong> <span class="mk-acc-sub">${escapeHtml(summaryLead)}</span></span>
+            <span class="mk-acc-right"><span class="mk-ai-pill">AI सलाह ▾</span></span>
+          </summary>
+          <div class="mk-ai-insight-body">
+            ${topRates.length ? `
+              <div class="mk-ai-chips">
+                ${topRates.map(x => `<span class="badge" style="background:#dcfce7;color:#14532d;">${escapeHtml(String(D(x.crop)).split('(')[0].trim())}: ₹${escapeHtml(x.modal)}/${escapeHtml(T('quintalShort'))} (${escapeHtml(x.trend || 'स्थिर')})</span>`).join('')}
+              </div>
+            ` : '<div style="font-size:12.5px;color:var(--muted);">लाइव भाव लोड होने पर AI तुलना दिखेगी।</div>'}
+            <button type="button" class="btn btn-primary btn-sm mk-mandi-ai-btn" style="margin-top:8px;min-height:36px;">🤖 मेरी फसल कब और कहाँ बेचें? (AI से पूछें)</button>
+          </div>
+        </details>
+      `;
+    };
+
+    const quickCrops = ['सभी', 'गेहूँ', 'सोयाबीन', 'चना', 'सरसों', 'प्याज', 'आलू', 'लहसुन', 'टमाटर', 'कपास'];
+
     mountEl.innerHTML = `
-      <div class="notice-badge mk-mandi-live-banner" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#f0fdf4;border-left-color:#15803d;color:#14532d;">
+      <div class="notice-badge mk-mandi-live-banner" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#f0fdf4;border-left-color:#15803d;color:#14532d;">
         <span class="mk-mandi-live-text">🏛️ भारत सरकार Agmarknet लाइव भाव</span>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${(!opts.isAdmin && (u.district || u.state)) ? `<button type="button" class="btn btn-outline btn-sm mk-mandi-my-loc" style="min-height:34px;padding:5px 10px;">📍 ${escapeHtml(u.district || u.state)}</button>` : ''}
           <button type="button" class="btn btn-primary btn-sm mk-mandi-live-refresh" style="min-height:34px;padding:5px 10px;">🔄 ताज़ा करें</button>
         </div>
       </div>
+      <div class="mk-ai-insight-slot" style="margin-bottom:8px;">${buildAiMandiInsightHtml()}</div>
       <div class="form-grid mandi-filter-grid" style="margin-bottom:8px;">
         <div>
           <label>🔍 मंडी या फसल खोजें</label>
@@ -1803,7 +1915,10 @@
           <select class="mk-mandi-district" id="${opts.isAdmin ? 'adm-exp-district' : 'mandi-district'}"><option value="">-- सभी जिले --</option></select>
         </div>
       </div>
-      <details class="mk-mini-details" style="margin-bottom:10px;">
+      <div class="mk-quick-crop-bar" role="group" aria-label="तुरंत फसल चुनें">
+        ${quickCrops.map((c, idx) => `<button type="button" class="mk-quick-crop-chip ${idx === 0 ? 'active' : ''}" data-crop="${c === 'सभी' ? '' : escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}
+      </div>
+      <details class="mk-mini-details" style="margin-bottom:8px;">
         <summary>⚙️ और फ़िल्टर (बड़ी/छोटी मंडी या फसल श्रेणी)</summary>
         <div class="form-grid" style="margin-top:8px;">
           <div>
@@ -1824,16 +1939,16 @@
           </div>
         </div>
       </details>
-      <div class="mk-mandi-subcenters hidden" style="margin-bottom:10px;"></div>
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+      <div class="mk-mandi-subcenters hidden" style="margin-bottom:8px;"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary btn-sm mk-mandi-mode-yards">🏛️ मंडी के अनुसार</button>
           <button type="button" class="btn btn-outline btn-sm mk-mandi-mode-crops">📊 फसल के अनुसार</button>
         </div>
         <span class="badge mk-mandi-count-badge">लोड हो रहा है...</span>
       </div>
-      <div class="mk-mandi-live-govt hidden" style="margin-bottom:10px;"></div>
-      <div class="cards-grid mk-mandi-cards" id="${opts.isAdmin ? 'adm-exp-cards' : 'mandi-cards'}"></div>
+      <div class="mk-mandi-live-govt hidden" style="margin-bottom:8px;"></div>
+      <div class="cards-grid mk-acc-list mk-mandi-cards" id="${opts.isAdmin ? 'adm-exp-cards' : 'mandi-cards'}"></div>
     `;
 
     const searchInp = qEl('.mk-mandi-search');
@@ -1889,10 +2004,12 @@
         if (!towns.length) { subBox.classList.add('hidden'); return; }
         subBox.classList.remove('hidden');
         subBox.innerHTML = `
-          <div style="font-size:12px;font-weight:700;color:var(--forest);margin-bottom:6px;">📍 ${escapeHtml(dtSel.value)} के प्रमुख कस्बा व ब्लॉक केंद्र (छोटी मंडी खोजने के लिए क्लिक करें):</div>
-          <div class="mandi-crop-strip">
-            ${towns.map(t => `<button type="button" class="mandi-crop-pill mandi-town-btn" data-town="${escapeHtml(String(t).split('(')[0].trim())}">${escapeHtml(t)}</button>`).join('')}
-          </div>
+          <details class="mk-mini-details">
+            <summary>📍 ${escapeHtml(dtSel.value)} के कस्बे / उप-मंडी खोज (${towns.length})</summary>
+            <div class="mandi-crop-strip" style="margin-top:6px;">
+              ${towns.map(t => `<button type="button" class="mandi-crop-pill mandi-town-btn" data-town="${escapeHtml(String(t).split('(')[0].trim())}">${escapeHtml(t)}</button>`).join('')}
+            </div>
+          </details>
         `;
         subBox.querySelectorAll('.mandi-town-btn').forEach(b => {
           b.addEventListener('click', async () => {
@@ -1914,6 +2031,31 @@
       } catch {}
     };
 
+    const bindAiInsightBtn = () => {
+      const btn = qEl('.mk-mandi-ai-btn');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          const stTxt = stSel.value || u.state || 'भारत';
+          const dtTxt = dtSel.value || u.district || '';
+          const qTxt = searchInp.value.trim();
+          const topic = [dtTxt, stTxt, qTxt].filter(Boolean).join(', ');
+          openAiAdvisor(`${topic || 'आज'} के लाइव Agmarknet मंडी भाव के अनुसार फसल बेचने, भाव ट्रेंड और नजदीकी मंडी चुनने की AI सलाह दें`);
+        });
+      }
+    };
+    bindAiInsightBtn();
+
+    mountEl.querySelectorAll('.mk-quick-crop-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        mountEl.querySelectorAll('.mk-quick-crop-chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        searchInp.value = chip.dataset.crop || '';
+        mandiLimit = 12;
+        cropLimit = 12;
+        fetchAndDraw();
+      });
+    });
+
     const updateLiveFeedBanner = (lfsOverride = null) => {
       const lfs = lfsOverride || state.overview.liveFeedStatus || {};
       if (!liveBannerText) return;
@@ -1921,36 +2063,47 @@
         ? `🏛️ <strong>Agmarknet लाइव (${escapeHtml(lfs.agmarknetReportedDate)})</strong>`
         : '🏛️ <strong>Agmarknet लाइव भाव</strong>';
       const cntText = lfs.liveCropsCount ? ` • ${escapeHtml(lfs.liveCropsCount)} फसलें` : '';
-      const subText = lfs.dataGovConfigured ? ' • जिला-वार मंडी बोली चालू ✓' : '';
+      const subText = lfs.dataGovConfigured ? ' • जिला बोली ✓' : '';
       liveBannerText.innerHTML = `${dtText}${cntText}${subText}`;
+      const slot = qEl('.mk-ai-insight-slot');
+      if (slot) {
+        slot.innerHTML = buildAiMandiInsightHtml();
+        bindAiInsightBtn();
+      }
     };
 
     const renderMandisList = (mandis, totalMatched, liveGovt = []) => {
-      countBadge.textContent = `कुल ${totalMatched || mandis.length} मंडियाँ मिलीं (दिखाई जा रहीं: ${mandis.length})`;
+      countBadge.textContent = `${totalMatched || mandis.length} मंडियाँ`;
       if (liveGovt && liveGovt.length) {
         govtBox.classList.remove('hidden');
         const hasMoreGovt = liveGovt.length > 6;
+        const firstG = liveGovt[0];
         govtBox.innerHTML = `
-          <div class="card" style="background:#f0fdf4;border:1.5px solid #86efac;">
-            <strong>🏛️ भारत सरकार Agmarknet लाइव जिला/मंडी भाव (${liveGovt.length} रिकॉर्ड)</strong>
-            <div class="table-wrap" style="margin-top:8px;">
-              <table class="mandi-govt-table">
-                <thead><tr><th>मंडी (जिला)</th><th>फसल / किस्म</th><th>तारीख</th><th>मुख्य भाव</th><th>न्यूनतम–अधिकतम</th></tr></thead>
-                <tbody>
-                  ${liveGovt.slice(0, 24).map((g, gIdx) => `
-                    <tr class="${gIdx >= 6 ? 'extra-govt-row hidden' : ''}">
-                      <td class="govt-mandi"><strong>${escapeHtml(g.mandi)}</strong><br><span style="font-size:11px;color:var(--muted);">${escapeHtml(g.district)}</span></td>
-                      <td class="govt-crop">${escapeHtml(g.crop)}${g.variety ? ` <span class="badge">${escapeHtml(g.variety)}</span>` : ''}</td>
-                      <td class="govt-date">${escapeHtml(g.arrivalDate || 'आज')}</td>
-                      <td class="rate-modal govt-modal">₹${escapeHtml(g.modal)}/क्विं.</td>
-                      <td class="govt-range">₹${escapeHtml(g.min)}–₹${escapeHtml(g.max)}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
+          <details class="card mk-govt-drawer" style="background:#f0fdf4;border:1.5px solid #86efac;margin-bottom:0;">
+            <summary class="mk-mandi-acc-sum">
+              <span class="mk-acc-left">🏛️ <strong>Agmarknet लाइव रिकॉर्ड</strong> <span class="mk-acc-sub">(${liveGovt.length})</span></span>
+              <span class="mk-acc-right">${firstG ? `<span class="mk-acc-rate">${escapeHtml(firstG.crop)} ₹${escapeHtml(firstG.modal)}</span>` : ''}<span class="mk-acc-chev">▾</span></span>
+            </summary>
+            <div style="margin-top:8px;">
+              <div class="table-wrap">
+                <table class="mandi-govt-table">
+                  <thead><tr><th>मंडी (जिला)</th><th>फसल / किस्म</th><th>तारीख</th><th>मुख्य भाव</th><th>न्यूनतम–अधिकतम</th></tr></thead>
+                  <tbody>
+                    ${liveGovt.slice(0, 24).map((g, gIdx) => `
+                      <tr class="${gIdx >= 6 ? 'extra-govt-row hidden' : ''}">
+                        <td class="govt-mandi"><strong>${escapeHtml(g.mandi)}</strong><br><span style="font-size:11px;color:var(--muted);">${escapeHtml(g.district)}</span></td>
+                        <td class="govt-crop">${escapeHtml(g.crop)}${g.variety ? ` <span class="badge">${escapeHtml(g.variety)}</span>` : ''}</td>
+                        <td class="govt-date">${escapeHtml(g.arrivalDate || 'आज')}</td>
+                        <td class="rate-modal govt-modal">₹${escapeHtml(g.modal)}/क्विं.</td>
+                        <td class="govt-range">₹${escapeHtml(g.min)}–₹${escapeHtml(g.max)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+              ${hasMoreGovt ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-livegovt" style="margin-top:8px;">🔽 सभी ${Math.min(24, liveGovt.length)} लाइव रिकॉर्ड देखें</button>` : ''}
             </div>
-            ${hasMoreGovt ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-livegovt" style="margin-top:8px;">🔽 सभी ${Math.min(24, liveGovt.length)} लाइव रिकॉर्ड देखें</button>` : ''}
-          </div>
+          </details>
         `;
         const gToggle = govtBox.querySelector('.btn-toggle-livegovt');
         if (gToggle) {
@@ -1972,84 +2125,144 @@
         return;
       }
 
-      cardsBox.innerHTML = mandis.map(m => {
-        const prices = m.prices || [];
-        const hasMore = prices.length > 5;
-        return `
-          <div class="item-card mandi-card">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">
-              <div>
-                <strong style="font-size:16px;color:var(--forest);">${escapeHtml(D(m.mandi))}</strong>
-                <div style="font-size:12.5px;color:var(--muted);">📍 जिला: <strong>${escapeHtml(D(m.district))}</strong> • ${escapeHtml(D(m.state))}</div>
-              </div>
-              <span class="badge">${escapeHtml(m.tier || 'मंडी')}</span>
-            </div>
-            <div class="table-wrap">
-              <table class="mandi-rate-table">
-                <thead>
-                  <tr><th>फसल</th><th>मुख्य भाव</th><th>न्यूनतम–अधिकतम</th><th>MSP / स्थिति</th></tr>
-                </thead>
-                <tbody>
-                  ${prices.map((p, idx) => `
-                    <tr class="${idx >= 5 ? 'extra-mandi-row hidden' : ''}">
-                      <td class="rate-crop"><strong>${escapeHtml(D(p.crop))}</strong></td>
-                      <td class="rate-modal">₹${escapeHtml(p.modal)}/क्विं.</td>
-                      <td class="rate-range">₹${escapeHtml(p.min)}–₹${escapeHtml(p.max)}</td>
-                      <td class="rate-status">${escapeHtml(p.trend || '')}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-            ${hasMore ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-mcrops">🔽 सभी ${prices.length} फसलों के भाव देखें</button>` : ''}
-            <details class="mk-mini-details">
-              <summary>🧺 मंडी की फसलें (${escapeHtml(m.cropsCount || prices.length)})</summary>
-              <div class="mandi-crop-strip" style="margin-top:6px;">
-                ${(m.cropsBought || []).map(c => `<button type="button" class="mandi-crop-pill mandi-filter-crop" data-crop="${escapeHtml(String(c).split('(')[0].trim())}">${escapeHtml(D(c))}</button>`).join('')}
+      const drawMandisPage = () => {
+        const moreBtn = renderPaginatedCards(mandis, mandiLimit, cardsBox, m => {
+          const prices = m.prices || [];
+          const hasMore = prices.length > 5;
+          const leadP = prices[0];
+          const leadLabel = leadP
+            ? `${String(D(leadP.crop)).split('(')[0].trim()} ₹${leadP.modal}`
+            : (m.tier || 'मंडी');
+          return `
+            <details class="item-card mandi-card mk-mandi-acc">
+              <summary class="mk-mandi-acc-sum">
+                <span class="mk-acc-left">
+                  <strong class="mk-acc-title">${escapeHtml(D(m.mandi))}</strong>
+                  <span class="mk-acc-sub">• ${escapeHtml(D(m.district))}</span>
+                </span>
+                <span class="mk-acc-right">
+                  <span class="mk-acc-rate">${escapeHtml(leadLabel)}</span>
+                  <span class="mk-acc-chev">▾</span>
+                </span>
+              </summary>
+              <div class="mk-mandi-acc-body">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                  <div style="font-size:12.5px;color:var(--muted);">📍 जिला: <strong>${escapeHtml(D(m.district))}</strong> • ${escapeHtml(D(m.state))}</div>
+                  <span class="badge">${escapeHtml(m.tier || 'मंडी')}</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="mandi-rate-table">
+                    <thead>
+                      <tr><th>फसल</th><th>मुख्य भाव</th><th>न्यूनतम–अधिकतम</th><th>MSP / स्थिति</th></tr>
+                    </thead>
+                    <tbody>
+                      ${prices.map((p, idx) => `
+                        <tr class="${idx >= 5 ? 'extra-mandi-row hidden' : ''}">
+                          <td class="rate-crop"><strong>${escapeHtml(D(p.crop))}</strong></td>
+                          <td class="rate-modal">₹${escapeHtml(p.modal)}/क्विं.</td>
+                          <td class="rate-range">₹${escapeHtml(p.min)}–₹${escapeHtml(p.max)}</td>
+                          <td class="rate-status">${escapeHtml(p.trend || '')}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+                ${hasMore ? `<button type="button" class="btn btn-outline btn-sm btn-toggle-mcrops" style="margin-top:6px;">🔽 सभी ${prices.length} फसलों के भाव देखें</button>` : ''}
+                <details class="mk-mini-details" style="margin-top:6px;">
+                  <summary>🧺 मंडी की फसलें (${escapeHtml(m.cropsCount || prices.length)})</summary>
+                  <div class="mandi-crop-strip" style="margin-top:6px;">
+                    ${(m.cropsBought || []).map(c => `<button type="button" class="mandi-crop-pill mandi-filter-crop" data-crop="${escapeHtml(String(c).split('(')[0].trim())}">${escapeHtml(D(c))}</button>`).join('')}
+                  </div>
+                </details>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:12px;">
+                  <button type="button" class="btn btn-primary btn-sm btn-mandi-row-ai" data-mandi="${escapeHtml(D(m.mandi))}" data-district="${escapeHtml(D(m.district))}" data-crop="${escapeHtml(leadP ? D(leadP.crop) : '')}" data-rate="${escapeHtml(leadP ? leadP.modal : '')}">🤖 AI सलाह</button>
+                  <a href="https://www.google.com/search?q=${encodeURIComponent(m.mandi + ' ' + m.district + ' ' + m.state + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 लाइव Google</a>
+                  <a href="https://enam.gov.in/web/trade_data_view" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 e-NAM</a>
+                </div>
               </div>
             </details>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:12px;">
-              <a href="https://www.google.com/search?q=${encodeURIComponent(m.mandi + ' ' + m.district + ' ' + m.state + ' today mandi bhav')}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🔍 लाइव Google</a>
-              <a href="https://enam.gov.in/web/trade_data_view" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌐 e-NAM</a>
-            </div>
-          </div>
-        `;
-      }).join('');
+          `;
+        }, opts.isAdmin ? 'btn-adm-mandis-more' : 'btn-mandis-more', 'और मंडियाँ देखें');
 
-      cardsBox.querySelectorAll('.btn-toggle-mcrops').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const card = btn.closest('.mandi-card');
-          const rows = card.querySelectorAll('.extra-mandi-row');
-          const expanded = btn.dataset.open === '1';
-          rows.forEach(r => r.classList.toggle('hidden', expanded));
-          btn.dataset.open = expanded ? '0' : '1';
-          btn.textContent = expanded ? `🔽 सभी ${card.querySelectorAll('tbody tr').length} फसलों के भाव देखें` : '🔼 कम भाव दिखाएं';
+        cardsBox.querySelectorAll('.btn-toggle-mcrops').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const card = btn.closest('.mandi-card');
+            const rows = card.querySelectorAll('.extra-mandi-row');
+            const expanded = btn.dataset.open === '1';
+            rows.forEach(r => r.classList.toggle('hidden', expanded));
+            btn.dataset.open = expanded ? '0' : '1';
+            btn.textContent = expanded ? `🔽 सभी ${card.querySelectorAll('tbody tr').length} फसलों के भाव देखें` : '🔼 कम भाव दिखाएं';
+          });
         });
-      });
 
-      cardsBox.querySelectorAll('.mandi-filter-crop').forEach(btn => {
-        btn.addEventListener('click', () => {
-          searchInp.value = btn.dataset.crop;
-          fetchAndDraw();
+        cardsBox.querySelectorAll('.mandi-filter-crop').forEach(btn => {
+          btn.addEventListener('click', () => {
+            searchInp.value = btn.dataset.crop;
+            mandiLimit = 12;
+            fetchAndDraw();
+          });
         });
-      });
+
+        cardsBox.querySelectorAll('.btn-mandi-row-ai').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const { mandi, district, crop, rate } = btn.dataset;
+            openAiAdvisor(`${mandi} (${district}) मंडी में${crop ? ` ${crop} का भाव ₹${rate}/क्विं. है —` : ''} आज फसल बेचना सही रहेगा या रुकना?`);
+          });
+        });
+
+        if (moreBtn) {
+          moreBtn.addEventListener('click', () => {
+            mandiLimit += 12;
+            drawMandisPage();
+          });
+        }
+      };
+      drawMandisPage();
     };
 
     const renderCropsList = items => {
       const sorted = [...(items || [])].sort((a, b) => Number(Boolean(b && b.isLive)) - Number(Boolean(a && a.isLive)));
-      countBadge.textContent = `कुल ${sorted.length} फसल भाव`;
-      cardsBox.innerHTML = sorted.map(item => `
-        <div class="item-card">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">
-            <strong style="font-size:17px;">${escapeHtml(D(item.crop))}</strong>
-            <span class="badge" style="${item.isLive ? 'background:#dcfce7;color:#14532d;' : ''}">${escapeHtml(item.trend)}</span>
-          </div>
-          <div style="font-size:12px;color:var(--muted);">${escapeHtml(D(item.category || ''))}${item.msp ? ` • सरकारी MSP: ₹${escapeHtml(item.msp)}` : ''}</div>
-          <div class="price-big">₹${escapeHtml(item.modal)} <span style="font-size:13px;font-weight:600;">${escapeHtml(D(item.unit))}</span></div>
-          <div style="font-size:14px;color:var(--muted);">${escapeHtml(T('minLbl'))}: ₹${escapeHtml(item.min)} | ${escapeHtml(T('maxLbl'))}: ₹${escapeHtml(item.max)}</div>
-          <div style="font-size:14px;">📍 ${escapeHtml(D(item.mandi))}${item.district ? ` (${escapeHtml(D(item.district))})` : ''} • ${escapeHtml(D(item.state))}</div>
-        </div>
-      `).join('') || '<p>कोई परिणाम नहीं मिला।</p>';
+      countBadge.textContent = `${sorted.length} फसल भाव`;
+      const drawCropsPage = () => {
+        const moreBtn = renderPaginatedCards(sorted, cropLimit, cardsBox, item => `
+          <details class="item-card mk-mandi-acc">
+            <summary class="mk-mandi-acc-sum">
+              <span class="mk-acc-left">
+                <strong class="mk-acc-title">${escapeHtml(D(item.crop))}</strong>
+                <span class="mk-acc-sub">• ${escapeHtml(D(item.mandi))}</span>
+              </span>
+              <span class="mk-acc-right">
+                <span class="mk-acc-rate">₹${escapeHtml(item.modal)}/${escapeHtml(T('quintalShort'))}</span>
+                <span class="mk-acc-chev">▾</span>
+              </span>
+            </summary>
+            <div class="mk-mandi-acc-body">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+                <span style="font-size:12px;color:var(--muted);">${escapeHtml(D(item.category || ''))}${item.msp ? ` • MSP: ₹${escapeHtml(item.msp)}` : ''}</span>
+                <span class="badge" style="${item.isLive ? 'background:#dcfce7;color:#14532d;' : ''}">${escapeHtml(item.trend)}</span>
+              </div>
+              <div style="font-size:13.5px;color:var(--muted);">${escapeHtml(T('minLbl'))}: ₹${escapeHtml(item.min)} | ${escapeHtml(T('maxLbl'))}: ₹${escapeHtml(item.max)} (${escapeHtml(D(item.unit))})</div>
+              <div style="font-size:13.5px;margin-top:3px;">📍 ${escapeHtml(D(item.mandi))}${item.district ? ` (${escapeHtml(D(item.district))})` : ''} • ${escapeHtml(D(item.state))}</div>
+              <button type="button" class="btn btn-primary btn-sm btn-crop-row-ai" data-crop="${escapeHtml(D(item.crop))}" data-mandi="${escapeHtml(D(item.mandi))}" data-rate="${escapeHtml(item.modal)}" style="margin-top:8px;">🤖 AI भाव सलाह</button>
+            </div>
+          </details>
+        `, opts.isAdmin ? 'btn-adm-crops-more' : 'btn-crops-more', 'और फसल भाव देखें');
+
+        cardsBox.querySelectorAll('.btn-crop-row-ai').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const { crop, mandi, rate } = btn.dataset;
+            openAiAdvisor(`${mandi} मंडी में ${crop} का भाव ₹${rate}/क्विंटल है — क्या अभी बेचना चाहिए या आगे तेजी आ सकती है?`);
+          });
+        });
+
+        if (moreBtn) {
+          moreBtn.addEventListener('click', () => {
+            cropLimit += 12;
+            drawCropsPage();
+          });
+        }
+      };
+      drawCropsPage();
     };
 
     const fetchAndDraw = async () => {
@@ -2128,17 +2341,25 @@
       });
     }
 
-    searchInp.addEventListener('input', fetchAndDraw);
+    searchInp.addEventListener('input', () => {
+      mandiLimit = 12;
+      cropLimit = 12;
+      fetchAndDraw();
+    });
     stSel.addEventListener('change', async () => {
+      mandiLimit = 12;
+      cropLimit = 12;
       await populateDistrictsForState();
       fetchAndDraw();
     });
     dtSel.addEventListener('change', () => {
+      mandiLimit = 12;
+      cropLimit = 12;
       loadDistrictSubCenters();
       fetchAndDraw();
     });
-    tierSel.addEventListener('change', fetchAndDraw);
-    catSel.addEventListener('change', fetchAndDraw);
+    tierSel.addEventListener('change', () => { mandiLimit = 12; cropLimit = 12; fetchAndDraw(); });
+    catSel.addEventListener('change', () => { mandiLimit = 12; cropLimit = 12; fetchAndDraw(); });
 
     updateLiveFeedBanner();
     renderMandisList(state.overview.mandisDirectory || [], meta.totalMandis || 935, []);
