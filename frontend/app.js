@@ -26,6 +26,7 @@
     const isAdmin = authRole === 'admin' && isAdminRoute();
     if (isAdmin) return 'a';
     if (authMode === 'signin') return 'si';
+    if (authMode === 'forgot') return 'fp';
     if (authRole === 'vayapari') return 'v';
     return 'k';
   }
@@ -54,8 +55,13 @@
   function renderActiveTurnstile() {
     if (state.humanMode !== 'turnstile' || !state.turnstileSiteKey) return;
     if ($('auth-section') && $('auth-section').classList.contains('hidden')) return;
-    if (!window.turnstile || typeof window.turnstile.render !== 'function') return;
     const sharedBox = $('shared-human-box');
+    const isAdmin = authRole === 'admin' && isAdminRoute();
+    if (authMode === 'forgot' && !isAdmin && !(state.otpConfig && state.otpConfig.liveReady)) {
+      if (sharedBox) sharedBox.classList.add('hidden');
+      return;
+    }
+    if (!window.turnstile || typeof window.turnstile.render !== 'function') return;
     const targetSlot = $('k-turnstile-slot');
     if (!targetSlot) return;
     if (sharedBox) sharedBox.classList.remove('hidden');
@@ -132,7 +138,7 @@
         state.turnstileSiteKey = c.siteKey;
         state.turnstileAction = c.action || 'auth';
         state.turnstileToken = '';
-        for (const prefix of ['k', 'v', 'a', 'si']) {
+        for (const prefix of ['k', 'v', 'a', 'si', 'fp']) {
           const box = $(`${prefix}-human-box`);
           const wrap = $(`${prefix}-math-wrap`);
           const ansEl = $(`${prefix}-human-ans`);
@@ -165,7 +171,7 @@
       removeTurnstileWidget();
       if (sharedBox) sharedBox.classList.add('hidden');
       state.humanToken = (c && c.token) || '';
-      for (const prefix of ['k', 'v', 'a', 'si']) {
+      for (const prefix of ['k', 'v', 'a', 'si', 'fp']) {
         const box = $(`${prefix}-human-box`);
         const loadEl = $(`${prefix}-human-loading`);
         const wrap = $(`${prefix}-math-wrap`);
@@ -219,6 +225,7 @@
 
   function getActivePhoneInputEl() {
     if (authMode === 'signin') return $('si-phone');
+    if (authMode === 'forgot') return $('fp-phone');
     if (authRole === 'vayapari') return $('v-phone');
     return $('k-phone');
   }
@@ -227,6 +234,7 @@
     if (authRole === 'admin' && isAdminRoute()) return false;
     const cfg = state.otpConfig || {};
     if (!cfg.liveReady) return false;
+    if (authMode === 'forgot') return true;
     return authMode === 'signin' ? Boolean(cfg.requireOtpOnSignin) : (cfg.requireOtpOnSignup !== false);
   }
 
@@ -249,10 +257,21 @@
   }
 
   function renderOtpBox() {
+    const cfg = state.otpConfig || {};
+    const fpUnavail = $('fp-otp-unavailable');
+    const fpFields = $('fp-reset-fields');
+    if (fpUnavail && fpFields) {
+      const isForgotNoOtp = authMode === 'forgot' && !cfg.liveReady;
+      fpUnavail.classList.toggle('hidden', !isForgotNoOtp);
+      fpFields.classList.toggle('hidden', isForgotNoOtp);
+    }
+
     const box = $('shared-otp-box');
     if (!box) return;
     const showOtp = isOtpRequiredNow();
-    const targetSlotId = authMode === 'signin' ? 'slot-otp-si' : (authRole === 'vayapari' ? 'slot-otp-v' : 'slot-otp-k');
+    const targetSlotId = authMode === 'signin'
+      ? 'slot-otp-si'
+      : (authMode === 'forgot' ? 'slot-otp-fp' : (authRole === 'vayapari' ? 'slot-otp-v' : 'slot-otp-k'));
     const targetSlot = showOtp ? $(targetSlotId) : null;
     if (targetSlot && box.parentNode !== targetSlot) {
       targetSlot.appendChild(box);
@@ -260,7 +279,6 @@
     box.classList.toggle('hidden', !showOtp);
     if (!showOtp) return;
 
-    const cfg = state.otpConfig || {};
     const phoneEl = getActivePhoneInputEl();
     const curPhone = phoneEl ? String(phoneEl.value || '').replace(/[\s-]/g, '').trim() : '';
     const isVerified = Boolean(state.otpProofToken && state.otpVerifiedPhone && state.otpVerifiedPhone === curPhone);
@@ -466,6 +484,7 @@
   }
   bindSignupPasswordUI('k-password', 'k-pw-status', 'k-phone', 'k-name');
   bindSignupPasswordUI('v-password', 'v-pw-status', 'v-phone', 'v-name');
+  bindSignupPasswordUI('fp-password', 'fp-pw-status', 'fp-phone', '');
 
   document.querySelectorAll('.toggle-pw-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -854,18 +873,19 @@
     if ($('auth-role-tabs')) $('auth-role-tabs').classList.toggle('hidden', isAdmin);
 
     if ($('mode-signup')) $('mode-signup').classList.toggle('active', authMode === 'signup');
-    if ($('mode-signin')) $('mode-signin').classList.toggle('active', authMode === 'signin');
+    if ($('mode-signin')) $('mode-signin').classList.toggle('active', authMode === 'signin' || authMode === 'forgot');
     $('tab-kissan').classList.toggle('active', authRole === 'kissan');
     $('tab-vayapari').classList.toggle('active', authRole === 'vayapari');
 
     $('form-kissan').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'kissan');
     $('form-vayapari').classList.toggle('hidden', isAdmin || authMode !== 'signup' || authRole !== 'vayapari');
     if ($('form-signin')) $('form-signin').classList.toggle('hidden', isAdmin || authMode !== 'signin');
+    if ($('form-forgot')) $('form-forgot').classList.toggle('hidden', isAdmin || authMode !== 'forgot');
     if ($('form-admin')) $('form-admin').classList.toggle('hidden', !isAdmin);
-    if ($('si-role-indicator')) {
-      const roleKey = authRole === 'vayapari' ? 'vayapariLoginTab' : 'kissanLoginTab';
-      $('si-role-indicator').textContent = `(${window.t(roleKey, state.lang)})`;
-    }
+    const roleKey = authRole === 'vayapari' ? 'vayapariLoginTab' : 'kissanLoginTab';
+    const roleLabel = `(${window.t(roleKey, state.lang)})`;
+    if ($('si-role-indicator')) $('si-role-indicator').textContent = roleLabel;
+    if ($('fp-role-indicator')) $('fp-role-indicator').textContent = roleLabel;
     renderOtpBox();
     renderActiveTurnstile();
   }
@@ -925,8 +945,9 @@
   if ($('v-refresh-challenge')) $('v-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('a-refresh-challenge')) $('a-refresh-challenge').addEventListener('click', loadHumanChallenge);
   if ($('si-refresh-challenge')) $('si-refresh-challenge').addEventListener('click', loadHumanChallenge);
+  if ($('fp-refresh-challenge')) $('fp-refresh-challenge').addEventListener('click', loadHumanChallenge);
 
-  ['k-phone', 'v-phone', 'si-phone'].forEach(id => {
+  ['k-phone', 'v-phone', 'si-phone', 'fp-phone'].forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('input', () => {
@@ -1065,6 +1086,52 @@
         await enterApp();
       } catch (err) {
         showToast('❌ ' + err.message);
+        resetHumanChallenge();
+      }
+      return;
+    }
+
+    if (authMode === 'forgot') {
+      const phone = $('fp-phone') ? $('fp-phone').value.trim() : '';
+      const newPassword = $('fp-password') ? $('fp-password').value.trim() : '';
+      const confirmPw = $('fp-password-confirm') ? $('fp-password-confirm').value.trim() : '';
+      if (!validateAuthPhoneClient(phone)) return;
+      const pwErr = isWeakPasswordClient(newPassword, phone);
+      if (pwErr) {
+        showToast('❌ ' + pwErr, 5500);
+        if ($('fp-password')) $('fp-password').focus();
+        return;
+      }
+      if (newPassword !== confirmPw) {
+        showToast('❌ दोनों नए पासवर्ड एक जैसे नहीं हैं — कृपया दोबारा जांचें।');
+        if ($('fp-password-confirm')) $('fp-password-confirm').focus();
+        return;
+      }
+      if (!(await ensureOtpReadyForSubmit(phone, { prefix: 'fp' }))) return;
+      const bodyObj = {
+        role: authRole === 'vayapari' ? 'vayapari' : 'kissan',
+        phone,
+        newPassword,
+        website_hp: $('fp-hp') ? $('fp-hp').value : ''
+      };
+      if (!appendHumanPayload(bodyObj, 'fp')) return;
+      if (!appendOtpProofIfNeeded(bodyObj, phone)) return;
+      try {
+        const res = await api('/api/auth/forgot-password', {
+          method: 'POST',
+          body: JSON.stringify(bodyObj)
+        });
+        resetOtpState();
+        if ($('form-forgot')) $('form-forgot').reset();
+        if ($('fp-pw-status')) $('fp-pw-status').textContent = '';
+        state.authenticated = true;
+        state.user = res.user;
+        localStorage.removeItem('mk_token');
+        authMode = 'signin';
+        showToast('✅ नया पासवर्ड सफलतापूर्वक सेट हो गया व लॉगिन सफल!', 5000);
+        await enterApp();
+      } catch (err) {
+        showToast('❌ ' + err.message, 5500);
         resetHumanChallenge();
       }
       return;
@@ -1235,6 +1302,33 @@
 
   if ($('form-signin')) {
     $('form-signin').addEventListener('submit', async e => {
+      e.preventDefault();
+      await submitActiveAuthForm();
+    });
+  }
+
+  if ($('btn-forgot-password')) {
+    $('btn-forgot-password').addEventListener('click', () => {
+      authMode = 'forgot';
+      if (authRole === 'admin') authRole = 'kissan';
+      const typedPhone = $('si-phone') ? $('si-phone').value.trim() : '';
+      if ($('fp-phone') && typedPhone) $('fp-phone').value = typedPhone;
+      resetOtpState();
+      renderAuthForms();
+      if ($('fp-phone') && !typedPhone) $('fp-phone').focus();
+    });
+  }
+
+  if ($('btn-fp-back-signin')) {
+    $('btn-fp-back-signin').addEventListener('click', () => {
+      authMode = 'signin';
+      resetOtpState();
+      renderAuthForms();
+    });
+  }
+
+  if ($('form-forgot')) {
+    $('form-forgot').addEventListener('submit', async e => {
       e.preventDefault();
       await submitActiveAuthForm();
     });
@@ -4451,11 +4545,43 @@
                     </button>
                     <button type="button" class="btn btn-danger btn-sm adm-usr-delete" data-id="${escapeHtml(usr.id)}">🗑️ हटाएं</button>
                   </div>
+                  <details class="mk-mini-details" style="margin-top:8px;">
+                    <summary>🔑 पासवर्ड रीसेट करें (Forgot Help)</summary>
+                    <div class="otp-row" style="margin-top:6px;">
+                      <input type="text" class="adm-usr-newpw" minlength="8" maxlength="100" placeholder="नया पासवर्ड (कम से कम 8 अक्षर)" />
+                      <button type="button" class="btn btn-primary btn-sm adm-usr-resetpw" data-id="${escapeHtml(usr.id)}">💾 सेट करें</button>
+                    </div>
+                  </details>
                 </div>
               `).join('') : '<p style="color:var(--muted);">अभी कोई पंजीकृत उपयोगकर्ता नहीं है।</p>'}
             </div>
           </div>
         `;
+        body.querySelectorAll('.adm-usr-resetpw').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const card = btn.closest('.item-card');
+            const inp = card ? card.querySelector('.adm-usr-newpw') : null;
+            const newPassword = inp ? inp.value.trim() : '';
+            if (newPassword.length < 8) {
+              showToast('❌ कम से कम 8 अक्षर का नया पासवर्ड लिखें।');
+              if (inp) inp.focus();
+              return;
+            }
+            btn.disabled = true;
+            try {
+              await api('/api/admin/users/reset-password', {
+                method: 'POST',
+                body: JSON.stringify({ userId: btn.dataset.id, newPassword })
+              });
+              if (inp) inp.value = '';
+              showToast('✅ उपयोगकर्ता का नया पासवर्ड सेट हो गया! अब वे नए पासवर्ड से साइन इन कर सकते हैं।', 5500);
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
         body.querySelectorAll('.adm-usr-delete').forEach(btn => {
           btn.addEventListener('click', async () => {
             try {
@@ -4890,6 +5016,9 @@
               <div style="display:flex;align-items:center;gap:8px;">
                 <input id="adm-otp-req-signin" type="checkbox" style="width:20px;height:20px;" ${cfg.requireOtpOnSignin === true ? 'checked' : ''} />
                 <label for="adm-otp-req-signin" style="margin:0;">साइन इन (Sign In) पर भी OTP मांगें</label>
+              </div>
+              <div class="form-full notice-badge" style="background:#f0fdf4;color:#14532d;border-left-color:#15803d;font-size:12px;margin-bottom:0;">
+                💡 <strong>पासवर्ड + Forgot Password OTP टिप:</strong> यदि ऊपर Fast2SMS या 2Factor.in चुनकर दोनों OTP चेकबॉक्स बंद रखेंगे, तो लॉगिन व साइन-अप केवल पासवर्ड से तेज़ रहेंगे और <strong>"🔑 पासवर्ड भूल गए?"</strong> अपने-आप SMS OTP से काम करेगा।
               </div>
               <div class="form-full">
                 <button type="submit" id="btn-adm-otp-save" class="btn btn-primary btn-block">💾 डायरेक्ट OTP सेटिंग सेव करें</button>

@@ -1,6 +1,6 @@
 const crypto = require('crypto');
-const { getSigningSecret, getEffectiveOtpConfig } = require('../database/db');
-const { isValidIndianPhone, safeEqualStrings, otpFailures } = require('./security');
+const { getSigningSecret, getEffectiveOtpConfig, revokeAllUserSessions } = require('../database/db');
+const { isValidIndianPhone, isValidPassword, isWeakPassword, hashPassword, safeEqualStrings, otpFailures } = require('./security');
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const PROOF_TTL_MS = 10 * 60 * 1000;
@@ -318,6 +318,28 @@ function verifyAuthOtpRequirement(db, body, phone, mode = 'signup', { hasPasswor
   return { ok: true, otpVerified: false };
 }
 
+function applyUserPasswordUpdate(db, user, newPassword) {
+  const pw = String(newPassword || '').trim();
+  if (!isValidPassword(pw)) {
+    return { ok: false, status: 400, error: 'नया पासवर्ड कम से कम 8 अक्षर या अंक का होना चाहिए।' };
+  }
+  if (isWeakPassword(pw, user.phone, user.name)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'यह पासवर्ड बहुत आसान है (जैसे 12345678, नाम या मोबाइल नंबर)। कृपया मजबूत पासवर्ड चुनें।'
+    };
+  }
+  user.passwordHash = hashPassword(pw);
+  user.authMethod = 'password';
+  user.passwordResetAt = new Date().toISOString();
+  revokeAllUserSessions(db, user);
+  otpFailures.delete(`signin:${user.role}:${user.phone}`);
+  otpFailures.delete(`signup:${user.role}:${user.phone}`);
+  otpFailures.delete(`forgot:${user.role}:${user.phone}`);
+  return { ok: true };
+}
+
 module.exports = {
   createOtpChallengeToken,
   verifyOtpChallengeAndIssueProof,
@@ -327,5 +349,6 @@ module.exports = {
   sendFast2SmsOtp,
   sendTwoFactorOtp,
   sendDirectSmsOtp,
-  verifyAuthOtpRequirement
+  verifyAuthOtpRequirement,
+  applyUserPasswordUpdate
 };

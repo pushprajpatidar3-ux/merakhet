@@ -693,6 +693,16 @@ function revokeSession(db, token) {
   }
 }
 
+function revokeAllUserSessions(db, user) {
+  if (!db || !user || !user.id) return;
+  user.tokenValidAfterSec = Math.floor(Date.now() / 1000);
+  if (db.sessions) {
+    for (const [tok, uid] of Object.entries(db.sessions)) {
+      if (uid === user.id) revokeSession(db, tok);
+    }
+  }
+}
+
 function getSessionUser(req, db) {
   const cookies = parseCookies(req);
   const headerTok = String((req && req.headers && req.headers['x-auth-token']) || '').trim();
@@ -720,6 +730,9 @@ function getSessionUser(req, db) {
     db.users.push(user);
   }
   if (user.suspended) return null;
+  if (user.tokenValidAfterSec && Number(tokenUser.iat || 0) < Number(user.tokenValidAfterSec)) {
+    return null;
+  }
   db.sessions[token] = user.id;
   return user;
 }
@@ -745,5 +758,6 @@ module.exports = {
   applyCustomProductPrices,
   createSession,
   revokeSession,
+  revokeAllUserSessions,
   getSessionUser
 };

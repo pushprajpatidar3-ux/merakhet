@@ -2,26 +2,34 @@ const crypto = require('crypto');
 const {
   loadDb,
   saveDb,
+  createSession,
   getSigningSecret,
   getEffectiveOtpConfig,
   getPublicOtpStatus
 } = require('../../database/db');
 const {
   ipOtpHits,
+  otpFailures,
   getClientIp,
   isValidIndianPhone,
+  isValidPassword,
+  isWeakPassword,
+  sanitizeUser,
   checkRateLimit,
   verifyHuman,
   cleanText,
+  setSessionCookie,
   sendJson,
   readBody
 } = require('../security');
 const {
   createOtpChallengeToken,
   verifyDirectOtpChallenge,
-  sendDirectSmsOtp
+  verifyOtpProofToken,
+  sendDirectSmsOtp,
+  applyUserPasswordUpdate
 } = require('../otp');
-const { requireRole } = require('./helpers');
+const { requireRole, checkPasswordLock, recordPasswordFailure } = require('./helpers');
 
 async function handleOtpRoutes(req, res, { urlPath }) {
   if (urlPath === '/api/auth/otp/send' && req.method === 'POST') {
@@ -79,6 +87,64 @@ async function handleOtpRoutes(req, res, { urlPath }) {
       verifiedPhone: result.verifiedPhone,
       otpProofToken: result.otpProofToken
     }), true;
+  }
+
+  if (urlPath === '/api/auth/forgot-password' && req.method === 'POST') {
+    const body = await readBody(req);
+    const db = await loadDb();
+    const clientIp = getClientIp(req);
+    const human = await verifyHuman(body, getSigningSecret(db), { clientIp, expectedAction: 'auth' });
+    if (!human.ok) return sendJson(res, 403, { error: human.reason }), true;
+
+    const phone = String(body.phone || '').replace(/[\s-]/g, '').trim();
+    const newPassword = String(body.newPassword || '').trim();
+    const role = body.role === 'vayapari' ? 'vayapari' : 'kissan';
+    if (!isValidIndianPhone(phone)) {
+      return sendJson(res, 400, { error: 'गलत मोबाइल नंबर! कृपया 6-9 से शुरू होने वाला सही 10 अंकों का भारतीय नंबर डालें।' }), true;
+    }
+    const failKey = `forgot:${role}:${phone}`;
+    const ipFailKey = `forgot-ip:${clientIp}:${phone}`;
+    if (checkPasswordLock(failKey) || checkPasswordLock(ipFailKey)) {
+      return sendJson(res, 429, { error: 'बार-बार गलत प्रयास के कारण 5 मिनट के लिए लॉक किया गया है।' }), true;
+    }
+    if (!isValidPassword(newPassword)) {
+      return sendJson(res, 400, { error: 'नया पासवर्ड कम से कम 8 अक्षर या अंक का होना चाहिए।' }), true;
+    }
+    if (isWeakPassword(newPassword, phone)) {
+      return sendJson(res, 400, { error: 'यह पासवर्ड बहुत आसान है (जैसे 12345678 या मोबाइल नंबर)। कृपया मजबूत पासवर्ड चुनें।' }), true;
+    }
+
+    const proofRes = verifyOtpProofToken(getSigningSecret(db), {
+      otpProofToken: body.otpProofToken,
+      phone,
+      consume: true
+    });
+    if (!proofRes.ok) {
+      recordPasswordFailure(failKey);
+      recordPasswordFailure(ipFailKey);
+      return sendJson(res, 403, { error: proofRes.reason }), true;
+    }
+
+    const user = (db.users || []).find(u => u && u.phone === phone && u.role === role);
+    if (!user) {
+      return sendJson(res, 404, {
+        error: 'इस मोबाइल नंबर व श्रेणी से कोई खाता नहीं मिला। कृपया सही खाता श्रेणी (किसान / व्यापारी) चुनें या नया खाता बनाएं।'
+      }), true;
+    }
+    if (user.suspended) {
+      return sendJson(res, 403, { error: 'यह खाता एडमिन द्वारा निलंबित (Suspended) किया गया है।' }), true;
+    }
+
+    const pwRes = applyUserPasswordUpdate(db, user, newPassword);
+    if (!pwRes.ok) return sendJson(res, pwRes.status || 400, { error: pwRes.error }), true;
+    user.phoneVerified = true;
+    user.phoneVerifiedAt = new Date().toISOString();
+    otpFailures.delete(failKey);
+    otpFailures.delete(ipFailKey);
+    const token = createSession(db, user);
+    await saveDb(db);
+    setSessionCookie(res, token, req);
+    return sendJson(res, 200, { ok: true, token, user: sanitizeUser(user) }), true;
   }
 
   if (urlPath === '/api/admin/otp-config' && req.method === 'GET') {

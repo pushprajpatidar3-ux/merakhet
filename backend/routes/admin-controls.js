@@ -2,6 +2,7 @@ const { saveDb, applyCustomProductPrices } = require('../../database/db');
 const { WORLD_PRODUCTS, SUBSIDIES } = require('../../database/catalog');
 const { sanitizeUser, cleanText, sendJson, readBody } = require('../security');
 const { STATIC_CATALOG } = require('../services');
+const { applyUserPasswordUpdate } = require('../otp');
 const { requireRole } = require('./helpers');
 
 function toggleHiddenId(arr, id, shouldHide) {
@@ -96,6 +97,21 @@ async function handleAdminControlRoutes(req, res, { urlPath }) {
 
     await saveDb(db);
     return sendJson(res, 200, { ok: true, type, id, action }), true;
+  }
+
+  if (urlPath === '/api/admin/users/reset-password' && req.method === 'POST') {
+    const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक (Admin) ही उपयोगकर्ता पासवर्ड रीसेट कर सकते हैं।');
+    if (!auth) return true;
+    const { db } = auth;
+    const body = await readBody(req);
+    const userId = cleanText(body.userId || '', 60);
+    const newPassword = String(body.newPassword || '').trim();
+    const target = (db.users || []).find(u => u && u.id === userId && u.role !== 'admin');
+    if (!target) return sendJson(res, 404, { error: 'उपयोगकर्ता नहीं मिला।' }), true;
+    const pwRes = applyUserPasswordUpdate(db, target, newPassword);
+    if (!pwRes.ok) return sendJson(res, pwRes.status || 400, { error: pwRes.error }), true;
+    await saveDb(db);
+    return sendJson(res, 200, { ok: true, user: sanitizeUser(target) }), true;
   }
 
   return false;

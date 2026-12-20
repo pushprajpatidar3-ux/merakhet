@@ -11,8 +11,8 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/images/icon-192.png" />
   <link rel="icon" type="image/png" href="/images/icon-192.png" />
-  <link rel="preload" as="style" href="/styles.css?v=20261220a" />
-  <link rel="stylesheet" href="/styles.css?v=20261220a" />
+  <link rel="preload" as="style" href="/styles.css?v=20261220b" />
+  <link rel="stylesheet" href="/styles.css?v=20261220b" />
 </head>
 <body>
   <header class="topbar">
@@ -143,6 +143,9 @@
                 <input id="si-password" type="password" minlength="6" maxlength="100" data-i18n-placeholder="signInPasswordPh" placeholder="अपना पासवर्ड डालें" required />
                 <button type="button" class="toggle-pw-btn" data-target="si-password" aria-label="पासवर्ड देखें">👁️</button>
               </div>
+              <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+                <button type="button" id="btn-forgot-password" class="link-btn" data-i18n="forgotPasswordLink">🔑 पासवर्ड भूल गए?</button>
+              </div>
             </div>
             <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
               <input id="si-hp" type="text" tabindex="-1" autocomplete="off" />
@@ -160,6 +163,55 @@
             <div class="form-full">
               <button type="submit" class="btn btn-primary btn-block" data-i18n="signInBtn">🔐 साइन इन करें</button>
             </div>
+          </div>
+        </form>
+
+        <!-- FORGOT / RESET PASSWORD FORM -->
+        <form id="form-forgot" class="hidden">
+          <div class="notice-badge"><span data-i18n="forgotNote">🔑 मोबाइल OTP सत्यापन से नया पासवर्ड सेट करें</span> <strong id="fp-role-indicator">(किसान)</strong></div>
+          <div id="fp-otp-unavailable" class="notice-badge hidden" style="background:#fffbeb;color:#92400e;border-left-color:#f59e0b;font-size:13px;line-height:1.55;">
+            ⚠️ <strong>सीधा SMS OTP अभी चालू नहीं है (पासवर्ड लॉगिन मोड सक्रिय):</strong> खुद OTP से नया पासवर्ड सेट करने के लिए वेबसाइट मालिक (Admin) द्वारा <code>/#admin</code> → 📱 डायरेक्ट OTP सेटअप में <strong>Fast2SMS</strong> या <strong>2Factor SMS</strong> चालू होना आवश्यक है। तब तक नया पासवर्ड सेट कराने के लिए वेबसाइट मालिक (Admin) से संपर्क करें — Admin 1 क्लिक में नया पासवर्ड सेट कर सकते हैं।
+          </div>
+          <div id="fp-reset-fields" class="form-grid">
+            <div class="form-full">
+              <label for="fp-phone" data-i18n="phone">मोबाइल नंबर (10 अंक)</label>
+              <input id="fp-phone" type="tel" maxlength="10" placeholder="जैसे: 9826011223" required />
+            </div>
+            <div id="slot-otp-fp" class="form-full"></div>
+            <div class="form-full">
+              <label for="fp-password" data-i18n="newPasswordLbl">नया पासवर्ड (कम से कम 8 अक्षर)</label>
+              <div class="pw-wrap">
+                <input id="fp-password" type="password" minlength="8" maxlength="100" data-i18n-placeholder="passwordPh" placeholder="कम से कम 8 अक्षर (जैसे: ram@2026)" required />
+                <button type="button" class="toggle-pw-btn" data-target="fp-password" aria-label="पासवर्ड देखें">👁️</button>
+              </div>
+              <div id="fp-pw-status" class="pw-status"></div>
+            </div>
+            <div class="form-full">
+              <label for="fp-password-confirm" data-i18n="confirmPasswordLbl">नया पासवर्ड दोबारा लिखें</label>
+              <div class="pw-wrap">
+                <input id="fp-password-confirm" type="password" minlength="8" maxlength="100" placeholder="वही नया पासवर्ड दोबारा लिखें" required />
+                <button type="button" class="toggle-pw-btn" data-target="fp-password-confirm" aria-label="पासवर्ड देखें">👁️</button>
+              </div>
+            </div>
+            <div style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true">
+              <input id="fp-hp" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+            <div id="fp-human-box" class="form-full" style="background:var(--leaf-soft);padding:12px;border-radius:12px;border:1.5px solid var(--leaf);">
+              <div id="fp-human-loading" style="font-size:13px;color:var(--muted);">🛡️ सुरक्षा जांच लोड हो रही है...</div>
+              <div id="fp-math-wrap" class="hidden">
+                <label for="fp-human-ans"><span data-i18n="humanCheck">सुरक्षा जांच:</span> <img id="fp-human-img" class="hidden" alt="सुरक्षा सवाल" style="vertical-align:middle;margin-left:6px;border-radius:8px;" /> <strong id="fp-human-q">...</strong></label>
+                <div class="otp-row">
+                  <input id="fp-human-ans" type="number" data-i18n-placeholder="humanPh" placeholder="सही जोड़ लिखें" />
+                  <button type="button" id="fp-refresh-challenge" class="btn btn-outline btn-sm" data-i18n="newQuestion">नया सवाल</button>
+                </div>
+              </div>
+            </div>
+            <div class="form-full">
+              <button type="submit" id="btn-fp-submit" class="btn btn-primary btn-block" data-i18n="resetPasswordBtn">🔁 नया पासवर्ड सेट करें व लॉगिन करें</button>
+            </div>
+          </div>
+          <div style="margin-top:10px;text-align:center;">
+            <button type="button" id="btn-fp-back-signin" class="btn btn-outline btn-sm" data-i18n="backToSignInBtn">⬅️ वापस साइन इन पर जाएं</button>
           </div>
         </form>
 
@@ -421,8 +473,8 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script defer src="/india-locations.js?v=20261220a"></script>
-  <script defer src="/i18n.js?v=20261220a"></script>
-  <script defer src="/app.js?v=20261220a"></script>
+  <script defer src="/india-locations.js?v=20261220b"></script>
+  <script defer src="/i18n.js?v=20261220b"></script>
+  <script defer src="/app.js?v=20261220b"></script>
 </body>
 </html>

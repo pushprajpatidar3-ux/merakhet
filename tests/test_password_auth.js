@@ -201,7 +201,7 @@ async function testAuthHttpFlows() {
     for (const removed of ['si-otp', 'k-otp', 'v-aadhaar', 'd-aadhaar', 'v-phone-otp', 'd-phone-otp', 'form-delivery', 'tab-delivery', 'd-password', 'phone.email', 'phoneEmail']) {
       assert(!html.includes(removed), `HTML must not contain ${removed}`);
     }
-    for (const present of ['a-pin', 'si-password', 'k-password', 'v-password', 'k-pw-status', 'v-pw-status', 'toggle-pw-btn', 'shared-otp-box', 'btn-auth-send-otp', 'auth-otp-code', 'auth-otp-error']) {
+    for (const present of ['a-pin', 'si-password', 'k-password', 'v-password', 'k-pw-status', 'v-pw-status', 'toggle-pw-btn', 'shared-otp-box', 'btn-auth-send-otp', 'auth-otp-code', 'auth-otp-error', 'btn-forgot-password', 'form-forgot', 'fp-phone', 'fp-password', 'fp-password-confirm', 'fp-pw-status', 'btn-fp-submit', 'btn-fp-back-signin', 'fp-otp-unavailable']) {
       assert(html.includes(present), `HTML must contain auth control: ${present}`);
     }
     assert(html.includes('<div id="shared-otp-box" class="otp-box-card hidden">'), 'OTP box must stay hidden when password auth is active');
@@ -215,6 +215,8 @@ async function testAuthHttpFlows() {
       appJs.includes('btn-ai-gallery') &&
       appJs.includes('ai-camera-input') &&
       appJs.includes('si-password') &&
+      appJs.includes('/api/auth/forgot-password') &&
+      appJs.includes('/api/admin/users/reset-password') &&
       !appJs.includes('phone.email') &&
       !appJs.includes('peLoginWindow'),
       'Frontend JS must support Password auth + optional Direct OTP + dual Camera/Gallery inputs without Phone.Email'
@@ -396,13 +398,95 @@ async function testAuthHttpFlows() {
     assert.strictEqual(me.ok, true);
     assert(!('passwordHash' in me.user));
 
+    // 9b. Forgot Password flows (fail-closed without OTP proof, rejects wrong phone/weak password, invalidates prior sessions, Admin fallback)
+    const fpHeaders = { 'x-forwarded-for': '10.9.0.4' };
+    ch = await getSolvedChallenge(baseUrl);
+    const fpNoOtp = await postJson('/api/auth/forgot-password', {
+      role: 'kissan', phone: '9826500115', newPassword: 'newkisan@99', ...ch
+    }, fpHeaders);
+    assert.strictEqual(fpNoOtp.status, 403, 'Forgot password without otpProofToken must fail closed with 403');
+
+    const fpProofOtherPhone = createOtpProofToken(dbDisk.sessionSecret, '9826500116');
+    ch = await getSolvedChallenge(baseUrl);
+    const fpMismatchPhone = await postJson('/api/auth/forgot-password', {
+      role: 'kissan', phone: '9826500115', newPassword: 'newkisan@99', otpProofToken: fpProofOtherPhone, ...ch
+    }, fpHeaders);
+    assert.strictEqual(fpMismatchPhone.status, 403, 'Forgot password proof for another phone must fail closed');
+
+    const fpValidProof = createOtpProofToken(dbDisk.sessionSecret, '9826500115');
+    ch = await getSolvedChallenge(baseUrl);
+    const fpWeakRes = await postJson('/api/auth/forgot-password', {
+      role: 'kissan', phone: '9826500115', newPassword: '12345678', otpProofToken: fpValidProof, ...ch
+    }, fpHeaders);
+    assert.strictEqual(fpWeakRes.status, 400, 'Weak password reset must be rejected before burning OTP proof');
+
+    ch = await getSolvedChallenge(baseUrl);
+    const fpOk = await postJson('/api/auth/forgot-password', {
+      role: 'kissan', phone: '9826500115', newPassword: 'newkisan@99', otpProofToken: fpValidProof, ...ch
+    }, fpHeaders);
+    assert.strictEqual(fpOk.status, 200);
+    assert(fpOk.data.token && !('passwordHash' in fpOk.data.user));
+
+    // Prior session tokens issued before reset must be invalidated
+    const staleMeRes = await fetch(`${baseUrl}/api/auth/me`, { headers: { 'x-auth-token': goodK.data.token } });
+    assert.strictEqual(staleMeRes.status, 401, 'Old session token must be invalidated after password reset');
+    const newMeRes = await fetch(`${baseUrl}/api/auth/me`, { headers: { 'x-auth-token': fpOk.data.token } });
+    assert.strictEqual(newMeRes.status, 200);
+
+    // Replaying same otpProofToken must fail closed
+    ch = await getSolvedChallenge(baseUrl);
+    const fpReplay = await postJson('/api/auth/forgot-password', {
+      role: 'kissan', phone: '9826500115', newPassword: 'another@99', otpProofToken: fpValidProof, ...ch
+    }, fpHeaders);
+    assert.strictEqual(fpReplay.status, 403, 'Replayed forgot-password OTP proof must fail closed');
+
+    // Old password rejected & new password succeeds
+    const fpSiHeaders = { 'x-forwarded-for': '10.9.0.5' };
+    ch = await getSolvedChallenge(baseUrl);
+    const oldPwSi = await postJson('/api/auth/signin', {
+      role: 'kissan', phone: '9826500115', password: 'kisan@12', ...ch
+    }, fpSiHeaders);
+    assert.strictEqual(oldPwSi.status, 401);
+
+    ch = await getSolvedChallenge(baseUrl);
+    const newPwSi = await postJson('/api/auth/signin', {
+      role: 'kissan', phone: '9826500115', password: 'newkisan@99', ...ch
+    }, fpSiHeaders);
+    assert.strictEqual(newPwSi.status, 200);
+
+    // Unregistered phone cannot reset password even with valid proof
+    const fpUnknownProof = createOtpProofToken(dbDisk.sessionSecret, '9826500771');
+    ch = await getSolvedChallenge(baseUrl);
+    const fpUnknownRes = await postJson('/api/auth/forgot-password', {
+      role: 'kissan', phone: '9826500771', newPassword: 'newkisan@99', otpProofToken: fpUnknownProof, ...ch
+    }, fpSiHeaders);
+    assert.strictEqual(fpUnknownRes.status, 404);
+
+    // Admin password reset fallback (non-admin blocked, admin succeeds and revokes existing sessions)
+    const nonAdminReset = await postJson('/api/admin/users/reset-password', {
+      userId: goodK.data.user.id, newPassword: 'kisanAdmin@99'
+    }, { 'x-auth-token': newPwSi.data.token });
+    assert.strictEqual(nonAdminReset.status, 403);
+
+    const adminResetOk = await postJson('/api/admin/users/reset-password', {
+      userId: goodK.data.user.id, newPassword: 'kisanAdmin@99'
+    }, { 'x-auth-token': admRes.data.token });
+    assert.strictEqual(adminResetOk.status, 200);
+    assert.strictEqual((await fetch(`${baseUrl}/api/auth/me`, { headers: { 'x-auth-token': newPwSi.data.token } })).status, 401);
+
+    ch = await getSolvedChallenge(baseUrl);
+    const adminPwSi = await postJson('/api/auth/signin', {
+      role: 'kissan', phone: '9826500115', password: 'kisanAdmin@99', ...ch
+    }, fpSiHeaders);
+    assert.strictEqual(adminPwSi.status, 200);
+
     const ov = await (await fetch(`${baseUrl}/api/data/overview`)).json();
     for (const v of ov.vayapariDirectory || []) {
       assert(!String(v.rateNote || '').includes('आधार'), `Unexpected Aadhaar label in rateNote: ${v.rateNote}`);
     }
 
     // 10. Gzip compression, immutable static caching, zero stale ticker & Play Store PWA/TWA readiness
-    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261220a`);
+    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261220b`);
     assert.strictEqual(locRes.status, 200);
     assert(String(locRes.headers.get('cache-control') || '').includes('immutable'));
     const homeRes = await fetch(`${baseUrl}/`);
@@ -410,7 +494,7 @@ async function testAuthHttpFlows() {
     assert(cspHdr.includes('media-src') && cspHdr.includes('manifest-src') && cspHdr.includes('worker-src'));
     const homeHtml = await homeRes.text();
     assert(!homeHtml.includes('₹2,560'), 'Static HTML must not show stale hardcoded wheat rate');
-    assert(homeHtml.includes('20261220a') && homeHtml.includes('/manifest.webmanifest'));
+    assert(homeHtml.includes('20261220b') && homeHtml.includes('/manifest.webmanifest'));
     assert(
       homeHtml.includes('install-app-card')
       && homeHtml.includes('btn-install-app')
@@ -418,7 +502,7 @@ async function testAuthHttpFlows() {
       && homeHtml.includes('nav-install-app'),
       'Front-screen Install App card and header/drawer buttons must render'
     );
-    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261220a`)).text();
+    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261220b`)).text();
     assert(appJsText.includes('createImageBitmap') && appJsText.includes('getUserMedia') && appJsText.includes('serviceWorker'));
     assert(appJsText.includes('beforeinstallprompt') && appJsText.includes('triggerPwaInstall'));
     assert(appJsText.includes('mk-mandi-live-banner') && appJsText.includes('/api/admin/data-gov-config'));
@@ -426,9 +510,9 @@ async function testAuthHttpFlows() {
     assert(appJsText.includes('home-rate-strip') && appJsText.includes('renderPaginatedCards'));
     assert(appJsText.includes('ticker-bar-line') && appJsText.includes('mk-mandi-acc'));
     assert(appJsText.includes('mk-ai-insight-bar') && appJsText.includes('mk-quick-crop-bar'));
-    const stylesText = await (await fetch(`${baseUrl}/styles.css?v=20261220a`)).text();
+    const stylesText = await (await fetch(`${baseUrl}/styles.css?v=20261220b`)).text();
     assert(stylesText.includes('.table-wrap') && stylesText.includes('.mandi-rate-table td.rate-modal') && stylesText.includes('.home-rate-grid'));
-    assert(stylesText.includes('.ticker-bar-line') && stylesText.includes('.mk-mandi-acc-sum') && stylesText.includes('.home-ai-bar'));
+    assert(stylesText.includes('.ticker-bar-line') && stylesText.includes('.mk-mandi-acc-sum') && stylesText.includes('.home-ai-bar') && stylesText.includes('.link-btn'));
 
     const mfRes = await fetch(`${baseUrl}/manifest.webmanifest`);
     assert.strictEqual(mfRes.status, 200);
