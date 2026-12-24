@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /privacy-policy.html
+Disallow: /api/
+Disallow: /.well-known/
+
+Sitemap: https://www.mera-khet.store/sitemap.xml

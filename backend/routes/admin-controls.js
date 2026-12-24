@@ -1,7 +1,7 @@
-const { saveDb, applyCustomProductPrices } = require('../../database/db');
+const { saveDb, applyCustomProductPrices, appendSecurityLog, getPublicAiStatus, getPublicPaymentStatus, getPublicDataGovStatus } = require('../../database/db');
 const { WORLD_PRODUCTS, SUBSIDIES } = require('../../database/catalog');
 const { sanitizeUser, cleanText, sendJson, readBody } = require('../security');
-const { STATIC_CATALOG } = require('../services');
+const { STATIC_CATALOG, marketState, agentGuardState } = require('../services');
 const { applyUserPasswordUpdate } = require('../otp');
 const { requireRole } = require('./helpers');
 
@@ -26,6 +26,44 @@ function mutateArrayItem(list, id, action) {
 }
 
 async function handleAdminControlRoutes(req, res, { urlPath }) {
+  if (urlPath === '/api/admin/overview-analytics' && req.method === 'GET') {
+    const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक ही डैशबोर्ड एनालिटिक्स देख सकते हैं।');
+    if (!auth) return true;
+    const { db } = auth;
+    const users = (db.users || []).filter(u => u && u.role !== 'admin');
+    const farmers = users.filter(u => u.role === 'kissan');
+    const traders = users.filter(u => u.role === 'vayapari');
+    const lfs = (db.pendingAgentPrices && db.pendingAgentPrices.liveStatus) || marketState.liveStatus || {};
+    return sendJson(res, 200, {
+      ok: true,
+      metrics: {
+        totalUsers: users.length,
+        farmers: farmers.length,
+        traders: traders.length,
+        verifiedTraders: traders.filter(u => u.verifiedByAdmin === true).length,
+        pendingTraders: traders.filter(u => u.verifiedByAdmin !== true && !u.suspended).length,
+        suspendedUsers: users.filter(u => u.suspended === true).length,
+        aiSubscribers: farmers.filter(u => u.aiSubscribed === true).length,
+        activeListings: (db.cropListings || []).filter(l => l && !l.hidden).length,
+        hiddenListings: (db.cropListings || []).filter(l => l && l.hidden).length,
+        activeRequests: (db.vayapariRequests || []).filter(r => r && !r.hidden).length,
+        feedbacks: (db.feedbacks || []).filter(f => f && !f.hidden).length,
+        paidOrders: (db.paymentOrders || []).filter(o => o && o.status === 'paid').length,
+        hiddenProducts: (db.hiddenProductIds || []).length,
+        hiddenYojanas: (db.hiddenYojanaIds || []).length,
+        hiddenSubsidies: (db.hiddenSubsidyIds || []).length
+      },
+      services: {
+        ai: getPublicAiStatus(db),
+        payments: getPublicPaymentStatus(db),
+        dataGov: getPublicDataGovStatus(db),
+        liveFeed: { agmarknetReportedDate: lfs.agmarknetReportedDate || '', liveCropsCount: lfs.liveCropsCount || 0 },
+        agentGuard: agentGuardState
+      },
+      securityLogs: (db.securityLogs || []).slice(0, 40)
+    }), true;
+  }
+
   if (urlPath === '/api/admin/content-summary' && req.method === 'GET') {
     const auth = await requireRole(req, res, 'admin', 'केवल वेबसाइट मालिक (Admin) ही कंटेंट नियंत्रण देख सकते हैं।');
     if (!auth) return true;
@@ -95,6 +133,7 @@ async function handleAdminControlRoutes(req, res, { urlPath }) {
       return sendJson(res, 400, { error: 'अमान्य आइटम प्रकार।' }), true;
     }
 
+    appendSecurityLog(db, 'admin.item_managed', `${type} ${id} → ${action}`, auth.user.name || 'admin');
     await saveDb(db);
     return sendJson(res, 200, { ok: true, type, id, action }), true;
   }
@@ -110,6 +149,7 @@ async function handleAdminControlRoutes(req, res, { urlPath }) {
     if (!target) return sendJson(res, 404, { error: 'उपयोगकर्ता नहीं मिला।' }), true;
     const pwRes = applyUserPasswordUpdate(db, target, newPassword);
     if (!pwRes.ok) return sendJson(res, pwRes.status || 400, { error: pwRes.error }), true;
+    appendSecurityLog(db, 'admin.user_password_reset', `User ${target.name} (${target.role}) password reset by Admin`, auth.user.name || 'admin');
     await saveDb(db);
     return sendJson(res, 200, { ok: true, user: sanitizeUser(target) }), true;
   }

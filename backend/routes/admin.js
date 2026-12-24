@@ -7,7 +7,8 @@ const {
   getEffectiveDataGovKey,
   getPublicDataGovStatus,
   applyCustomMandiPrices,
-  applyCustomProductPrices
+  applyCustomProductPrices,
+  appendSecurityLog
 } = require('../../database/db');
 const { WORLD_PRODUCTS, buildMandiCatalog } = require('../../database/catalog');
 const { sanitizeUser, isWeakAdminPin, hashPassword, sendJson, readBody, cleanText } = require('../security');
@@ -29,6 +30,7 @@ async function handleAdminRoutes(req, res, { urlPath }) {
     }
     db.adminPinHash = hashPassword(newPin);
     db.adminPin = '';
+    appendSecurityLog(db, 'admin.pin_changed', 'Admin PIN बदला गया (scrypt hash अपडेट)', auth.user.name || 'admin');
     await saveDb(db);
     return sendJson(res, 200, { ok: true }), true;
   }
@@ -67,6 +69,12 @@ async function handleAdminRoutes(req, res, { urlPath }) {
       const item = buildTraderDirectoryItem(target);
       if (dirIdx >= 0) db.vayapariDirectory[dirIdx] = item;
     }
+    appendSecurityLog(
+      db,
+      'admin.user_moderated',
+      `User ${target.name} (${target.role}): verified=${Boolean(target.verifiedByAdmin)}, suspended=${Boolean(target.suspended)}`,
+      auth.user.name || 'admin'
+    );
     await saveDb(db);
     return sendJson(res, 200, { ok: true, user: sanitizeUser(target) }), true;
   }

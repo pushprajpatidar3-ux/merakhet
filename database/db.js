@@ -48,6 +48,7 @@ const DEFAULT_DB = {
   },
   agentAutoApply: true,
   agentAuditLog: [],
+  securityLogs: [],
   adminPin: '',
   adminPinHash: '',
   sessionSecret: '',
@@ -141,6 +142,8 @@ function normalizeDbShape(parsed) {
   parsed.pendingAgentPrices.products = [];
   parsed.agentAutoApply = true;
   if (!Array.isArray(parsed.agentAuditLog)) parsed.agentAuditLog = [];
+  if (!Array.isArray(parsed.securityLogs)) parsed.securityLogs = [];
+  if (parsed.securityLogs.length > 100) parsed.securityLogs = parsed.securityLogs.slice(0, 100);
   if (typeof parsed.adminPin !== 'string') parsed.adminPin = '';
   if (typeof parsed.adminPinHash !== 'string') parsed.adminPinHash = '';
   if (!Array.isArray(parsed.revokedTokens)) parsed.revokedTokens = [];
@@ -595,6 +598,19 @@ async function saveDb(db) {
   saveLocalDb(normalized);
 }
 
+function appendSecurityLog(db, event, summary, actor = 'admin') {
+  if (!db) return;
+  if (!Array.isArray(db.securityLogs)) db.securityLogs = [];
+  db.securityLogs.unshift({
+    id: 'sec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    event: String(event || 'event').slice(0, 60),
+    summary: String(summary || '').slice(0, 200),
+    actor: String(actor || 'system').slice(0, 60),
+    at: new Date().toISOString()
+  });
+  if (db.securityLogs.length > 100) db.securityLogs = db.securityLogs.slice(0, 100);
+}
+
 function isProdRuntime() {
   return Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
 }
@@ -756,6 +772,7 @@ module.exports = {
   getPublicAiStatus,
   applyCustomMandiPrices,
   applyCustomProductPrices,
+  appendSecurityLog,
   createSession,
   revokeSession,
   revokeAllUserSessions,

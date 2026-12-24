@@ -2,6 +2,14 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-24] SEO Readiness, robots.txt/sitemap.xml & Feature Branch Hardening (`feat/seo-pwa-security-hardening`)
+- **Action:** Created feature branch `feat/seo-pwa-security-hardening` (keeping `main` untouched for review/preview deploy); verified zero leaked secrets in `frontend/`; added SEO `<meta name="description">`, canonical URL, Open Graph & Twitter Card tags in [`frontend/index.html`](../frontend/index.html) (preserving strict `script-src 'self'` CSP with no inline `<script>`); created [`frontend/robots.txt`](../frontend/robots.txt) and [`frontend/sitemap.xml`](../frontend/sitemap.xml); added `.txt`/`.xml` MIME types in [`backend/server.js`](../backend/server.js).
+- **Verified By:** `node scripts/harness-check.js && node tests/run-all.js`.
+
+## [2026-12-24] Admin Portal Overview Analytics, Security Event Logs & DB Architecture Review
+- **Action:** Added bounded secret-free `securityLogs` + `appendSecurityLog()` in [`database/db.js`](../database/db.js); added `GET /api/admin/overview-analytics` (strict `requireRole('admin')`) and audit logging for PIN changes, user verification/suspension moderation, Admin password resets, and item keep/hide/delete actions across [`backend/routes/admin.js`](../backend/routes/admin.js) and [`backend/routes/admin-controls.js`](../backend/routes/admin-controls.js); added the default `📊 ओवरव्यू व लॉग` tab in [`frontend/app.js`](../frontend/app.js) `renderAdminPortal()`. Documented Vercel Blob concurrency risks, backup strategy, Neon/Supabase options, and rollback plan without performing an unapproved database migration.
+- **Verified By:** `node scripts/harness-check.js && node tests/run-all.js` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).
+
 ## [2026-12-24] AI Crop Doctor Safety, Marketplace Search/Anti-Scam, Scheme Verification & Trader Dashboard
 - **Action:** Enhanced `analyzeCropPhotoWithAi` in [`backend/ai-vision.js`](../backend/ai-vision.js) with `confidenceLevel`, `possibleCauses`, `expertAdvice` (local KVK / District Agriculture Officer / `1800-180-1551`), `uncertaintyNote`, and `photoPrivacyNote` (confirming in-memory-only processing); updated [`frontend/app.js`](../frontend/app.js) AI Doctor report card, Farmer Marketplace (`renderSellAnytimeView` search/sort + anti-scam notice + harvest date), Government Schemes (`renderYojanaView` official `.gov.in` verification & last-synced notice), and Trader Dashboard (`renderVayapariPortal` listing search/sort + Account Security & Verification summary card).
 - **Verified By:** `node scripts/harness-check.js && node tests/run-all.js` (`HARNESS_INVARIANTS_OK`, `KARPATHY_WIKI_LINT_OK`, `ALL_REPO_TEST_SUITES_PASSED`).

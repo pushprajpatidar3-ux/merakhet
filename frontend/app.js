@@ -4341,7 +4341,7 @@
     const prods = state.overview.products || [];
     if (!state.overview.pendingAgentPrices) state.overview.pendingAgentPrices = { mandi: [], products: [], generatedAt: null };
     if (!Array.isArray(state.overview.adminUsers)) state.overview.adminUsers = [];
-    let activeTab = 'agent';
+    let activeTab = 'overview';
 
     const draw = () => {
       const uCount = (state.overview.adminUsers || []).length;
@@ -4350,10 +4350,11 @@
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
-              <h2 style="color:var(--danger);">👑 वेबसाइट मालिक (Admin) प्राइस व सुरक्षा कंट्रोल — ${escapeHtml(u.name)}</h2>
-              <p style="color:var(--muted);font-size:14px;">AI प्राइस एजेंट, फ्री मोबाइल SMS OTP सेटअप, पेमेंट गेटवे तथा दवाई-खाद दुकान सत्यापन प्रबंधित करें।</p>
+              <h2 style="color:var(--danger);">👑 वेबसाइट मालिक (Admin) डैशबोर्ड — ${escapeHtml(u.name)}</h2>
+              <p style="color:var(--muted);font-size:14px;">प्लेटफ़ॉर्म एनालिटिक्स, सुरक्षा लॉग, AI प्राइस एजेंट, SMS OTP, पेमेंट गेटवे व दवाई-खाद दुकान सत्यापन।</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="adm-tab-overview" class="btn ${activeTab === 'overview' ? 'btn-primary' : 'btn-outline'} btn-sm">📊 ओवरव्यू व लॉग</button>
               <button type="button" id="adm-tab-agent" class="btn ${activeTab === 'agent' ? 'btn-gold' : 'btn-outline'} btn-sm">🤖 AI प्राइस एजेंट</button>
               <button type="button" id="adm-tab-otp" class="btn ${activeTab === 'otp' ? 'btn-primary' : 'btn-outline'} btn-sm">📱 डायरेक्ट OTP सेटअप ${otpLive ? '(✅ चालू)' : '(सेटअप)'}</button>
               <button type="button" id="adm-tab-control" class="btn ${activeTab === 'control' ? 'btn-primary' : 'btn-outline'} btn-sm">🎛️ रखें / हटाएं कंट्रोल</button>
@@ -4369,6 +4370,14 @@
         <div id="admin-tab-body"></div>
       `;
 
+      $('adm-tab-overview').addEventListener('click', async () => {
+        activeTab = 'overview';
+        try {
+          const latest = await api('/api/admin/overview-analytics');
+          if (latest && latest.ok) state.overview.adminAnalytics = latest;
+        } catch {}
+        draw();
+      });
       $('adm-tab-agent').addEventListener('click', () => { activeTab = 'agent'; draw(); });
       $('adm-tab-otp').addEventListener('click', async () => {
         activeTab = 'otp';
@@ -4416,7 +4425,94 @@
       $('adm-tab-pin').addEventListener('click', () => { activeTab = 'pin'; draw(); });
 
       const body = $('admin-tab-body');
-      if (activeTab === 'agent') {
+      if (activeTab === 'overview') {
+        const an = state.overview.adminAnalytics;
+        if (!an) {
+          body.innerHTML = '<div class="card"><p style="color:var(--muted);">⏳ प्लेटफ़ॉर्म एनालिटिक्स व सुरक्षा लॉग लोड हो रहे हैं...</p></div>';
+          api('/api/admin/overview-analytics').then(latest => {
+            if (latest && latest.ok) {
+              state.overview.adminAnalytics = latest;
+              if (activeTab === 'overview') draw();
+            }
+          }).catch(err => {
+            body.innerHTML = `<div class="card"><p style="color:var(--danger);">❌ ${escapeHtml(err.message)}</p></div>`;
+          });
+          return;
+        }
+        const m = an.metrics || {};
+        const sv = an.services || {};
+        const secLogs = Array.isArray(an.securityLogs) ? an.securityLogs : [];
+        body.innerHTML = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+              <h3>📊 प्लेटफ़ॉर्म ओवरव्यू व एनालिटिक्स</h3>
+              <button type="button" id="btn-adm-ov-refresh" class="btn btn-outline btn-sm">🔄 रिफ्रेश करें</button>
+            </div>
+            <div class="farmer-summary-strip" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
+              <div class="fs-stat"><span class="fs-val">${escapeHtml(m.farmers ?? 0)}</span><span class="fs-lbl">कुल किसान</span></div>
+              <div class="fs-stat"><span class="fs-val">${escapeHtml(m.traders ?? 0)}</span><span class="fs-lbl">व्यापारी / दुकानें</span></div>
+              <div class="fs-stat"><span class="fs-val" style="color:${m.pendingTraders ? '#d97706' : 'var(--forest)'};">${escapeHtml(m.pendingTraders ?? 0)}</span><span class="fs-lbl">सत्यापन लंबित</span></div>
+              <div class="fs-stat"><span class="fs-val">${escapeHtml(m.activeListings ?? 0)}</span><span class="fs-lbl">सक्रिय फसलें</span></div>
+              <div class="fs-stat"><span class="fs-val">${escapeHtml(m.activeRequests ?? 0)}</span><span class="fs-lbl">पिकअप अनुरोध</span></div>
+              <div class="fs-stat"><span class="fs-val">${escapeHtml(m.aiSubscribers ?? 0)}</span><span class="fs-lbl">₹1 AI सदस्य</span></div>
+              <div class="fs-stat"><span class="fs-val">${escapeHtml(m.paidOrders ?? 0)}</span><span class="fs-lbl">सफल भुगतान</span></div>
+              <div class="fs-stat"><span class="fs-val">${escapeHtml(m.feedbacks ?? 0)}</span><span class="fs-lbl">फीडबैक / रिपोर्ट</span></div>
+            </div>
+            <div class="cards-grid" style="margin-top:12px;">
+              <div class="item-card">
+                <strong>🤖 AI सेवा स्थिति</strong>
+                <div style="margin-top:4px;"><span class="status-pill ${sv.ai && sv.ai.liveReady ? 'status-live' : 'status-delayed'}">${sv.ai && sv.ai.liveReady ? '✅ सक्रिय (' + escapeHtml(sv.ai.provider) + ')' : '⚠️ सेटअप आवश्यक'}</span></div>
+              </div>
+              <div class="item-card">
+                <strong>💳 पेमेंट गेटवे</strong>
+                <div style="margin-top:4px;"><span class="status-pill ${sv.payments && sv.payments.liveReady ? 'status-live' : 'status-delayed'}">${sv.payments && sv.payments.liveReady ? '✅ सक्रिय (' + escapeHtml(sv.payments.provider) + ')' : '⚠️ सेटअप आवश्यक'}</span></div>
+              </div>
+              <div class="item-card">
+                <strong>🏛️ लाइव मंडी फ़ीड</strong>
+                <div style="font-size:13px;color:var(--muted);margin-top:4px;">${sv.liveFeed && sv.liveFeed.agmarknetReportedDate ? `Agmarknet (${escapeHtml(sv.liveFeed.agmarknetReportedDate)}) • ${escapeHtml(sv.liveFeed.liveCropsCount || 0)} फसलें` : 'स्वचालित सिंक प्रतीक्षित'}</div>
+              </div>
+              <div class="item-card">
+                <strong>🎛️ कंटेंट नियंत्रण</strong>
+                <div style="font-size:13px;color:var(--muted);margin-top:4px;">छुपी योजनाएं: ${escapeHtml(m.hiddenYojanas ?? 0)} • सब्सिडी: ${escapeHtml(m.hiddenSubsidies ?? 0)} • उत्पाद: ${escapeHtml(m.hiddenProducts ?? 0)} • निलंबित खाते: ${escapeHtml(m.suspendedUsers ?? 0)}</div>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <h3 style="margin-bottom:10px;">🛡️ सुरक्षा व एडमिन ऑडिट लॉग (${secLogs.length})</h3>
+            ${secLogs.length ? `
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>समय</th><th>घटना</th><th>विवरण</th><th>द्वारा</th></tr></thead>
+                  <tbody>
+                    ${secLogs.map(lg => `
+                      <tr>
+                        <td style="white-space:nowrap;font-size:12px;">${escapeHtml(String(lg.at || '').replace('T', ' ').slice(0, 19))}</td>
+                        <td><span class="badge">${escapeHtml(lg.event)}</span></td>
+                        <td style="font-size:13px;">${escapeHtml(lg.summary)}</td>
+                        <td style="font-size:12px;">${escapeHtml(lg.actor)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            ` : '<p style="color:var(--muted);">अभी कोई नया सुरक्षा/एडमिन लॉग दर्ज नहीं है — सत्यापन, पासवर्ड रीसेट व मॉडरेशन क्रियाएं यहाँ सुरक्षित रूप से रिकॉर्ड होंगी।</p>'}
+          </div>
+        `;
+        if ($('btn-adm-ov-refresh')) {
+          $('btn-adm-ov-refresh').addEventListener('click', async () => {
+            try {
+              const latest = await api('/api/admin/overview-analytics');
+              if (latest && latest.ok) {
+                state.overview.adminAnalytics = latest;
+                draw();
+                showToast('✅ ओवरव्यू व सुरक्षा लॉग अपडेट हो गए!');
+              }
+            } catch (err) {
+              showToast('❌ ' + err.message);
+            }
+          });
+        }
+      } else if (activeTab === 'agent') {
         const pending = state.overview.pendingAgentPrices || { liveHeadlines: [], generatedAt: null };
         const g = state.overview.agentGuard;
         const lfs = state.overview.liveFeedStatus || {};
