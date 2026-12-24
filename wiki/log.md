@@ -2,6 +2,10 @@
 
 > Append-only chronological record following Andrej Karpathy's LLM Wiki (`log.md`) pattern. Add new dated entries at the top or bottom without deleting historical decisions.
 
+## [2026-12-24] Luxury AgriTech Edition Visual Redesign (`20261224b` on `feat/seo-pwa-security-hardening`)
+- **Action:** Upgraded [`frontend/styles.css`](../frontend/styles.css) with a Heritage Emerald (`#0a2f1d`) × Brushed Champagne Gold (`#c9a227`) × Warm Ivory (`#f6f3eb`) luxury design system: frosted-glass sticky topbar & mobile bottom bar, gradient brand emblem/title, cinematic rounded hero with glass feature pills, elevated hairline-border cards with champagne-gold highlights and hover micro-interactions, royal emerald/gold button sheen, and radial-glow Kissan Hero card — zero external CDN fonts or bundlers so slow rural internet speed remains instant. Bumped cache version to `20261224b`.
+- **Verified By:** `node scripts/harness-check.js && node tests/run-all.js`.
+
 ## [2026-12-24] SEO Readiness, robots.txt/sitemap.xml & Feature Branch Hardening (`feat/seo-pwa-security-hardening`)
 - **Action:** Created feature branch `feat/seo-pwa-security-hardening` (keeping `main` untouched for review/preview deploy); verified zero leaked secrets in `frontend/`; added SEO `<meta name="description">`, canonical URL, Open Graph & Twitter Card tags in [`frontend/index.html`](../frontend/index.html) (preserving strict `script-src 'self'` CSP with no inline `<script>`); created [`frontend/robots.txt`](../frontend/robots.txt) and [`frontend/sitemap.xml`](../frontend/sitemap.xml); added `.txt`/`.xml` MIME types in [`backend/server.js`](../backend/server.js).
 - **Verified By:** `node scripts/harness-check.js && node tests/run-all.js`.
