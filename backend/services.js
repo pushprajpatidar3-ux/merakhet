@@ -553,6 +553,8 @@ async function fetchLiveWeather(place, stateHint = '') {
   const cleanState = String(stateHint || '').trim();
   const unavailable = reason => ({
     unavailable: true,
+    status: 'unavailable',
+    sourceName: 'Open-Meteo',
     source: reason || 'लाइव मौसम सर्वर से संपर्क नहीं हो पाया — कृपया पुनः प्रयास करें।',
     locationName: cleanPlace || cleanState || 'भारत',
     today: null,
@@ -577,7 +579,7 @@ async function fetchLiveWeather(place, stateHint = '') {
     if (!loc) return unavailable('चयनित स्थान के लिए लाइव मौसम डेटा उपलब्ध नहीं है।');
 
     const wxRes = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,cloud_cover,surface_pressure,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,weather_code&timezone=Asia%2FKolkata&forecast_days=7`,
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,cloud_cover,surface_pressure,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset,weather_code&timezone=Asia%2FKolkata&forecast_days=7`,
       { signal: AbortSignal.timeout(3500) }
     );
     const wx = await wxRes.json();
@@ -593,30 +595,54 @@ async function fetchLiveWeather(place, stateHint = '') {
     };
 
     const curInfo = codeToText(wx.current.weather_code);
+    const curTemp = Number(wx.current.temperature_2m ?? 0);
+    const curHumidity = Math.round(wx.current.relative_humidity_2m ?? 0);
     const rain0 = wx.daily.precipitation_probability_max[0] ?? 0;
     const rainMm = Number(wx.current.precipitation ?? 0);
     const windSpeed = Math.round(wx.current.wind_speed_10m ?? 0);
-    const advisory =
-      rain0 >= 50 || rainMm > 0.2
-        ? 'बारिश की संभावना अधिक है — आज खाद/दवाई का छिड़काव टालें और खेत में जल निकासी साफ रखें।'
-        : windSpeed >= 18
-          ? 'तेज हवा चल रही है — ऊँचे स्प्रे/छिड़काव से बचें और सिंचाई पर ध्यान दें।'
-          : 'आज सिंचाई, निराई-गुड़ाई और खाद/दवाई छिड़काव के लिए मौसम अनुकूल है।';
+    const advisories = [];
+    if (rain0 >= 50 || rainMm > 0.2) {
+      advisories.push('बारिश की संभावना अधिक है — आज खाद/दवाई का छिड़काव टालें और खेत में जल निकासी साफ रखें।');
+    }
+    if (windSpeed >= 18) {
+      advisories.push('तेज हवा चल रही है — ऊँचे स्प्रे/छिड़काव से बचें और सिंचाई व फसल के सहारे पर ध्यान दें।');
+    }
+    if (curTemp >= 38) {
+      advisories.push('तेज़ गर्मी (लू) की स्थिति — सिंचाई सुबह या शाम को करें और नमी बचाए रखें।');
+    } else if (curTemp <= 8) {
+      advisories.push('पाला / अत्यधिक ठंड का जोखिम — शाम को हल्की सिंचाई करें और नाजुक फसलों को ढकें।');
+    }
+    if (curHumidity >= 80 && rain0 < 50) {
+      advisories.push('नमी अधिक है — फफूंद / झुलसा रोग की निगरानी रखें और फसल में हवा का संचार बनाए रखें।');
+    }
+    if (!advisories.length) {
+      advisories.push('आज सिंचाई, निराई-गुड़ाई और खाद/दवाई छिड़काव के लिए मौसम अनुकूल है।');
+    }
+    const advisory = advisories[0];
 
     const dayNames = ['आज', 'कल', 'परसों', 'दिन 4', 'दिन 5', 'दिन 6', 'दिन 7'];
+    const windMaxArr = Array.isArray(wx.daily.wind_speed_10m_max) ? wx.daily.wind_speed_10m_max : [];
     const forecast = (wx.daily.time || []).slice(0, 7).map((isoDate, idx) => {
       const dInfo = codeToText(wx.daily.weather_code[idx] ?? 1);
       const tMax = Math.round(wx.daily.temperature_2m_max[idx] ?? 26);
       const tMin = Math.round(wx.daily.temperature_2m_min[idx] ?? 13);
       const rProb = wx.daily.precipitation_probability_max[idx] ?? 0;
       const dRainMm = Number(wx.daily.precipitation_sum[idx] ?? 0);
+      const dWind = windMaxArr[idx] !== undefined ? Math.round(windMaxArr[idx]) : null;
       const label = idx < 3
         ? dayNames[idx]
         : new Date(isoDate + 'T00:00:00+05:30').toLocaleDateString('hi-IN', { weekday: 'short', day: 'numeric', month: 'short' });
       return {
         day: label,
+        isoDate,
         icon: dInfo.icon,
+        condition: dInfo.text,
         temp: `${tMax}°C / ${tMin}°C`,
+        maxTemp: tMax,
+        minTemp: tMin,
+        rainProb: rProb,
+        rainMm: Number(dRainMm.toFixed(1)),
+        windMax: dWind !== null ? `${dWind} km/h` : '',
         rain: `${rProb}%${dRainMm > 0 ? ` (${dRainMm.toFixed(1)}mm)` : ''}`
       };
     });
@@ -627,14 +653,18 @@ async function fetchLiveWeather(place, stateHint = '') {
     };
 
     const wxOut = {
+      unavailable: false,
+      status: 'live',
+      sourceName: 'Open-Meteo',
+      fetchedAtIso: new Date().toISOString(),
       source: `असली लाइव मौसम — ${loc.name}, ${loc.admin1 || 'भारत'} (Open-Meteo)`,
       locationName: `${loc.name}${loc.admin1 ? ', ' + loc.admin1 : ''}`,
       observedAt: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true }),
       today: {
-        temp: `${Math.round(wx.current.temperature_2m)}°C`,
-        feelsLike: `${Math.round(wx.current.apparent_temperature ?? wx.current.temperature_2m)}°C`,
+        temp: `${Math.round(curTemp)}°C`,
+        feelsLike: `${Math.round(wx.current.apparent_temperature ?? curTemp)}°C`,
         condition: curInfo.text,
-        humidity: `${Math.round(wx.current.relative_humidity_2m)}%`,
+        humidity: `${curHumidity}%`,
         wind: `${windSpeed} km/h`,
         rainChance: `${rain0}%`,
         precipitationMm: `${rainMm.toFixed(1)} mm`,
@@ -642,7 +672,8 @@ async function fetchLiveWeather(place, stateHint = '') {
         pressure: `${Math.round(wx.current.surface_pressure ?? 1013)} hPa`,
         sunrise: formatClock(wx.daily.sunrise && wx.daily.sunrise[0]),
         sunset: formatClock(wx.daily.sunset && wx.daily.sunset[0]),
-        advisory
+        advisory,
+        advisories
       },
       forecast
     };

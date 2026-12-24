@@ -1808,32 +1808,81 @@
     const lfs = state.overview.liveFeedStatus || {};
     const allMandi = state.overview.mandiBhav || [];
     const liveTop = (allMandi.filter(x => x && x.isLive).length ? allMandi.filter(x => x && x.isLive) : allMandi).slice(0, 4);
+    const myListings = (state.overview.cropListings || []).filter(l => l && l.isOwner);
+    const mySellReqs = (state.overview.vayapariRequests || []).filter(r => r && (r.farmerId === u.id || r.farmerPhone === u.phone || r.farmerPhoneMasked === u.phoneMasked));
+    const myOffersCount = myListings.reduce((sum, l) => sum + ((l.offers && l.offers.length) || 0), 0);
+
+    // Build honest notifications strictly from real live data & user records (zero fake alerts)
+    const notifItems = [];
+    if (w && !w.unavailable && w.today && w.today.advisory) {
+      notifItems.push({ icon: '⛅', title: D(w.today.advisory), meta: `${T('sourceLbl')}: Open-Meteo${w.observedAt ? ` • ${w.observedAt}` : ''}`, view: 'weather', tone: 'wx' });
+    }
+    if (u.aiSubscriptionExpired) {
+      notifItems.push({ icon: '⏰', title: '1 महीने का ₹1 AI डॉक्टर प्लान समाप्त हो गया है — ₹1 में नवीनीकरण करें।', meta: T('aiDoctor'), view: 'ai-doctor', tone: 'warn' });
+    } else if (u.aiSubscribed && Number(u.aiSubscriptionDaysLeft) > 0 && Number(u.aiSubscriptionDaysLeft) <= 5) {
+      notifItems.push({ icon: '⏰', title: `AI डॉक्टर प्लान में केवल ${escapeHtml(u.aiSubscriptionDaysLeft)} दिन शेष हैं।`, meta: T('aiDoctor'), view: 'ai-doctor', tone: 'warn' });
+    }
+    const latestOfferListing = myListings.find(l => Array.isArray(l.offers) && l.offers.length);
+    if (latestOfferListing) {
+      const o = latestOfferListing.offers[0];
+      notifItems.push({ icon: '📩', title: `${latestOfferListing.crop} पर ${o.buyerName} का ₹${o.offeredPrice}/${T('quintalShort')} खरीद प्रस्ताव`, meta: T('account'), view: 'account', tone: 'ok' });
+    }
+    const latestRepliedReq = mySellReqs.find(r => Array.isArray(r.replies) && r.replies.length);
+    if (latestRepliedReq) {
+      const rp = latestRepliedReq.replies[0];
+      notifItems.push({ icon: '💬', title: `${latestRepliedReq.crop}: ${rp.from} — ${String(rp.note || '').slice(0, 70)}`, meta: T('account'), view: 'account', tone: 'ok' });
+    }
+    const schemeNews = (state.overview.schemeUpdates || []).slice(0, 2);
+    schemeNews.forEach(s => {
+      if (s && s.title) {
+        notifItems.push({ icon: '🏛️', title: s.title, meta: s.pubDate ? `${T('yojana')} • ${s.pubDate}` : T('yojana'), view: 'yojana', tone: 'info' });
+      }
+    });
 
     root.innerHTML = `
       <div class="kissan-hero-card">
         <div class="kissan-hero-top">
           <div>
             <div class="kissan-hero-badges">
-              <span id="live-agent-shield" class="mk-live-chip">🟢 लाइव सरकारी भाव${lfs.agmarknetReportedDate ? ` (${escapeHtml(lfs.agmarknetReportedDate)})` : ''}</span>
+              <span id="live-agent-shield" class="mk-live-chip">🟢 ${escapeHtml(T('statusLive'))}${lfs.agmarknetReportedDate ? ` (${escapeHtml(lfs.agmarknetReportedDate)})` : ''}</span>
               ${u.aiSubscribed ? `<span class="badge" style="background:#fef3c7;color:#92400e;">✅ ${escapeHtml(T('aiActiveBadge'))}${u.aiSubscriptionDaysLeft ? ` (${escapeHtml(u.aiSubscriptionDaysLeft)} दिन)` : ''}</span>` : ''}
             </div>
-            <h2 class="kissan-greet">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)} ${escapeHtml(T('ji'))}</h2>
+            <h2 class="kissan-greet">🙏 ${escapeHtml(T('namaste'))}, ${escapeHtml(u.name)}${T('ji') ? ` ${escapeHtml(T('ji'))}` : ''}</h2>
             <p class="kissan-addr">📍 ${formatUserAddress(u, true)}</p>
           </div>
           <button type="button" class="kissan-weather-pill home-jump" data-view="weather">
             ${w && !w.unavailable && w.today ? `
               <span class="kw-temp">⛅ ${escapeHtml(w.today.temp)}</span>
               <span class="kw-cond">${escapeHtml(D(w.today.condition))} • 🌧️ ${escapeHtml(w.today.rainChance)}</span>
-              <span class="kw-link">7 दिन मौसम →</span>
+              <span class="kw-link">${escapeHtml(T('weatherForecast7d'))} →</span>
             ` : `
-              <span class="kw-temp">⛅ आज का मौसम</span>
-              <span class="kw-cond">बारिश व सलाह देखें →</span>
+              <span class="kw-temp">⛅ ${escapeHtml(T('weatherTitle'))}</span>
+              <span class="kw-cond">${escapeHtml(T('statusUnavailable'))} →</span>
             `}
           </button>
         </div>
         ${w && !w.unavailable && w.today && w.today.advisory ? `
-          <div class="kissan-advisory-line home-jump" data-view="weather">🌱 <strong>आज की सलाह:</strong> ${escapeHtml(D(w.today.advisory))}</div>
+          <div class="kissan-advisory-line home-jump" data-view="weather">🌱 <strong>${escapeHtml(T('farmAdvisory'))}:</strong> ${escapeHtml(D(w.today.advisory))}</div>
         ` : ''}
+      </div>
+
+      <div class="farmer-summary-strip">
+        <button type="button" class="fs-stat home-jump" data-view="sell-anytime">
+          <span class="fs-val">${myListings.length}</span>
+          <span class="fs-lbl">${escapeHtml(T('myCropsLbl'))}</span>
+        </button>
+        <button type="button" class="fs-stat home-jump" data-view="account">
+          <span class="fs-val">${myOffersCount}</span>
+          <span class="fs-lbl">${escapeHtml(T('myOffersLbl'))}</span>
+        </button>
+        <button type="button" class="fs-stat home-jump" data-view="account">
+          <span class="fs-val">${mySellReqs.length}</span>
+          <span class="fs-lbl">${escapeHtml(T('myRequestsLbl'))}</span>
+        </button>
+        <button type="button" class="fs-stat home-jump" data-view="account">
+          <span class="fs-val">👤</span>
+          <span class="fs-lbl">${escapeHtml(T('account'))}</span>
+        </button>
       </div>
 
       <form id="home-ai-form" class="home-ai-bar">
@@ -1866,47 +1915,67 @@
         </details>
       ` : ''}
 
-      <div class="kissan-sec-title">🌾 आपकी सभी खेती सेवाएं</div>
+      <div class="kissan-sec-title">🌾 ${escapeHtml(T('servicesTitle'))}</div>
 
       <div class="menu-grid kissan-app-grid">
         <button class="menu-tile tile-mandi home-jump" data-view="mandi">
           <div class="tile-icon-box">📊</div>
-          <div class="tile-text"><div class="tile-title">${T('mandi')}</div><div class="tile-sub">जिले व देश के भाव</div></div>
+          <div class="tile-text"><div class="tile-title">${escapeHtml(T('mandi'))}</div><div class="tile-sub">${escapeHtml(T('mandiSub'))}</div></div>
         </button>
         <button class="menu-tile tile-store home-jump" data-view="store">
           <div class="tile-icon-box">🛒</div>
-          <div class="tile-text"><div class="tile-title">${T('store')}</div><div class="tile-sub">खाद, दवाई व पास दुकान</div></div>
+          <div class="tile-text"><div class="tile-title">${escapeHtml(T('store'))}</div><div class="tile-sub">${escapeHtml(T('storeSub'))}</div></div>
         </button>
         <button class="menu-tile tile-ai home-jump" data-view="ai-doctor">
           <div class="tile-icon-box">📸</div>
-          <div class="tile-text"><div class="tile-title">${T('aiDoctor')}</div><div class="tile-sub">फोटो से फसल इलाज</div></div>
+          <div class="tile-text"><div class="tile-title">${escapeHtml(T('aiDoctor'))}</div><div class="tile-sub">${escapeHtml(T('aiDoctorSub'))}</div></div>
         </button>
         <button class="menu-tile tile-weather home-jump" data-view="weather">
           <div class="tile-icon-box">⛅</div>
-          <div class="tile-text"><div class="tile-title">${T('weather')}</div><div class="tile-sub">बारिश व 5 दिन सलाह</div></div>
+          <div class="tile-text"><div class="tile-title">${escapeHtml(T('weather'))}</div><div class="tile-sub">${escapeHtml(T('weatherSub'))}</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="yojana">
           <div class="tile-icon-box">🏛️</div>
-          <div class="tile-text"><div class="tile-title">${T('yojana')}</div><div class="tile-sub">PM-KISAN, बीमा व ऋण</div></div>
+          <div class="tile-text"><div class="tile-title">${escapeHtml(T('yojana'))}</div><div class="tile-sub">${escapeHtml(T('yojanaSub'))}</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="subsidy">
           <div class="tile-icon-box">💰</div>
-          <div class="tile-text"><div class="tile-title">${T('subsidy')}</div><div class="tile-sub">ट्रैक्टर, सोलर व छूट</div></div>
+          <div class="tile-text"><div class="tile-title">${escapeHtml(T('subsidy'))}</div><div class="tile-sub">${escapeHtml(T('subsidySub'))}</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="sell-anytime">
           <div class="tile-icon-box">🚜</div>
-          <div class="tile-text"><div class="tile-title">${T('sellAnytime')}</div><div class="tile-sub">सीधी उपज बिक्री डालें</div></div>
+          <div class="tile-text"><div class="tile-title">${escapeHtml(T('sellAnytime'))}</div><div class="tile-sub">${escapeHtml(T('sellAnytimeSub'))}</div></div>
         </button>
         <button class="menu-tile home-jump" data-view="home-sell">
           <div class="tile-icon-box">🤝</div>
-          <div class="tile-text"><div class="tile-title">${T('homeSell')}</div><div class="tile-sub">घर से व्यापारी को बेचें</div></div>
+          <div class="tile-text"><div class="tile-title">${escapeHtml(T('homeSell'))}</div><div class="tile-sub">${escapeHtml(T('homeSellSub'))}</div></div>
         </button>
       </div>
 
       <button type="button" class="guide-wide-bar home-jump" data-view="guide">
-        <span class="guide-wide-left">🌿 <strong>${T('guide')}</strong> <span>— फसल, फल, सब्जी व पशु रोग की पूरी देखभाल और इलाज</span></span>
-        <span class="guide-wide-arrow">पढ़ें →</span>
+        <span class="guide-wide-left">🌿 <strong>${escapeHtml(T('guide'))}</strong> <span>— ${escapeHtml(T('guideSub'))}</span></span>
+        <span class="guide-wide-arrow">→</span>
       </button>
+
+      <section class="notif-panel" aria-label="${escapeHtml(T('notificationsTitle'))}">
+        <div class="notif-head">
+          <strong>🔔 ${escapeHtml(T('notificationsTitle'))}</strong>
+          <span class="badge">${notifItems.length}</span>
+        </div>
+        ${notifItems.length ? `
+          <div class="notif-list">
+            ${notifItems.slice(0, 5).map(n => `
+              <button type="button" class="notif-item notif-${escapeHtml(n.tone)} home-jump" data-view="${escapeHtml(n.view)}">
+                <span class="notif-ico">${escapeHtml(n.icon)}</span>
+                <span class="notif-body">
+                  <strong>${escapeHtml(n.title)}</strong>
+                  <small>${escapeHtml(n.meta)}</small>
+                </span>
+              </button>
+            `).join('')}
+          </div>
+        ` : `<div class="notif-empty">${escapeHtml(T('noNotifications'))}</div>`}
+      </section>
     `;
 
     const homeAiForm = $('home-ai-form');
@@ -2173,12 +2242,28 @@
     const updateLiveFeedBanner = (lfsOverride = null) => {
       const lfs = lfsOverride || state.overview.liveFeedStatus || {};
       if (!liveBannerText) return;
-      const dtText = lfs.agmarknetReportedDate
-        ? `🏛️ <strong>Agmarknet लाइव (${escapeHtml(lfs.agmarknetReportedDate)})</strong>`
-        : '🏛️ <strong>Agmarknet लाइव भाव</strong>';
-      const cntText = lfs.liveCropsCount ? ` • ${escapeHtml(lfs.liveCropsCount)} फसलें` : '';
-      const subText = lfs.dataGovConfigured ? ' • जिला बोली ✓' : '';
-      liveBannerText.innerHTML = `${dtText}${cntText}${subText}`;
+      const reported = String(lfs.agmarknetReportedDate || '').trim();
+      const liveCnt = Number(lfs.liveCropsCount || 0);
+      const updatedTime = state.overview.marketUpdatedAt || '';
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const hasLiveDate = Boolean(reported);
+      const isFreshToday = hasLiveDate && (reported.includes(todayIso) || reported.includes(new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '-')));
+      const statusKind = liveCnt > 0 && isFreshToday ? 'live' : (liveCnt > 0 || hasLiveDate ? 'delayed' : 'unavailable');
+      const statusPill = statusKind === 'live'
+        ? `<span class="status-pill status-live">🟢 ${escapeHtml(T('statusLive'))}</span>`
+        : statusKind === 'delayed'
+          ? `<span class="status-pill status-delayed">🟡 ${escapeHtml(T('statusDelayed'))}</span>`
+          : `<span class="status-pill status-unavailable">⚪ ${escapeHtml(T('statusUnavailable'))}</span>`;
+      const srcLabel = `${escapeHtml(T('sourceLbl'))}: Agmarknet (Govt of India)${lfs.dataGovConfigured ? ' + data.gov.in' : ''}`;
+      const datePart = reported ? ` • ${escapeHtml(reported)}` : '';
+      const cntPart = liveCnt > 0 ? ` • ${escapeHtml(liveCnt)} फसलें` : '';
+      const timePart = updatedTime ? ` • ${escapeHtml(T('lastUpdatedLbl'))}: ${escapeHtml(updatedTime)}` : '';
+      const notePart = statusKind === 'delayed'
+        ? `<div class="mk-mandi-subnote">${escapeHtml(T('mandiDelayedNote'))}</div>`
+        : statusKind === 'unavailable'
+          ? `<div class="mk-mandi-subnote">${escapeHtml(T('mandiUnavailableNote'))}</div>`
+          : '';
+      liveBannerText.innerHTML = `${statusPill} <strong>${srcLabel}</strong>${datePart}${cntPart}${timePart}${notePart}`;
       const slot = qEl('.mk-ai-insight-slot');
       if (slot) {
         slot.innerHTML = buildAiMandiInsightHtml();
@@ -2351,12 +2436,17 @@
               </span>
             </summary>
             <div class="mk-mandi-acc-body">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
                 <span style="font-size:12px;color:var(--muted);">${escapeHtml(D(item.category || ''))}${item.msp ? ` • MSP: ₹${escapeHtml(item.msp)}` : ''}</span>
-                <span class="badge" style="${item.isLive ? 'background:#dcfce7;color:#14532d;' : ''}">${escapeHtml(item.trend)}</span>
+                <span class="status-pill ${item.isLive ? 'status-live' : 'status-delayed'}">${item.isLive ? '🟢 ' + escapeHtml(T('statusLive')) : '🟡 ' + escapeHtml(T('statusDelayed'))}${item.trend ? ` • ${escapeHtml(item.trend)}` : ''}</span>
               </div>
-              <div style="font-size:13.5px;color:var(--muted);">${escapeHtml(T('minLbl'))}: ₹${escapeHtml(item.min)} | ${escapeHtml(T('maxLbl'))}: ₹${escapeHtml(item.max)} (${escapeHtml(D(item.unit))})</div>
-              <div style="font-size:13.5px;margin-top:3px;">📍 ${escapeHtml(D(item.mandi))}${item.district ? ` (${escapeHtml(D(item.district))})` : ''} • ${escapeHtml(D(item.state))}</div>
+              <div class="mandi-price-pills">
+                <span>${escapeHtml(T('minLbl'))}: <strong>₹${escapeHtml(item.min)}</strong></span>
+                <span class="mp-modal">${escapeHtml(T('modalLbl'))}: <strong>₹${escapeHtml(item.modal)}</strong></span>
+                <span>${escapeHtml(T('maxLbl'))}: <strong>₹${escapeHtml(item.max)}</strong></span>
+              </div>
+              <div style="font-size:12.5px;color:var(--muted);margin-top:6px;">📍 ${escapeHtml(D(item.mandi))}${item.district ? ` (${escapeHtml(D(item.district))})` : ''} • ${escapeHtml(D(item.state))} • ${escapeHtml(D(item.unit))}</div>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">${escapeHtml(T('sourceLbl'))}: ${escapeHtml(item.source || 'Agmarknet / MSP Ref')}${item.updatedAt ? ` • ${escapeHtml(T('lastUpdatedLbl'))}: ${escapeHtml(item.updatedAt)}` : ''}</div>
               <button type="button" class="btn btn-primary btn-sm btn-crop-row-ai" data-crop="${escapeHtml(D(item.crop))}" data-mandi="${escapeHtml(D(item.mandi))}" data-rate="${escapeHtml(item.modal)}" style="margin-top:8px;">🤖 AI भाव सलाह</button>
             </div>
           </details>
@@ -2526,44 +2616,56 @@
       if (!box) return;
       if (!w || w.unavailable || !w.today) {
         box.innerHTML = `
-          <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:12px;padding:16px;color:#7f1d1d;">
-            <strong>⚠️ लाइव मौसम डेटा अभी उपलब्ध नहीं है</strong>
-            <p style="margin-top:6px;">${escapeHtml((w && w.source) || 'मौसम सर्वर से संपर्क नहीं हो सका — कृपया अपना राज्य व जिला चुनकर "मौसम देखें" दोबारा दबाएं।')}</p>
+          <div class="wx-unavailable-box">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <span class="status-pill status-unavailable">⚪ ${escapeHtml(T('statusUnavailable'))}</span>
+              <strong>${escapeHtml(T('weatherUnavailableTitle'))}</strong>
+            </div>
+            <p>${escapeHtml((w && w.source) || 'मौसम सर्वर से संपर्क नहीं हो सका — कृपया अपना राज्य व जिला चुनकर पुनः प्रयास करें।')}</p>
           </div>
         `;
         return;
       }
       const t = w.today;
+      const advList = (Array.isArray(t.advisories) && t.advisories.length) ? t.advisories : (t.advisory ? [t.advisory] : []);
       box.innerHTML = `
-        <div class="notice-badge">📡 ${escapeHtml(w.source || 'लाइव मौसम')} ${w.observedAt ? `• 🕒 अपडेट: ${escapeHtml(w.observedAt)}` : ''}</div>
-        <div class="card" style="background:linear-gradient(135deg,#ecfdf5,#fefce8);">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
-            <div>
-              <div style="font-size:13px;color:var(--muted);">📍 ${escapeHtml(w.locationName || [u.village, u.district].filter(Boolean).join(', '))}</div>
-              <div style="font-size:42px;font-weight:900;color:var(--green-dark);">${escapeHtml(t.temp || '')}</div>
-              <div style="font-size:18px;font-weight:700;">${escapeHtml(D(t.condition || ''))} ${t.feelsLike ? `<span style="font-size:13px;color:var(--muted);">(महसूस: ${escapeHtml(t.feelsLike)})</span>` : ''}</div>
-            </div>
-            <div style="font-size:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px 14px;min-width:240px;">
-              <div>💧 ${escapeHtml(T('humidity'))}: <strong>${escapeHtml(t.humidity || '-')}</strong></div>
-              <div>🌬️ ${escapeHtml(T('wind'))}: <strong>${escapeHtml(t.wind || '-')}</strong></div>
-              <div>🌧️ ${escapeHtml(T('rainChance'))}: <strong>${escapeHtml(t.rainChance || '-')}</strong></div>
-              ${t.precipitationMm !== undefined ? `<div>☔ वर्षा: <strong>${escapeHtml(t.precipitationMm)}</strong></div>` : ''}
-              ${t.cloudCover !== undefined ? `<div>☁️ बादल: <strong>${escapeHtml(t.cloudCover)}</strong></div>` : ''}
-              ${t.pressure !== undefined ? `<div>🧭 दबाव: <strong>${escapeHtml(t.pressure)}</strong></div>` : ''}
-              ${t.sunrise ? `<div>🌅 सूर्योदय: <strong>${escapeHtml(t.sunrise)}</strong></div>` : ''}
-              ${t.sunset ? `<div>🌇 सूर्यास्त: <strong>${escapeHtml(t.sunset)}</strong></div>` : ''}
-            </div>
-          </div>
-          <div class="notice-badge" style="margin-top:12px;margin-bottom:0;">🌱 ${escapeHtml(T('farmAdvisory'))}: ${escapeHtml(D(t.advisory || ''))}</div>
+        <div class="wx-status-bar">
+          <span class="status-pill status-live">🟢 ${escapeHtml(T('statusLive'))}</span>
+          <span>${escapeHtml(T('sourceLbl'))}: <strong>${escapeHtml(w.sourceName || 'Open-Meteo')}</strong>${w.observedAt ? ` • ${escapeHtml(T('lastUpdatedLbl'))}: ${escapeHtml(w.observedAt)}` : ''}</span>
         </div>
-        <h3 style="margin:12px 0 8px;">📅 7 दिन का असली मौसम पूर्वानुमान</h3>
-        <div class="cards-grid">
+        <div class="wx-hero">
+          <div class="wx-hero-main">
+            <div class="wx-loc">📍 ${escapeHtml(w.locationName || [u.village, u.district].filter(Boolean).join(', '))}</div>
+            <div class="wx-temp">${escapeHtml(t.temp || '')}</div>
+            <div class="wx-cond">${escapeHtml(D(t.condition || ''))}${t.feelsLike ? ` <span>(${escapeHtml(T('feelsLikeLbl'))}: ${escapeHtml(t.feelsLike)})</span>` : ''}</div>
+          </div>
+          <div class="wx-metrics-grid">
+            <div class="wx-metric"><span>💧 ${escapeHtml(T('humidity'))}</span><strong>${escapeHtml(t.humidity || '-')}</strong></div>
+            <div class="wx-metric"><span>🌬️ ${escapeHtml(T('wind'))}</span><strong>${escapeHtml(t.wind || '-')}</strong></div>
+            <div class="wx-metric"><span>🌧️ ${escapeHtml(T('rainChance'))}</span><strong>${escapeHtml(t.rainChance || '-')}</strong></div>
+            ${t.precipitationMm !== undefined ? `<div class="wx-metric"><span>☔ ${escapeHtml(T('rainfallLbl'))}</span><strong>${escapeHtml(t.precipitationMm)}</strong></div>` : ''}
+            ${t.cloudCover !== undefined ? `<div class="wx-metric"><span>☁️ ${escapeHtml(T('cloudLbl'))}</span><strong>${escapeHtml(t.cloudCover)}</strong></div>` : ''}
+            ${t.pressure !== undefined ? `<div class="wx-metric"><span>🧭 ${escapeHtml(T('pressureLbl'))}</span><strong>${escapeHtml(t.pressure)}</strong></div>` : ''}
+            ${t.sunrise ? `<div class="wx-metric"><span>🌅 ${escapeHtml(T('sunriseLbl'))}</span><strong>${escapeHtml(t.sunrise)}</strong></div>` : ''}
+            ${t.sunset ? `<div class="wx-metric"><span>🌇 ${escapeHtml(T('sunsetLbl'))}</span><strong>${escapeHtml(t.sunset)}</strong></div>` : ''}
+          </div>
+        </div>
+        ${advList.length ? `
+          <div class="wx-advisory-box">
+            <strong>🌱 ${escapeHtml(T('farmAdvisory'))}</strong>
+            <ul>${advList.map(a => `<li>${escapeHtml(D(a))}</li>`).join('')}</ul>
+          </div>
+        ` : ''}
+        <h3 class="wx-sec-head">📅 ${escapeHtml(T('weatherForecast7d'))}</h3>
+        <div class="wx-forecast-grid">
           ${(w.forecast || []).map(f => `
-            <div class="item-card" style="text-align:center;">
-              <div style="font-size:32px;">${escapeHtml(f.icon)}</div>
-              <strong>${escapeHtml(D(f.day))}</strong>
-              <div style="font-size:18px;font-weight:800;color:var(--green-dark);">${escapeHtml(f.temp)}</div>
-              <div style="font-size:13px;color:var(--muted);">${escapeHtml(T('rainChance'))}: ${escapeHtml(f.rain)}</div>
+            <div class="wx-day-card">
+              <div class="wx-day-name">${escapeHtml(D(f.day))}</div>
+              <div class="wx-day-ico">${escapeHtml(f.icon)}</div>
+              <div class="wx-day-cond">${escapeHtml(D(f.condition || ''))}</div>
+              <div class="wx-day-temp">${escapeHtml(f.temp)}</div>
+              <div class="wx-day-rain">🌧️ ${escapeHtml(f.rain)}</div>
+              ${f.windMax ? `<div class="wx-day-wind">🌬️ ${escapeHtml(f.windMax)}</div>` : ''}
             </div>
           `).join('')}
         </div>
@@ -2585,7 +2687,7 @@
             <label for="wx-district">जिला चुनें</label>
             <div class="otp-row">
               <select id="wx-district"></select>
-              <button type="button" id="btn-wx-check" class="btn btn-primary btn-sm">🔍 मौसम देखें</button>
+              <button type="button" id="btn-wx-check" class="btn btn-primary btn-sm">🔍 ${escapeHtml(T('checkWeatherBtn'))}</button>
             </div>
           </div>
         </div>
@@ -2677,6 +2779,9 @@
     root.innerHTML = `
       <div class="card">
         ${backHeader(`🏛️ ${T('yojana')} (${yojanas.length})`)}
+        <div class="notice-badge" style="background:#f0fdf4;border-left-color:#15803d;color:#14532d;font-size:12.5px;margin-bottom:10px;">
+          ✅ <strong>आधिकारिक स्रोत व सत्यापन:</strong> सभी लिंक सत्यापित सरकारी पोर्टल (<code>.gov.in</code> / आधिकारिक वेबसाइट) पर खुलते हैं।${state.overview.schemeSyncedAt ? ` अंतिम सिंक: <strong>${escapeHtml(state.overview.schemeSyncedAt)}</strong>।` : ''} आवेदन से पहले पात्रता व अंतिम तारीख संबंधित सरकारी पोर्टल पर ज़रूर जांचें।
+        </div>
         <div id="yojana-live-updates">
           ${renderSchemeUpdatesBox(state.overview.schemeUpdates, state.overview.schemeSyncedAt, 'btn-refresh-yojanas')}
         </div>
@@ -3209,6 +3314,9 @@
     root.innerHTML = `
       <div class="card">
         ${backHeader('🚜 ' + T('sellTitle'))}
+        <div class="notice-badge" style="background:#fffbeb;border-left-color:#d97706;color:#78350f;font-size:12.5px;margin-bottom:12px;">
+          🛡️ <strong>धोखाधड़ी से सुरक्षा:</strong> किसी भी अनजान खरीदार को अग्रिम पैसे, UPI पिन या OTP कभी न दें। आपका मोबाइल नंबर डिफ़ॉल्ट रूप से गुप्त रहता है — केवल Admin-सत्यापित व्यापारियों के प्रस्ताव ही स्वीकार करें।
+        </div>
         <form id="sell-crop-form" class="form-grid" style="margin-bottom:18px;">
           <div>
             <label>${T('cropNameLbl')}</label>
@@ -3230,26 +3338,51 @@
             <button type="submit" class="btn btn-primary btn-block">✅ ${T('postCropBtn')}</button>
           </div>
         </form>
-        <h3 style="margin-bottom:10px;">${T('activeCropsTitle')}</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <h3>${T('activeCropsTitle')}</h3>
+          <span class="badge" id="mp-count-badge">${(state.overview.cropListings || []).length}</span>
+        </div>
+        <div class="form-grid" style="margin-bottom:12px;">
+          <input id="mp-search" type="text" placeholder="🔍 फसल, गाँव या जिला खोजें (गेहूँ, सोयाबीन, सीहोर...)" />
+          <select id="mp-sort">
+            <option value="newest">🕒 नवीनतम पहले</option>
+            <option value="price_asc">₹ कम भाव से अधिक</option>
+            <option value="price_desc">₹ अधिक भाव से कम</option>
+            <option value="qty_desc">📦 ज़्यादा मात्रा पहले</option>
+          </select>
+        </div>
         <div id="sell-listings" class="cards-grid"></div>
       </div>
     `;
     bindBack();
 
     const drawListings = () => {
-      $('sell-listings').innerHTML = state.overview.cropListings.map(l => `
+      const q = (($('mp-search') && $('mp-search').value) || '').trim().toLowerCase();
+      const sortBy = ($('mp-sort') && $('mp-sort').value) || 'newest';
+      let list = [...(state.overview.cropListings || [])].filter(l => {
+        if (!q) return true;
+        return `${l.crop || ''} ${l.farmerName || ''} ${l.village || ''} ${l.district || ''} ${l.state || ''}`.toLowerCase().includes(q);
+      });
+      if (sortBy === 'price_asc') list.sort((a, b) => Number(a.expectedPrice || 0) - Number(b.expectedPrice || 0));
+      else if (sortBy === 'price_desc') list.sort((a, b) => Number(b.expectedPrice || 0) - Number(a.expectedPrice || 0));
+      else if (sortBy === 'qty_desc') list.sort((a, b) => Number(b.quantityQuintal || 0) - Number(a.quantityQuintal || 0));
+      if ($('mp-count-badge')) $('mp-count-badge').textContent = String(list.length);
+
+      $('sell-listings').innerHTML = list.map(l => `
         <div class="item-card">
-          <div style="display:flex;justify-content:space-between;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <strong style="font-size:17px;">🌾 ${escapeHtml(D(l.crop))}</strong>
             <span class="badge">${escapeHtml(D(l.status))}</span>
           </div>
           <div class="price-big">₹${escapeHtml(l.expectedPrice)} <span style="font-size:13px;">${escapeHtml(T('perQuintal'))}</span></div>
-          <div>${escapeHtml(T('qtyShort'))}: <strong>${escapeHtml(l.quantityQuintal)} ${escapeHtml(T('quintalsWord'))}</strong></div>
-          <div style="font-size:13px;color:var(--muted);">👨‍🌾 ${escapeHtml(l.farmerName)} • 📍 ${escapeHtml(l.village)}, ${escapeHtml(l.district)}</div>
+          <div>${escapeHtml(T('qtyShort'))}: <strong>${escapeHtml(l.quantityQuintal)} ${escapeHtml(T('quintalsWord'))}</strong>${l.harvestDate ? ` • 📅 ${escapeHtml(l.harvestDate)}` : ''}</div>
+          <div style="font-size:13px;color:var(--muted);">👨‍🌾 ${escapeHtml(l.farmerName)} • 📍 ${escapeHtml(l.village)}${l.district ? `, ${escapeHtml(l.district)}` : ''}</div>
           <div style="font-size:12px;color:#15803d;">🔒 मोबाइल नंबर सुरक्षित (${escapeHtml(l.phoneMasked || 'गोपनीय')})${l.isOwner && l.offers && l.offers.length ? ` • 📩 <strong>${escapeHtml(l.offers.length)} खरीद प्रस्ताव (👤 मेरा खाता में देखें)</strong>` : ''}</div>
         </div>
-      `).join('') || '<p style="color:var(--muted);">अभी कोई सक्रिय फसल लिस्टिंग नहीं है — ऊपर फॉर्म से अपनी फसल दर्ज करें।</p>';
+      `).join('') || '<p style="color:var(--muted);">इस खोज से मिलती कोई फसल लिस्टिंग नहीं मिली — कृपया खोज बदलें या ऊपर फॉर्म से अपनी फसल दर्ज करें।</p>';
     };
+    if ($('mp-search')) $('mp-search').addEventListener('input', drawListings);
+    if ($('mp-sort')) $('mp-sort').addEventListener('change', drawListings);
     drawListings();
 
     $('sell-crop-form').addEventListener('submit', async e => {
@@ -4143,7 +4276,10 @@
           <div class="card" style="background:#f0fdf4;border:2px solid var(--green);">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
               <h3>${isSoil ? '🪨 असली AI खेत की मिट्टी जांच रिपोर्ट' : '🌱 असली AI फसल जांच रिपोर्ट'} (${escapeHtml(res.cropDetected || res.cropName)})</h3>
-              ${res.severity ? `<span class="badge">स्थिति: ${escapeHtml(res.severity)}</span>` : ''}
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                ${res.confidenceLevel ? `<span class="status-pill ${res.confidenceLevel === 'उच्च' ? 'status-live' : res.confidenceLevel === 'मध्यम' ? 'status-delayed' : 'status-unavailable'}">विश्वसनीयता: ${escapeHtml(res.confidenceLevel)}</span>` : ''}
+                ${res.severity ? `<span class="badge">स्थिति: ${escapeHtml(res.severity)}</span>` : ''}
+              </div>
             </div>
             <div style="display:flex;gap:16px;margin-top:8px;font-size:18px;font-weight:900;">
               <span style="color:#15803d;">✅ ${escapeHtml(res.healthyPct)}% ${isSoil ? 'सही/उपजाऊ मिट्टी' : 'अच्छी फसल'}</span>
@@ -4154,9 +4290,25 @@
             </div>
             ${res.visualEvidence ? `<p style="margin:8px 0;font-size:14px;color:var(--muted);"><strong>👁️ फोटो में दिखा:</strong> ${escapeHtml(res.visualEvidence)}</p>` : ''}
             <p style="margin:8px 0;"><strong>पहचानी गई समस्या:</strong> ${escapeHtml(res.issue)}</p>
-            <h4 style="color:var(--green-dark);margin-top:10px;">${isSoil ? '🧪 मिट्टी सुधार व खाद/दवाई का सही उपाय:' : '💊 100% सही करने का पूरा उपाय:'}</h4>
+            ${(Array.isArray(res.possibleCauses) && res.possibleCauses.length) ? `
+              <div style="margin:8px 0;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;font-size:13px;color:#78350f;">
+                <strong>🔍 संभावित कारण:</strong>
+                <ul style="margin:4px 0 0 18px;">${res.possibleCauses.map(c => `<li>${escapeHtml(c)}</li>`).join('')}</ul>
+              </div>
+            ` : ''}
+            <h4 style="color:var(--green-dark);margin-top:10px;">${isSoil ? '🧪 मिट्टी सुधार व खाद/दवाई का सही उपाय:' : '💊 सुरक्षित उपचार व देखभाल मार्गदर्शन:'}</h4>
             <div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
-              ${(res.steps || []).map(s => `<div>${escapeHtml(s)}</div>`).join('')}
+              ${(res.steps || []).map(s => `<div style="background:#fff;padding:8px 10px;border-radius:8px;border:1px solid #bbf7d0;font-size:13.5px;">${escapeHtml(s)}</div>`).join('')}
+            </div>
+            ${res.expertAdvice ? `
+              <div style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;font-size:13px;color:#1e3a8a;">
+                <strong>👨‍🔬 कृषि विशेषज्ञ सलाह:</strong> ${escapeHtml(res.expertAdvice)}
+                <div style="margin-top:6px;"><a href="tel:18001801551" class="btn btn-outline btn-sm">📞 किसान कॉल सेंटर: 1800-180-1551 (निशुल्क)</a></div>
+              </div>
+            ` : ''}
+            <div style="margin-top:8px;font-size:12px;color:var(--muted);line-height:1.45;">
+              <div>ℹ️ ${escapeHtml(res.uncertaintyNote || 'AI जांच प्रारंभिक मार्गदर्शन है — गंभीर मामलों में स्थानीय कृषि विज्ञान केंद्र (KVK) से परामर्श लें।')}</div>
+              <div style="margin-top:3px;color:#15803d;">${escapeHtml(res.photoPrivacyNote || '🔒 आपकी फोटो सर्वर या डेटाबेस में सेव नहीं की जाती।')}</div>
             </div>
           </div>
         `;
@@ -5280,20 +5432,91 @@
       </div>
 
       <div class="card">
-        <h3 style="margin-bottom:10px;">🌾 किसानों की ताज़ा बिक्री फसलें (${listings.length})</h3>
-        <div class="cards-grid">
-          ${listings.length ? listings.map(l => `
-            <div class="item-card">
-              <strong>${escapeHtml(l.crop)} — ${escapeHtml(l.quantityQuintal)} क्विंटल</strong>
-              <div class="price-big">₹${escapeHtml(l.expectedPrice)}/क्विंटल</div>
-              <div>👨‍🌾 ${escapeHtml(l.farmerName)} • 📍 ${escapeHtml(l.village)}, ${escapeHtml(l.district)}</div>
-              <div style="font-size:12px;color:#15803d;">🔒 मोबाइल नंबर सुरक्षित (${escapeHtml(l.phoneMasked || 'गोपनीय')})</div>
-              <button type="button" class="btn btn-primary btn-sm btn-inquire-listing" data-id="${escapeHtml(l.id)}" data-crop="${escapeHtml(l.crop)}" data-price="${escapeHtml(l.expectedPrice)}">📩 सुरक्षित खरीद प्रस्ताव भेजें</button>
-            </div>
-          `).join('') : '<p style="color:var(--muted);">अभी किसी किसान ने फसल लिस्ट नहीं की है।</p>'}
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <h3>🌾 किसानों की ताज़ा बिक्री फसलें (<span id="vap-listings-count">${listings.length}</span>)</h3>
+          <span class="status-pill ${u.verifiedByAdmin ? 'status-live' : 'status-delayed'}">${u.verifiedByAdmin ? '✅ खरीद प्रस्ताव सक्रिय' : '⏳ सत्यापन लंबित'}</span>
         </div>
+        <div class="form-grid" style="margin-bottom:12px;">
+          <input id="vap-listing-search" type="text" placeholder="🔍 फसल, जिला या गाँव खोजें..." />
+          <select id="vap-listing-sort">
+            <option value="newest">🕒 नवीनतम पहले</option>
+            <option value="price_asc">₹ कम भाव पहले</option>
+            <option value="price_desc">₹ अधिक भाव पहले</option>
+            <option value="qty_desc">📦 अधिक मात्रा पहले</option>
+          </select>
+        </div>
+        <div id="vap-listings-grid" class="cards-grid"></div>
+      </div>
+
+      <div class="card" style="background:#f8fafc;border:1.5px solid #cbd5e1;">
+        <h3 style="margin-bottom:8px;color:var(--forest);">🔐 खाता सुरक्षा व सत्यापन स्थिति</h3>
+        <div class="cards-grid" style="margin-bottom:10px;">
+          <div class="item-card" style="background:#fff;">
+            <strong>सत्यापन स्थिति</strong>
+            <div style="font-size:13px;color:var(--muted);margin-top:4px;">${u.verifiedByAdmin ? '✅ Admin सत्यापित व्यापारी/दुकान' : '⏳ Admin सत्यापन लंबित — जानकारी पूर्ण कर सेव करें'}</div>
+          </div>
+          <div class="item-card" style="background:#fff;">
+            <strong>मोबाइल गोपनीयता</strong>
+            <div style="font-size:13px;color:var(--muted);margin-top:4px;">${u.hidePhonePublicly ? '🔒 आपका नंबर किसानों से छुपा हुआ है' : '📞 सत्यापित प्रोफ़ाइल पर संपर्क नंबर दिखता है'}</div>
+          </div>
+          <div class="item-card" style="background:#fff;">
+            <strong>सुरक्षित लॉगिन</strong>
+            <div style="font-size:13px;color:var(--muted);margin-top:4px;">🛡️ एन्क्रिप्टेड पासवर्ड (scrypt) और HttpOnly सत्र कुकी सक्रिय। किसानों से कभी OTP या अग्रिम शुल्क न मांगें।</div>
+          </div>
+        </div>
+        <button type="button" id="btn-vap-logout" class="btn btn-danger btn-sm">🚪 सुरक्षित लॉग आउट करें</button>
       </div>
     `;
+
+    const drawVapListings = () => {
+      const grid = $('vap-listings-grid');
+      if (!grid) return;
+      const q = (($('vap-listing-search') && $('vap-listing-search').value) || '').trim().toLowerCase();
+      const sortBy = ($('vap-listing-sort') && $('vap-listing-sort').value) || 'newest';
+      let filtered = [...listings].filter(l => {
+        if (!q) return true;
+        return `${l.crop || ''} ${l.farmerName || ''} ${l.village || ''} ${l.district || ''} ${l.state || ''}`.toLowerCase().includes(q);
+      });
+      if (sortBy === 'price_asc') filtered.sort((a, b) => Number(a.expectedPrice || 0) - Number(b.expectedPrice || 0));
+      else if (sortBy === 'price_desc') filtered.sort((a, b) => Number(b.expectedPrice || 0) - Number(a.expectedPrice || 0));
+      else if (sortBy === 'qty_desc') filtered.sort((a, b) => Number(b.quantityQuintal || 0) - Number(a.quantityQuintal || 0));
+      if ($('vap-listings-count')) $('vap-listings-count').textContent = String(filtered.length);
+
+      grid.innerHTML = filtered.length ? filtered.map(l => `
+        <div class="item-card">
+          <strong>${escapeHtml(l.crop)} — ${escapeHtml(l.quantityQuintal)} क्विंटल</strong>
+          <div class="price-big">₹${escapeHtml(l.expectedPrice)}/क्विंटल</div>
+          <div>👨‍🌾 ${escapeHtml(l.farmerName)} • 📍 ${escapeHtml(l.village)}${l.district ? `, ${escapeHtml(l.district)}` : ''}${l.harvestDate ? ` • 📅 ${escapeHtml(l.harvestDate)}` : ''}</div>
+          <div style="font-size:12px;color:#15803d;">🔒 मोबाइल नंबर सुरक्षित (${escapeHtml(l.phoneMasked || 'गोपनीय')})</div>
+          <button type="button" class="btn btn-primary btn-sm btn-inquire-listing" data-id="${escapeHtml(l.id)}" data-crop="${escapeHtml(l.crop)}" data-price="${escapeHtml(l.expectedPrice)}">📩 सुरक्षित खरीद प्रस्ताव भेजें</button>
+        </div>
+      `).join('') : '<p style="color:var(--muted);">कोई किसान फसल लिस्टिंग नहीं मिली।</p>';
+
+      grid.querySelectorAll('.btn-inquire-listing').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const offeredPrice = prompt(`${btn.dataset.crop} के लिए आपका खरीद भाव (₹/क्विंटल):`, btn.dataset.price || '2600');
+          if (!offeredPrice) return;
+          const note = prompt('किसान के लिए संक्षिप्त संदेश लिखें (आपका भाव व समय):', 'नकद / तुरंत भुगतान के साथ मंडी भाव पर खरीद');
+          try {
+            const res = await api('/api/crops/inquire', {
+              method: 'POST',
+              body: JSON.stringify({
+                listingId: btn.dataset.id,
+                offeredPrice: Number(offeredPrice),
+                note: note || ''
+              })
+            });
+            showToast(res.message || '✅ सुरक्षित प्रस्ताव किसान के खाते में भेज दिया गया!', 5500);
+          } catch (err) {
+            showToast('❌ ' + err.message);
+          }
+        });
+      });
+    };
+    if ($('vap-listing-search')) $('vap-listing-search').addEventListener('input', drawVapListings);
+    if ($('vap-listing-sort')) $('vap-listing-sort').addEventListener('change', drawVapListings);
+    if ($('btn-vap-logout')) $('btn-vap-logout').addEventListener('click', () => $('btn-logout').click());
+    drawVapListings();
 
     const vpLocPicker = ($('vp-state') && $('vp-district') && $('vp-village-select'))
       ? setupLocationPicker({
@@ -5366,26 +5589,6 @@
       });
     });
 
-    $('vayapari-dashboard').querySelectorAll('.btn-inquire-listing').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const offeredPrice = prompt(`${btn.dataset.crop} के लिए आपका खरीद भाव (₹/क्विंटल):`, btn.dataset.price || '2600');
-        if (!offeredPrice) return;
-        const note = prompt('किसान के लिए संक्षिप्त संदेश लिखें (आपका भाव व समय):', 'नकद / तुरंत भुगतान के साथ मंडी भाव पर खरीद');
-        try {
-          const res = await api('/api/crops/inquire', {
-            method: 'POST',
-            body: JSON.stringify({
-              listingId: btn.dataset.id,
-              offeredPrice: Number(offeredPrice),
-              note: note || ''
-            })
-          });
-          showToast(res.message || '✅ सुरक्षित प्रस्ताव किसान के खाते में भेज दिया गया!', 5500);
-        } catch (err) {
-          showToast('❌ ' + err.message);
-        }
-      });
-    });
   }
 
   async function refreshOverviewSilently() {

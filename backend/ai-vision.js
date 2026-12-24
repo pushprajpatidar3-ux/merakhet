@@ -187,9 +187,12 @@ function buildCropVisionPrompt(cropHint, farmerLocation) {
     '  "healthyPct": number,',
     '  "damagedPct": number,',
     '  "severity": string,',
+    '  "confidenceLevel": "उच्च" | "मध्यम" | "कम",',
+    '  "possibleCauses": string[],',
     '  "visualEvidence": string,',
     '  "issue": string,',
-    '  "steps": string[]',
+    '  "steps": string[],',
+    '  "expertAdvice": string',
     '}',
     '',
     'CRITICAL VALIDATION RULES (STRICT AGRICULTURAL ONLY):',
@@ -252,10 +255,26 @@ async function analyzeCropPhotoWithAi({ cfg, imageDataUrl, cropHint = '', farmer
   const issue = cleanText(parsed.issue || (photoType === 'soil' ? 'खेत की मिट्टी का विश्लेषण पूर्ण' : 'फसल की पत्तियों/पौधे का विश्लेषण पूर्ण'), 240);
   const visualEvidence = cleanText(parsed.visualEvidence || '', 260);
   const severity = cleanText(parsed.severity || (damagedPct >= 45 ? 'गंभीर' : damagedPct >= 20 ? 'मध्यम' : 'स्वस्थ/सामान्य'), 40);
+  const rawConf = cleanText(parsed.confidenceLevel || '', 20);
+  const confidenceLevel = ['उच्च', 'मध्यम', 'कम'].includes(rawConf) ? rawConf : (damagedPct >= 45 ? 'मध्यम' : 'उच्च');
+  const possibleCauses = (Array.isArray(parsed.possibleCauses) ? parsed.possibleCauses : [])
+    .map(c => cleanText(c, 160))
+    .filter(Boolean)
+    .slice(0, 4);
   const steps = (Array.isArray(parsed.steps) ? parsed.steps : [])
     .map(s => cleanText(s, 260))
     .filter(Boolean)
     .slice(0, 6);
+  const isSerious = damagedPct >= 40 || /गंभीर|अधिक|severe|high/i.test(severity);
+  const expertAdvice = cleanText(
+    parsed.expertAdvice ||
+      (isSerious
+        ? 'यह समस्या गंभीर दिखती है — किसी भी महंगी या तेज दवा के छिड़काव से पहले अपने नज़दीकी कृषि विज्ञान केंद्र (KVK), जिला कृषि अधिकारी या किसान कॉल सेंटर (1800-180-1551) से ज़रूर सलाह लें।'
+        : 'यदि 5–7 दिनों में सुधार न दिखे तो नज़दीकी कृषि विज्ञान केंद्र (KVK) या किसान कॉल सेंटर (1800-180-1551) से निशुल्क परामर्श लें।'),
+    280
+  );
+  const uncertaintyNote = 'AI जांच फोटो की रोशनी व स्पष्टता पर आधारित एक प्रारंभिक मार्गदर्शन है — यह प्रयोगशाला जांच का विकल्प नहीं है। दवा हमेशा लेबल व विशेषज्ञ की सलाह के अनुसार उपयोग करें।';
+  const photoPrivacyNote = '🔒 आपकी फोटो केवल अस्थायी रूप से विश्लेषण के लिए उपयोग की गई है और सर्वर या डेटाबेस में सेव नहीं की जाती।';
 
   if (!steps.length) {
     return {
@@ -274,9 +293,14 @@ async function analyzeCropPhotoWithAi({ cfg, imageDataUrl, cropHint = '', farmer
     healthyPct,
     damagedPct,
     severity,
+    confidenceLevel,
+    possibleCauses,
     visualEvidence,
     issue,
     steps,
+    expertAdvice,
+    uncertaintyNote,
+    photoPrivacyNote,
     modelUsed: aiOut.modelUsed
   };
 }

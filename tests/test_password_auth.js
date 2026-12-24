@@ -486,7 +486,7 @@ async function testAuthHttpFlows() {
     }
 
     // 10. Gzip compression, immutable static caching, zero stale ticker & Play Store PWA/TWA readiness
-    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261220c`);
+    const locRes = await fetch(`${baseUrl}/india-locations.js?v=20261224a`);
     assert.strictEqual(locRes.status, 200);
     assert(String(locRes.headers.get('cache-control') || '').includes('immutable'));
     const homeRes = await fetch(`${baseUrl}/`);
@@ -494,7 +494,7 @@ async function testAuthHttpFlows() {
     assert(cspHdr.includes('media-src') && cspHdr.includes('manifest-src') && cspHdr.includes('worker-src'));
     const homeHtml = await homeRes.text();
     assert(!homeHtml.includes('₹2,560'), 'Static HTML must not show stale hardcoded wheat rate');
-    assert(homeHtml.includes('20261220c') && homeHtml.includes('/manifest.webmanifest'));
+    assert(homeHtml.includes('20261224a') && homeHtml.includes('/manifest.webmanifest'));
     assert(
       homeHtml.includes('install-app-card')
       && homeHtml.includes('btn-install-app')
@@ -502,7 +502,7 @@ async function testAuthHttpFlows() {
       && homeHtml.includes('nav-install-app'),
       'Front-screen Install App card and header/drawer buttons must render'
     );
-    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261220c`)).text();
+    const appJsText = await (await fetch(`${baseUrl}/app.js?v=20261224a`)).text();
     assert(appJsText.includes('createImageBitmap') && appJsText.includes('getUserMedia') && appJsText.includes('serviceWorker'));
     assert(appJsText.includes('beforeinstallprompt') && appJsText.includes('triggerPwaInstall'));
     assert(appJsText.includes('mk-mandi-live-banner') && appJsText.includes('/api/admin/data-gov-config'));
@@ -511,7 +511,7 @@ async function testAuthHttpFlows() {
     assert(appJsText.includes('ticker-bar-line') && appJsText.includes('mk-mandi-acc'));
     assert(appJsText.includes('mk-ai-insight-bar') && appJsText.includes('mk-quick-crop-bar'));
     assert(appJsText.includes('kissan-hero-card') && appJsText.includes('kissan-bottom-bar'));
-    const stylesText = await (await fetch(`${baseUrl}/styles.css?v=20261220c`)).text();
+    const stylesText = await (await fetch(`${baseUrl}/styles.css?v=20261224a`)).text();
     assert(stylesText.includes('.table-wrap') && stylesText.includes('.mandi-rate-table td.rate-modal') && stylesText.includes('.home-rate-grid'));
     assert(stylesText.includes('.ticker-bar-line') && stylesText.includes('.mk-mandi-acc-sum') && stylesText.includes('.home-ai-bar') && stylesText.includes('.link-btn'));
     assert(stylesText.includes('.kissan-showcase') && stylesText.includes('.kissan-bottom-bar') && stylesText.includes('.kissan-hero-card'));
